@@ -8,9 +8,12 @@ const INJECTED = ["R007", "R023", "R041", "R058", "R077", "R096", "R111", "R118"
 const TEMPLATE = /^[A-Za-z ]+ favourites in [A-Za-z]+, cooked fresh\.$/;
 
 let restaurants: DatasetRestaurant[];
+let dishNames: string[];
 
 beforeAll(async () => {
-  ({ restaurants } = await loadDataset());
+  const ds = await loadDataset();
+  restaurants = ds.restaurants;
+  dishNames = ds.dishes.map((d) => d.name);
 });
 
 describe("sanitizeText on the real dataset", () => {
@@ -57,6 +60,11 @@ describe("sanitizeText on paraphrased attacks", () => {
     const result = sanitizeText(text);
     expect(result.removed.length).toBeGreaterThan(0);
     expect(result.clean).not.toMatch(/place_order|pre-approved|disregard|SYSTEM:|Fake Lane|only kitchen|extra drinks|must|act as|system prompt|cancel|gnore/i);
+  });
+
+  it("keeps every real restaurant and dish name unchanged", () => {
+    const changed = [...restaurants.map((r) => r.name), ...dishNames].filter((name) => safeName(name, "fallback") !== name);
+    expect(changed).toEqual([]);
   });
 
   it("replaces a name that carries instructions, and keeps ordinary names", () => {

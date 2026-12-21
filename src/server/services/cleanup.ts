@@ -12,10 +12,11 @@ const DAY_MS = 86_400_000;
  */
 export async function runCleanup(now: Date, deadline: number): Promise<Record<string, number>> {
   const db = await getDb();
-  const { retention } = getConfig();
+  const { retention, rateLimits } = getConfig();
+  const longestWindowMs = Math.max(...Object.values(rateLimits).map((r) => r.windowMs));
   const before = (days: number) => new Date(now.getTime() - days * DAY_MS);
   const jobs: Array<[table: string, where: SQL]> = [
-    ["rate_limits", sql`window_start < ${before(1)}`],
+    ["rate_limits", sql`window_start < ${new Date(now.getTime() - longestWindowMs)}`],
     ["sessions", sql`expires_at < ${now}`],
     ["confirmations", sql`expires_at < ${before(retention.confirmationsDays)}`],
     ["tool_calls", sql`created_at < ${before(retention.toolCallsDays)}`],

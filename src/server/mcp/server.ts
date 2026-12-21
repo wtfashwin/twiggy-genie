@@ -227,7 +227,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
     {
       title: "Preview the order",
       description:
-        "Check the cart and create a confirmation_id (valid 10 minutes, single use, tied to this exact cart). Show message_for_user to the user and wait for their explicit yes before calling place_order. Any cart change voids the confirmation. The delivery address is the profile address and cannot be changed here.",
+        `Check the cart and create a confirmation_id (valid ${Math.round(rules.confirmationTtlSeconds / 60)} minutes, single use, tied to this exact cart and profile). Show message_for_user to the user and wait for their explicit yes before calling place_order. Any cart change voids the confirmation. The delivery address is the profile address and cannot be changed here.`,
       input: NoInput,
       output: PreviewSchema,
     },

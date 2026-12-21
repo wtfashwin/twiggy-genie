@@ -1,3 +1,5 @@
+import { connection } from "next/server";
+
 import { getConfig } from "@/server/config";
 import { rateLimited } from "@/server/http";
 import { serveMcp, type McpPrincipal } from "@/server/mcp/handler";
@@ -39,6 +41,7 @@ async function authenticate(request: Request): Promise<McpPrincipal | undefined>
 }
 
 async function handle(request: Request): Promise<Response> {
+  await connection(); // request time only, never prerendered at build
   const principal = await authenticate(request);
   if (!principal) return withCors(unauthorized());
   const limit = await hitRateLimit(`mcp:${principal.client}`, getConfig().rateLimits.mcpToken);

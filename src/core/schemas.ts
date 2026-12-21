@@ -120,7 +120,7 @@ export const CartViewSchema = z.object({
   eta: EtaSchema.optional(),
   budget_inr: int().optional(),
   within_budget: z.boolean(),
-  high_value: z.boolean().describe("True when the total is above the high-value threshold (₹2,000 by default), so place_order will ask for a second confirmation"),
+  high_value: z.boolean().describe("True when the total is above the high-value threshold, so place_order will ask for a second confirmation"),
   reconfirmation_needed_for: z
     .array(z.string())
     .describe("Why place_order will ask for a second explicit confirmation, if it will"),

@@ -1,15 +1,11 @@
-import { withPrincipal } from "@/server/guard";
-import { errorResponse, json } from "@/server/http";
+import { DomainError } from "@/server/errors";
+import { authed } from "@/server/guard";
 import { revokeApiToken } from "@/server/services/tokens";
 
-export async function DELETE(request: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
-  return withPrincipal(request, async ({ userId }) => {
-    try {
-      const { id } = await ctx.params;
-      const revoked = await revokeApiToken(userId, id);
-      return revoked ? json({ revoked: true }) : json({ error: { code: "NOT_FOUND", message: "No such token." } }, 404);
-    } catch (error) {
-      return errorResponse(error);
-    }
-  });
-}
+export const DELETE = authed<{ params: Promise<{ id: string }> }>(
+  async ({ userId }, _request, ctx) => {
+    if (!(await revokeApiToken(userId, (await ctx.params).id))) throw new DomainError("NOT_FOUND", "No such token.");
+    return { revoked: true };
+  },
+  { sessionOnly: true },
+);

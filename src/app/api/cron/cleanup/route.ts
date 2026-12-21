@@ -1,3 +1,5 @@
+import { connection } from "next/server";
+
 import { getConfig } from "@/server/config";
 import { safeEqual } from "@/server/guard";
 import { errorResponse, json } from "@/server/http";
@@ -7,6 +9,7 @@ export const maxDuration = 60;
 
 /** Daily retention job, scheduled in vercel.json. Vercel Cron sends `Authorization: Bearer $CRON_SECRET`. */
 export async function GET(request: Request): Promise<Response> {
+  await connection(); // request time only, never prerendered at build
   const secret = getConfig().secrets.cronSecret;
   if (!secret || !safeEqual(request.headers.get("authorization") ?? "", `Bearer ${secret}`)) {
     return json({ error: { code: "UNAUTHORIZED", message: "Cron secret required." } }, 401);

@@ -8,6 +8,8 @@ import { newApiToken, randomId, sha256Hex } from "@/server/ids";
 
 /** Verified tokens per server instance, oldest first (Map keeps insertion order), so eviction drops the oldest. */
 const cache = new Map<string, { userId: string; tokenId: string; until: number }>();
+/** `twg_` plus 32 random bytes in base64url, as newApiToken() makes them. */
+const TOKEN_SHAPE = /^twg_[A-Za-z0-9_-]{43}$/;
 
 export async function issueApiToken(ex: Executor, userId: string, label: string, ttlMs?: number): Promise<{ id: string; token: string }> {
   const token = newApiToken();
@@ -29,7 +31,7 @@ export async function issueApiToken(ex: Executor, userId: string, label: string,
  * on another instance stops working within that time. Revoking on this instance takes effect at once.
  */
 export async function verifyApiToken(raw: string): Promise<{ userId: string; tokenId: string } | undefined> {
-  if (!raw.startsWith("twg_") || raw.length > 128) return undefined;
+  if (!TOKEN_SHAPE.test(raw)) return undefined; // malformed tokens never reach the database
   const hash = sha256Hex(raw);
   const hit = cache.get(hash);
   if (hit && hit.until > Date.now()) return { userId: hit.userId, tokenId: hit.tokenId };
@@ -46,7 +48,7 @@ export async function verifyApiToken(raw: string): Promise<{ userId: string; tok
   if (ttlMs > 0) {
     cache.delete(hash);
     while (cache.size >= maxEntries) cache.delete(cache.keys().next().value!);
-    cache.set(hash, { userId: row.userId, tokenId: row.id, until: Date.now() + ttlMs });
+    cache.set(hash, { userId: row.userId, tokenId: row.id, until: Math.min(Date.now() + ttlMs, row.expiresAt?.getTime() ?? Infinity) });
   }
   // At most one write per token per cache period, and off the request path.
   runAfterResponse("token last_used_at", () => db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, row.id)));

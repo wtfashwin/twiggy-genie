@@ -7,14 +7,12 @@ export function json(body: unknown, status = 200, headers: Record<string, string
 }
 
 /**
- * Client address for rate limiting only. Prefers headers that the hosting edge sets
- * (x-vercel-forwarded-for, x-real-ip) over the first x-forwarded-for hop, which a client
- * can write itself when no proxy rewrites it.
+ * Client address for rate limiting only. On Vercel the edge sets x-vercel-forwarded-for; elsewhere
+ * a reverse proxy usually sets x-real-ip. Without a proxy these headers are client-controlled.
  */
 export function clientIp(request: Request): string {
-  const h = request.headers;
-  const first = (name: string) => h.get(name)?.split(",")[0]?.trim();
-  return first("x-vercel-forwarded-for") || first("x-real-ip") || first("x-forwarded-for") || "local";
+  const first = (name: string) => request.headers.get(name)?.split(",")[0]?.trim();
+  return (process.env.VERCEL && first("x-vercel-forwarded-for")) || first("x-real-ip") || first("x-forwarded-for") || "local";
 }
 
 /** 429 with Retry-After, in the shared error shape. */

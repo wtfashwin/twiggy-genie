@@ -27,19 +27,6 @@ export async function hitRateLimit(key: string, rule: RateLimit): Promise<RateLi
   return { allowed: (row?.count ?? 0) <= rule.limit, retryAfterSeconds };
 }
 
-/** Counter rows for a global budget. More shards spread writes; each shard allows its share. */
-const GLOBAL_SHARDS = 8;
-
-/**
- * A budget shared by all users (for example total LLM calls per hour). A single counter row
- * would serialise every request on one row lock, so the budget is split across shards and
- * each request counts against a random one. The cap holds to within one shard's share.
- */
-export async function hitGlobalRateLimit(key: string, rule: RateLimit): Promise<RateLimitResult> {
-  const shard = Math.floor(Math.random() * GLOBAL_SHARDS);
-  return hitRateLimit(`${key}:${shard}`, { limit: Math.max(1, Math.ceil(rule.limit / GLOBAL_SHARDS)), windowMs: rule.windowMs });
-}
-
 /**
  * Records one MCP tool call for audits and debugging, after the response is sent.
  * TOOL_LOG_SAMPLE_RATE below 1 keeps a share of calls at high volume. Never throws.

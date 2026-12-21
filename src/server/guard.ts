@@ -1,18 +1,14 @@
 import { timingSafeEqual } from "node:crypto";
 
+import { connection } from "next/server";
+
 import { getConfig } from "./config";
+import { DomainError } from "./errors";
 import { errorResponse, json } from "./http";
 import { authenticateRequest, type Principal } from "./services/auth";
 
 export function unauthorized(message = "Sign in first."): Response {
   return json({ error: { code: "UNAUTHORIZED", message } }, 401);
-}
-
-/** Runs a handler for a signed-in caller, or answers 401. */
-export async function withPrincipal(request: Request, handler: (principal: Principal) => Promise<Response>): Promise<Response> {
-  const principal = await authenticateRequest(request);
-  if (!principal) return unauthorized();
-  return handler(principal);
 }
 
 /**
@@ -35,12 +31,18 @@ export function safeEqual(given: string, expected: string): boolean {
 /**
  * Wraps a REST handler: authenticates the caller, turns DomainErrors into JSON errors, and
  * serialises plain return values as 200 JSON. The user id always comes from authentication.
+ * `sessionOnly` refuses API tokens, for account actions a token handed to an AI client must not
+ * take (minting more tokens, changing the delivery address).
  */
-export function authed<C = unknown>(fn: (principal: Principal, request: Request, ctx: C) => Promise<unknown>) {
-  return async (request: Request, ctx: C): Promise<Response> => {
+export function authed<C = unknown>(fn: (principal: Principal, request: Request, ctx: C) => Promise<unknown>, opts: { sessionOnly?: boolean } = {}) {
+  return async (request: Request, ctx = {} as C): Promise<Response> => {
+    await connection(); // request time only: with Cache Components a GET handler would otherwise be prerendered at build
     try {
       const principal = await authenticateRequest(request);
       if (!principal) return unauthorized();
+      if (opts.sessionOnly && principal.via !== "session") {
+        throw new DomainError("FORBIDDEN", "API tokens cannot do this. Sign in to the Twiggy web app.");
+      }
       const out = await fn(principal, request, ctx);
       return out instanceof Response ? out : json(out);
     } catch (error) {

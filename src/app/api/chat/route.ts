@@ -6,7 +6,7 @@ import { getConfig } from "@/server/config";
 import { errorResponse, json, rateLimited, readJson } from "@/server/http";
 import { evalRunnerAllowed } from "@/server/guard";
 import { authenticateRequest } from "@/server/services/auth";
-import { hitGlobalRateLimit, hitRateLimit } from "@/server/services/telemetry";
+import { hitRateLimit } from "@/server/services/telemetry";
 
 export const maxDuration = 120;
 
@@ -22,7 +22,7 @@ export async function POST(request: Request): Promise<Response> {
     const { chatUser, chatGlobal } = getConfig().rateLimits;
     const limit = await hitRateLimit(`chat:${principal.userId}`, chatUser);
     if (!limit.allowed) return rateLimited("Too many messages. Try again in a few minutes.", limit.retryAfterSeconds);
-    const global = await hitGlobalRateLimit("chat:global", chatGlobal);
+    const global = await hitRateLimit("chat:global", chatGlobal);
     if (!global.allowed) return rateLimited("Genie is busy right now. Try again in a few minutes.", global.retryAfterSeconds);
     const body = (await readJson(request)) as { messages?: UIMessage[]; model?: string };
     if (!Array.isArray(body.messages) || body.messages.length === 0) {
