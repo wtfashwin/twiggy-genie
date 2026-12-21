@@ -7,7 +7,11 @@ declare global {
   var __twiggyCatalogue: Promise<Catalogue> | undefined;
 }
 
-/** The catalogue is small (120 restaurants, 3,000 dishes), read-only, and cached per process. */
+/**
+ * The catalogue is small (120 restaurants, 3,000 dishes), read-only, and cached per process.
+ * Await it before opening a transaction: its first load runs on another connection, and inside a
+ * transaction on PGlite (one connection) that load would wait forever.
+ */
 export function getCatalogue(): Promise<Catalogue> {
   globalThis.__twiggyCatalogue ??= loadCatalogue().catch((error: unknown) => {
     globalThis.__twiggyCatalogue = undefined;

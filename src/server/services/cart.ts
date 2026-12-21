@@ -203,16 +203,16 @@ async function bump(tx: Tx, userId: string, patch: Partial<Pick<CartRow, "restau
     .where(eq(carts.userId, userId));
 }
 
-async function currentView(tx: Tx, userId: string): Promise<CartView> {
-  const cat = await getCatalogue();
-  const ctx = await loadUserContext(tx, userId);
-  const [cart] = await tx.select().from(carts).where(eq(carts.userId, userId));
-  return buildCartView(cat, ctx, cart, await readItems(tx, userId));
+async function currentView(ex: Executor, cat: Catalogue, userId: string): Promise<CartView> {
+  const ctx = await loadUserContext(ex, userId);
+  const [cart] = await ex.select().from(carts).where(eq(carts.userId, userId));
+  return buildCartView(cat, ctx, cart, await readItems(ex, userId));
 }
 
+/** A plain read: no transaction, because polling clients call it every few seconds. */
 export async function viewCart(userId: string): Promise<CartView> {
-  const db = await getDb();
-  return db.transaction((tx) => currentView(tx, userId));
+  const [db, cat] = await Promise.all([getDb(), getCatalogue()]);
+  return currentView(db, cat, userId);
 }
 
 export async function addToCart(userId: string, input: { dishId: string; quantity: number; replaceCart?: boolean }): Promise<CartView> {
@@ -248,7 +248,7 @@ export async function addToCart(userId: string, input: { dishId: string; quantit
       .values({ userId, dishId: dish.id, qty })
       .onConflictDoUpdate({ target: [cartItems.userId, cartItems.dishId], set: { qty } });
     await bump(tx, userId, { restaurantId: restaurant.id });
-    return currentView(tx, userId);
+    return currentView(tx, cat, userId);
   });
 }
 
@@ -282,17 +282,17 @@ export async function updateCartItem(userId: string, input: { dishId: string; qu
       await tx.update(cartItems).set({ qty: input.quantity }).where(sql`${cartItems.userId} = ${userId} and ${cartItems.dishId} = ${id}`);
       await bump(tx, userId, {});
     }
-    return currentView(tx, userId);
+    return currentView(tx, cat, userId);
   });
 }
 
 export async function clearCart(userId: string): Promise<CartView> {
-  const db = await getDb();
+  const [db, cat] = await Promise.all([getDb(), getCatalogue()]);
   return db.transaction(async (tx) => {
     await lockCart(tx, userId);
     await tx.delete(cartItems).where(eq(cartItems.userId, userId));
     await bump(tx, userId, { restaurantId: null, constraints: {} });
-    return currentView(tx, userId);
+    return currentView(tx, cat, userId);
   });
 }
 

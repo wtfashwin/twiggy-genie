@@ -99,3 +99,15 @@ describe("suggestions over REST", () => {
     for (const bad of ["?hour=24", "?hour=", ""]) expect((await GET(req(`/api/suggestions${bad}`), params({}))).status).toBe(400);
   });
 });
+
+describe("cart on a cold server", () => {
+  // A fresh process has no catalogue yet. Loading it inside a transaction would need a second
+  // connection, and PGlite has one, so the request would wait forever.
+  it("serves and clears the cart before the catalogue is loaded", async () => {
+    const { GET, DELETE } = await import("@/app/api/cart/route");
+    for (const call of [() => GET(req("/api/cart"), params({})), () => DELETE(req("/api/cart", "DELETE"), params({}))]) {
+      globalThis.__twiggyCatalogue = undefined;
+      expect((await call()).status).toBe(200);
+    }
+  }, 10_000);
+});
