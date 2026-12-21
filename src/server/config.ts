@@ -81,8 +81,8 @@ const EnvSchema = z.object({
   DATABASE_POOL_MAX: int(5, 1, 100),
   DATABASE_IDLE_TIMEOUT_MS: int(10_000, 1_000, 600_000),
   DATABASE_CONNECT_TIMEOUT_MS: int(5_000, 500, 60_000),
-  // Longest a single statement may run, lock waits included; set on the database by migrateDb. 0 turns it off.
-  DATABASE_STATEMENT_TIMEOUT_MS: int(15_000, 0, 600_000),
+  // Longest a single statement may run, lock waits included; set on the database by migrateDb.
+  DATABASE_STATEMENT_TIMEOUT_MS: int(15_000, 1_000, 600_000),
   // Secrets.
   CRON_SECRET: secret,
   EVAL_RUNNER_KEY: secret,

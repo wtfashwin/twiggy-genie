@@ -56,7 +56,11 @@ export const GET = authed<{ params: Promise<{ id: string }> }>(async ({ userId }
           }
         }
       } catch (error) {
-        if (!request.signal.aborted) send("error", { message: error instanceof Error ? error.message : "tracking failed" });
+        // Internal errors stay in the server log; the browser's EventSource reconnects after `retry`.
+        if (!request.signal.aborted) {
+          console.error("order tracking failed", error);
+          send("error", { message: "Live tracking failed; reconnecting." });
+        }
       }
       try {
         controller.close();

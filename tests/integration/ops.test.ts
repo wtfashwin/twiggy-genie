@@ -1,5 +1,5 @@
 import { eq, like, sql } from "drizzle-orm";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getConfig, resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
@@ -91,17 +91,36 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("database pool on Postgres", () 
         await session.end();
       }
     };
-    expect(await timeoutOfNewConnection()).toBe(getConfig().database.statementTimeoutMs);
-    process.env.DATABASE_STATEMENT_TIMEOUT_MS = "0";
+    const configured = getConfig().database.statementTimeoutMs;
+    expect(await timeoutOfNewConnection()).toBe(configured);
+    // The changed value is the largest allowed, so a pooled connection opened meanwhile never gets a tight limit.
+    const previous = process.env.DATABASE_STATEMENT_TIMEOUT_MS;
+    process.env.DATABASE_STATEMENT_TIMEOUT_MS = "600000";
     resetConfig();
     try {
       await migrateDb(db);
-      expect(await timeoutOfNewConnection()).toBe(0);
+      expect(await timeoutOfNewConnection()).toBe(600_000);
     } finally {
-      delete process.env.DATABASE_STATEMENT_TIMEOUT_MS;
+      if (previous === undefined) delete process.env.DATABASE_STATEMENT_TIMEOUT_MS;
+      else process.env.DATABASE_STATEMENT_TIMEOUT_MS = previous;
       resetConfig();
       await migrateDb(db);
     }
-    expect(await timeoutOfNewConnection()).toBe(15_000);
+    expect(await timeoutOfNewConnection()).toBe(configured);
+  });
+
+  it("warns and carries on when the role may not set the statement timeout, so setup still seeds", async () => {
+    const db = await getDb();
+    // The migrator runs its SQL through the session, so this one rejection reaches only the timeout statement.
+    const execute = vi.spyOn(db, "execute").mockRejectedValueOnce(new Error("must be owner of database"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await expect(migrateDb(db)).resolves.toBeUndefined();
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("statement timeout not set"));
+    } finally {
+      execute.mockRestore();
+      warn.mockRestore();
+    }
   });
 });

@@ -6,11 +6,12 @@ import { driverOf, MIGRATIONS_FOLDER, type Db } from "./client";
 /**
  * Applies pending SQL migrations with the migrator that matches the driver behind `db`.
  *
- * On Postgres it then sets the database's statement timeout (DATABASE_STATEMENT_TIMEOUT_MS, 0 is off) for every
- * new connection, so a stuck query or lock wait cannot hold a request until the platform's limit. Set on the
- * database rather than per connection, it applies through any connection pooler and costs no round trip. The role
- * running this must own the database (Neon's default role does). A migration that needs longer can start with
- * `SET LOCAL statement_timeout = 0`. PGlite is one in-process connection and is left as is.
+ * On Postgres it then sets the database's statement timeout (DATABASE_STATEMENT_TIMEOUT_MS), so a stuck query or
+ * lock wait cannot hold a request until the platform's limit. Set on the database rather than per connection, it
+ * costs no round trip and works through any pooler, for connections opened after it runs; a pooler's existing
+ * server connections pick it up as they are replaced. Only the database owner may set it (on Neon, normally the
+ * role created with the database); otherwise this warns and the app runs without the limit. A migration that
+ * needs longer can start with `SET LOCAL statement_timeout = 0`. PGlite is one in-process connection: left as is.
  */
 export async function migrateDb(db: Db): Promise<void> {
   if (driverOf(db) === "pglite") {
@@ -22,5 +23,9 @@ export async function migrateDb(db: Db): Promise<void> {
   await migrate(db as never, { migrationsFolder: MIGRATIONS_FOLDER });
   // ALTER DATABASE takes no bind parameters; the value is an integer validated by the config schema.
   const ms = getConfig().database.statementTimeoutMs;
-  await db.execute(sql.raw(`do $$ begin execute format('alter database %I set statement_timeout = %s', current_database(), ${ms}); end $$`));
+  try {
+    await db.execute(sql.raw(`do $$ begin execute format('alter database %I set statement_timeout = %s', current_database(), ${ms}); end $$`));
+  } catch (error) {
+    console.warn(`database: statement timeout not set (the role must own the database): ${error instanceof Error ? error.message : String(error)}`);
+  }
 }

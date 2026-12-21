@@ -29,6 +29,8 @@ describe("config", () => {
     // A turn limit under 10 s would cut off ordinary turns, and over 110 s the chat route's 120 s limit would cut it off first.
     expect(() => loadConfig({ GENIE_TURN_TIMEOUT_SECONDS: "5" })).toThrow(/GENIE_TURN_TIMEOUT_SECONDS/);
     expect(() => loadConfig({ GENIE_TURN_TIMEOUT_SECONDS: "115" })).toThrow(/GENIE_TURN_TIMEOUT_SECONDS/);
+    // A statement limit under 1 s would cancel ordinary queries.
+    expect(() => loadConfig({ DATABASE_STATEMENT_TIMEOUT_MS: "1" })).toThrow(/DATABASE_STATEMENT_TIMEOUT_MS/);
   });
 
   it.each([
