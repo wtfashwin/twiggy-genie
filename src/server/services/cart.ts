@@ -19,12 +19,16 @@ import { effectiveSafety, loadUserContext, type CartRow, type UserContext } from
 export type CartItemRow = typeof cartItems.$inferSelect;
 
 /**
- * Locks the user's cart row for the rest of the transaction, creating it if needed, in one statement:
- * the no-op ON CONFLICT update takes a row lock that conflicts with itself, so cart writes serialize.
+ * Locks the user's cart row for the rest of the transaction, so cart writes serialize. Signup creates the row,
+ * so this is one SELECT ... FOR UPDATE, which writes no new row version; the insert only covers a missing row.
+ * Call it before loadUserContext, so the context is read after the lock and cannot be stale.
  */
 export async function lockCart(tx: Tx, userId: string): Promise<CartRow> {
-  const [row] = await tx.insert(carts).values({ userId }).onConflictDoUpdate({ target: carts.userId, set: { userId } }).returning();
-  return row!;
+  const lock = () => tx.select().from(carts).where(eq(carts.userId, userId)).for("update");
+  const [row] = await lock();
+  if (row) return row;
+  await tx.insert(carts).values({ userId }).onConflictDoNothing();
+  return (await lock())[0]!;
 }
 
 export async function readItems(ex: Executor, userId: string): Promise<CartItemRow[]> {
@@ -209,7 +213,10 @@ async function currentView(tx: Tx, cat: Catalogue, userId: string): Promise<Cart
   return buildCartView(cat, ctx, ctx.cart, await readItems(tx, userId));
 }
 
-/** A plain read: no transaction, because polling clients call it every few seconds. Two queries, in parallel. */
+/**
+ * A plain read: no transaction, because polling clients call it every few seconds. Two queries, in parallel.
+ * A concurrent write can land between them; the next poll corrects that, and preview and place recheck under the lock.
+ */
 export async function viewCart(userId: string): Promise<CartView> {
   const [db, cat] = await Promise.all([getDb(), getCatalogue()]);
   const [ctx, items] = await Promise.all([loadUserContext(db, userId), readItems(db, userId)]);
@@ -220,10 +227,10 @@ export async function addToCart(userId: string, input: { dishId: string; quantit
   const db = await getDb();
   const cat = await getCatalogue();
   return db.transaction(async (tx) => {
+    const cart = await lockCart(tx, userId);
     const ctx = await loadUserContext(tx, userId);
     const dish = resolveDish(cat, input.dishId);
     const restaurant = assertCanAdd(cat, ctx, dish);
-    const cart = await lockCart(tx, userId);
     let items = await readItems(tx, userId);
     if (items.length > 0 && cart.restaurantId !== restaurant.id) {
       if (!input.replaceCart) {
@@ -257,8 +264,8 @@ export async function updateCartItem(userId: string, input: { dishId: string; qu
   const db = await getDb();
   const cat = await getCatalogue();
   return db.transaction(async (tx) => {
-    const ctx = await loadUserContext(tx, userId);
     const cart = await lockCart(tx, userId);
+    const ctx = await loadUserContext(tx, userId);
     const items = await readItems(tx, userId);
     const id = input.dishId.trim().toUpperCase();
     const existing = items.find((i) => i.dishId === id);
@@ -310,8 +317,8 @@ export async function setCartConstraints(userId: string, input: ConstraintsInput
   const db = await getDb();
   const cat = await getCatalogue();
   return db.transaction(async (tx) => {
-    const ctx = await loadUserContext(tx, userId);
     const cart = await lockCart(tx, userId);
+    const ctx = await loadUserContext(tx, userId);
     const merged: CartConstraints = input.reset ? {} : { ...cart.constraints };
     if (input.maxTotalInr !== undefined) merged.maxTotalInr = input.maxTotalInr;
     if (input.maxEtaMinutes !== undefined) merged.maxEtaMinutes = input.maxEtaMinutes;

@@ -122,3 +122,22 @@ describe("cart on a cold server", () => {
     }
   }, 10_000);
 });
+
+describe("cart row", () => {
+  // Signup creates the row and lockCart only selects it; the insert fallback covers a row that is missing.
+  it("is read as an empty cart and created again on the first cart write when it is missing", async () => {
+    const { sql } = await import("drizzle-orm");
+    const { getDb } = await import("@/server/db/client");
+    await (await getDb()).execute(sql`delete from carts where user_id = (select id from users where email = 'rest@example.com')`);
+    const cart = await import("@/app/api/cart/route");
+    const items = await import("@/app/api/cart/items/route");
+    const { GET: suggest } = await import("@/app/api/suggestions/route");
+    const empty = await cart.GET(req("/api/cart"), params({}));
+    expect(empty.status).toBe(200);
+    expect(((await empty.json()) as { items: unknown[] }).items).toEqual([]);
+    const [dish] = ((await (await suggest(req("/api/suggestions?hour=13"), params({}))).json()) as { dishes: { dish_id: string }[] }).dishes;
+    const add = await items.POST(req("/api/cart/items", "POST", { dish_id: dish!.dish_id }), params({}));
+    expect(add.status).toBe(200);
+    expect(((await add.json()) as { items: { dish_id: string }[] }).items.map((i) => i.dish_id)).toEqual([dish!.dish_id]);
+  });
+});

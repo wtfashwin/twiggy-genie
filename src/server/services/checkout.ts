@@ -68,8 +68,8 @@ export async function previewOrder(userId: string): Promise<Preview> {
   const cat = await getCatalogue();
   const { rules } = getConfig();
   return db.transaction(async (tx) => {
-    const ctx = await loadUserContext(tx, userId);
     const cart = await lockCart(tx, userId);
+    const ctx = await loadUserContext(tx, userId);
     const items = await readItems(tx, userId);
     if (items.length === 0 || !cart.restaurantId) {
       throw new DomainError("CART_EMPTY", "The cart is empty.", { hint: "Add dishes with add_to_cart, then call preview_order." });
