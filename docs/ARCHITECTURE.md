@@ -11,7 +11,7 @@ flowchart LR
   mcp --> svc["services: browse, cart, checkout, orders, tokens, users"]
   rest --> svc
   svc --> core["core (pure): guardrails, search, menu, eta, pricing, simulator, sanitize"]
-  svc --> db[("Postgres: Neon in production, PGlite locally and in tests")]
+  svc --> db[("Postgres: Neon in production, PGlite locally; tests run on both")]
 ```
 
 ## Layers

@@ -1,18 +1,40 @@
+import { randomUUID } from "node:crypto";
+
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 import { loadDataset } from "@/server/dataset";
-import { openPglite, setDb, type Db } from "@/server/db/client";
+import { openPglite, openPostgres, setDb, type Db } from "@/server/db/client";
 import { migrateDb } from "@/server/db/migrate";
 import { seedCatalogue } from "@/server/db/seed";
 
-/** Fresh in-memory Postgres (PGlite), migrated and seeded, installed as the app database. */
+/**
+ * A fresh database, migrated and seeded, installed as the app database. In-memory PGlite by default.
+ * With TEST_DATABASE_URL set, a new database on that Postgres server, through the production driver.
+ */
 export async function setupDb(): Promise<Db> {
-  const db = await openPglite();
+  const server = process.env.TEST_DATABASE_URL;
+  const db = server ? await openPostgres(await createTestDatabase(server)) : await openPglite();
   await migrateDb(db);
   await seedCatalogue(db, await loadDataset());
   setDb(db);
   globalThis.__twiggyCatalogue = undefined;
   return db;
+}
+
+/** Creates an empty database for one test file on the server at `serverUrl`; returns its URL. */
+async function createTestDatabase(serverUrl: string): Promise<string> {
+  const { Client: PgClient } = await import("pg");
+  const name = `twiggy_test_${randomUUID().replaceAll("-", "")}`;
+  const admin = new PgClient({ connectionString: serverUrl });
+  await admin.connect();
+  try {
+    await admin.query(`create database ${name}`);
+  } finally {
+    await admin.end();
+  }
+  const url = new URL(serverUrl);
+  url.pathname = `/${name}`;
+  return url.toString();
 }
 
 export interface Profile {

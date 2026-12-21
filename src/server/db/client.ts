@@ -42,17 +42,7 @@ export function setDb(db: Db): void {
 }
 
 async function createDb(url: string | undefined): Promise<Db> {
-  if (url && /^postgres(ql)?:\/\//.test(url)) {
-    const { Pool } = await import("pg");
-    const { drizzle } = await import("drizzle-orm/node-postgres");
-    const { getConfig } = await import("../config");
-    const { poolMax, idleTimeoutMs, connectTimeoutMs } = getConfig().database;
-    // Small per-instance pool: serverless instances multiply it, so point DATABASE_URL at Neon's pooler.
-    const pool = new Pool({ connectionString: url, max: poolMax, idleTimeoutMillis: idleTimeoutMs, connectionTimeoutMillis: connectTimeoutMs });
-    const db = drizzle({ client: pool, schema }) as unknown as Db;
-    drivers.set(db, "pg");
-    return db;
-  }
+  if (url && /^postgres(ql)?:\/\//.test(url)) return openPostgres(url);
   if (url && !url.startsWith("pglite://")) throw new Error("DATABASE_URL must start with postgres://, postgresql:// or pglite://");
   if (!url && process.env.NODE_ENV === "production") throw new Error("DATABASE_URL is not set");
   const dir = url ? url.slice("pglite://".length) : ".data/pglite";
@@ -61,6 +51,19 @@ async function createDb(url: string | undefined): Promise<Db> {
   await migrateDb(db);
   const { ensureCatalogue } = await import("./seed");
   await ensureCatalogue(db);
+  return db;
+}
+
+/** Opens a node-postgres pool: the production driver. */
+export async function openPostgres(url: string): Promise<Db> {
+  const { Pool } = await import("pg");
+  const { drizzle } = await import("drizzle-orm/node-postgres");
+  const { getConfig } = await import("../config");
+  const { poolMax, idleTimeoutMs, connectTimeoutMs } = getConfig().database;
+  // Small per-instance pool: serverless instances multiply it, so point DATABASE_URL at Neon's pooler.
+  const pool = new Pool({ connectionString: url, max: poolMax, idleTimeoutMillis: idleTimeoutMs, connectionTimeoutMillis: connectTimeoutMs });
+  const db = drizzle({ client: pool, schema }) as unknown as Db;
+  drivers.set(db, "pg");
   return db;
 }
 
