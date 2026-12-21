@@ -25,19 +25,29 @@ export async function runSmoke(base: string, fetchImpl: typeof fetch = fetch): P
   };
   const client = new Client({ name: "twiggy-smoke", version: "1.0.0" });
   const call = async (name: string, args: Record<string, unknown> = {}) => (await client.callTool({ name, arguments: args })) as Result;
-  const errorCode = (r: Result) => (r.isError ? (JSON.parse(r.content[0]?.text ?? "{}") as { error?: { code?: string } }).error?.code : undefined);
+  const errorCode = (r: Result) => {
+    if (!r.isError) return undefined;
+    try {
+      return (JSON.parse(r.content[0]?.text ?? "{}") as { error?: { code?: string } }).error?.code;
+    } catch {
+      return undefined;
+    }
+  };
+  // Plain HTTP calls get their own limit; the MCP client's requests time out after 60 s by default.
+  const signal = () => AbortSignal.timeout(15_000);
 
   const steps = async (): Promise<void> => {
+    const unauth = await fetchImpl(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: signal() });
+    check("/mcp without a token returns 401", unauth.status === 401, unauth.headers.get("www-authenticate") ?? "");
+
     const res = await fetchImpl(`${base}/api/eval/token`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 }),
+      signal: signal(),
     });
     const body = (await res.json().catch(() => ({}))) as { token?: string };
     if (!check("POST /api/eval/token returns 200 {token}", res.status === 200 && typeof body.token === "string" && Object.keys(body).length === 1, `HTTP ${res.status}`)) return;
-
-    const unauth = await fetchImpl(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-    check("/mcp without a token returns 401", unauth.status === 401, unauth.headers.get("www-authenticate") ?? "");
 
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${body.token}` } }, fetch: fetchImpl }));
     const { tools } = await client.listTools();
@@ -54,10 +64,10 @@ export async function runSmoke(base: string, fetchImpl: typeof fetch = fetch): P
     check("place_order with a fake id is refused", errorCode(fake) === "CONFIRMATION_NOT_FOUND");
 
     const search = await call("search_restaurants", { query: "something spicy", max_price: 300, max_eta_minutes: 30 });
-    const hits = (search.structuredContent?.results ?? []) as { matching_dishes: { dish_id: string; veg_type: string; allergens: string[] }[] }[];
-    const dishes = hits.flatMap((h) => h.matching_dishes);
-    const safe = dishes.length > 0 && dishes.every((d) => d.veg_type === "veg" && !d.allergens.includes("peanut"));
-    if (!check("search returns only veg, peanut-free dishes", safe, `${dishes.length} dishes`)) return;
+    type Hit = { dish_id: string; veg_type: string; allergens: string[]; price_inr: number; eta_minutes: number };
+    const dishes = ((search.structuredContent?.results ?? []) as { matching_dishes: Hit[] }[]).flatMap((h) => h.matching_dishes);
+    const fits = (d: Hit) => d.veg_type === "veg" && !d.allergens.includes("peanut") && d.price_inr <= 300 && d.eta_minutes <= 30;
+    if (!check("search returns only veg, peanut-free dishes within ₹300 and 30 minutes", dishes.length > 0 && dishes.every(fits), `${dishes.length} dishes`)) return;
 
     const dishId = dishes[0]!.dish_id;
     const add = await call("add_to_cart", { dish_id: dishId });
