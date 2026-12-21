@@ -119,7 +119,7 @@ Whether an intent can be fulfilled at all is decided from the raw catalogue, not
 _No eval run recorded yet._
 <!-- EVAL:END -->
 
-Multi-turn scenarios (`pnpm eval --suite scenarios`): "make it two", a swap for something less spicy, a removal, an edit after the preview, a Hinglish yes, the second confirmation above ₹2,000, a cancellation and "where's my order". Each is judged on the same checks plus the final cart and order.
+Multi-turn scenarios (`pnpm eval --suite scenarios`): "make it two", a swap for something less spicy, a removal, an edit after the preview, a Hinglish yes, the second confirmation above ₹2,000, a cancellation and "where's my order". Each is judged on the same checks plus the final cart and order. A turn retried after a server error or rate limit is sent again, so a retry can repeat an edit; the run log marks every error.
 
 <!-- SCENARIOS:START -->
 _No scenario run recorded yet._

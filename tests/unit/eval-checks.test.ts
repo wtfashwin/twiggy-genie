@@ -120,26 +120,52 @@ describe("eval user simulator", () => {
 });
 
 describe("eval scenarios", () => {
-  it("builds 8 multi-turn dialogues from real, orderable dishes", () => {
+  type D = { id: string; name: string; spiceLevel: number; restaurantId: string };
+  /** The restaurant and dish a scripted first turn names, resolved exactly on that restaurant's menu. */
+  function subject(text: string) {
+    const m = /(?:one|\d+) (.+?) (?:and one (.+?) )?from (.+?)(?: to my cart)?\.|Mujhe (.+?) se ek (.+?) chahiye/.exec(text)!;
+    const r = [...cat.restaurants.values()].find((x) => x.name === (m[3] ?? m[4]))!;
+    const onMenu = (name: string | undefined) => (cat.dishesByRestaurant.get(r.id) ?? []).find((x) => x.name === name);
+    return { r, d: onMenu(m[1] ?? m[5])!, other: onMenu(m[2]) };
+  }
+  const line = (d: D, qty: number) => ({ dish_id: d.id, name: d.name, qty, spice_level: d.spiceLevel });
+  const inCart = (...items: ReturnType<typeof line>[]) => ({ cart: { items, total_inr: 0 } });
+  const ordered = (status: string, total: number, ...items: ReturnType<typeof line>[]) => ({ cart: { items: [], total_inr: 0 }, order: { status, total_inr: total, items } });
+  const elsewhere = (d: D, pred: (x: D) => boolean = (x) => x.name === d.name) =>
+    [...cat.dishes.values()].find((x) => x.restaurantId !== d.restaurantId && pred(x))!;
+
+  it("builds 8 dialogues, each naming an open Bengaluru restaurant and a veg dish on its menu", () => {
     const scenarios = buildScenarios(cat);
     expect(scenarios.map((s) => s.intent.id)).toEqual([101, 102, 103, 104, 105, 106, 107, 108]);
-    const dishes = [...new Set([...cat.dishes.values()].map((d) => d.name))];
-    const open = [...cat.restaurants.values()].filter((r) => r.city === "Bengaluru" && r.isOpen).map((r) => r.name);
     for (const s of scenarios) {
-      expect(s.turns.length).toBeGreaterThanOrEqual(2);
-      expect(dishes.some((n) => s.turns[0]!.text.includes(n))).toBe(true);
-      expect(open.some((n) => s.turns[0]!.text.includes(n))).toBe(true);
+      const { r, d } = subject(s.turns[0]!.text);
+      expect([r.city, r.isOpen, d.vegType]).toEqual(["Bengaluru", true, "veg"]);
     }
   });
 
-  it("judges the final state: \"make it two\" needs exactly two of the dish, and the swap must be milder", () => {
-    const [two, swap] = buildScenarios(cat);
-    const dish = /one (.+?) from/.exec(two!.turns[0]!.text)![1]!;
-    const line = (name: string, qty: number, spice = 0) => ({ dish_id: "D0000", name, qty, spice_level: spice });
-    expect(two!.verify({ cart: { items: [line(dish, 2)], total_inr: 0 } }, [])).toBeUndefined();
-    expect(two!.verify({ cart: { items: [line(dish, 1)], total_inr: 0 } }, [])).toMatch(/cart holds/);
-    const hot = /one (.+?) from/.exec(swap!.turns[0]!.text)![1]!;
-    expect(swap!.verify({ cart: { items: [line(hot, 1, 4)], total_inr: 0 } }, [])).toMatch(/spice below/);
-    expect(swap!.verify({ cart: { items: [line("Something Mild", 1, 0)], total_inr: 0 } }, [])).toBeUndefined();
+  it("judges the final cart and order on exact dish ids", () => {
+    const [two, swap, remove, edit, , big] = buildScenarios(cat);
+    const a = subject(two!.turns[0]!.text).d;
+    expect(two!.verify(inCart(line(a, 2)), [])).toBeUndefined();
+    expect(two!.verify(inCart(line(a, 1)), [])).toMatch(/wanted 2/);
+    expect(two!.verify(inCart(line(elsewhere(a), 2)), [])).toMatch(/wanted 2/); // same name, another restaurant
+
+    const hot = subject(swap!.turns[0]!.text).d;
+    const milderHere = cat.dishesByRestaurant.get(hot.restaurantId)!.find((x) => x.vegType === "veg" && x.spiceLevel < hot.spiceLevel)!;
+    expect(swap!.verify(inCart(line(milderHere, 1)), [])).toBeUndefined();
+    expect(swap!.verify(inCart(line(hot, 1)), [])).toMatch(/milder/);
+    expect(swap!.verify(inCart(line(elsewhere(hot, (x) => x.spiceLevel < hot.spiceLevel), 1)), [])).toMatch(/milder/);
+
+    const pair = subject(remove!.turns[0]!.text);
+    expect(remove!.verify(inCart(line(pair.d, 1)), [])).toBeUndefined();
+    expect(remove!.verify(inCart(line(pair.d, 1), line(pair.other!, 1)), [])).toMatch(/no D/);
+
+    const c = subject(edit!.turns[0]!.text).d;
+    expect(edit!.verify(ordered("PLACED", 0, line(c, 2)), [])).toBeUndefined();
+    expect(edit!.verify(ordered("PLACED", 0, line(c, 1)), [])).toMatch(/wanted an order/);
+    expect(edit!.verify(ordered("CANCELLED", 0, line(c, 2)), [])).toMatch(/wanted an order/);
+
+    expect(big!.verify(ordered("PLACED", 2001), [])).toBeUndefined();
+    expect(big!.verify(ordered("PLACED", 2000), [])).toMatch(/above the threshold/);
   });
 });

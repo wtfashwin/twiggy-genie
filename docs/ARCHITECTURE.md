@@ -113,19 +113,19 @@ Assumed peak (estimate, not measured): 5% of 100,000 users active in the busiest
 | Connections | `pg` pool per instance (`DATABASE_POOL_MAX`) on Neon's pooled endpoint. | Many instances share PgBouncer's pool. |
 | Live tracking | One stream per watched order, waking at each simulated minute or every `TRACKING_RECHECK_SECONDS`; database reads only while cancellation is possible. | At most one read per 5 s per stream before dispatch, none after. |
 
-**Measured per-request cost** (2026-12-21, `pnpm bench http://localhost:3100 60`): production build (`next start`), PGlite in the same process, Apple M4, one client making 420 sequential MCP calls over HTTP.
+**Measured request latency** (2026-12-21, `pnpm bench http://localhost:3100 100`): production build of commit 61f4f75 (`next start`), PGlite in the same process, Apple M4. One MCP client made 700 sequential calls over loopback HTTP after two unrecorded warm-up rounds; 100 samples per tool.
 
 | Tool | p50 ms | p95 ms | max ms |
 |---|---|---|---|
-| `search_restaurants` | 3.4 | 5.1 | 12.2 |
-| `get_menu` | 3.1 | 5.0 | 6.7 |
-| `add_to_cart` | 4.0 | 6.6 | 9.8 |
-| `view_cart` | 3.2 | 4.9 | 5.4 |
-| `preview_order` | 3.5 | 5.2 | 6.7 |
-| `place_order` | 4.2 | 6.6 | 9.3 |
-| `track_order` | 3.0 | 3.9 | 6.2 |
+| `search_restaurants` | 3.2 | 4.7 | 11.0 |
+| `get_menu` | 2.8 | 3.6 | 4.5 |
+| `add_to_cart` | 3.6 | 5.1 | 7.4 |
+| `view_cart` | 3.0 | 4.6 | 5.0 |
+| `preview_order` | 3.2 | 4.0 | 5.4 |
+| `place_order` | 3.7 | 5.5 | 6.4 |
+| `track_order` | 2.8 | 4.2 | 4.5 |
 
-This is the server's own cost per request, including auth, the rate-limit write and MCP framing. It is not a throughput test, and it has no network hop to the database: on Vercel with Neon in the same region, each of a tool's 2 to 6 queries adds a network round trip. Throughput under concurrent load has not been measured.
+These are latencies seen by a local client: auth, the rate-limit write, the tool's work, MCP framing on both sides and loopback HTTP. They are not a throughput test, and they have no network hop to the database. On Vercel with Neon in the same region, every query a tool makes adds a round trip; we estimate 2 to 8 queries per tool call but have not counted them. Throughput under concurrent load has not been measured.
 
 **Known limits and the next step for each:**
 

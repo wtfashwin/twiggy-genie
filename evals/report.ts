@@ -107,7 +107,6 @@ export function markdown(s: Summary, tasks: TaskRecord[]): string {
   return lines.join("\n");
 }
 
-
 /** Rewrites the block between the eval markers in README.md, if the markers exist. */
 export function updateReadme(path: string, section: string, marker = "EVAL"): boolean {
   if (!existsSync(path)) return false;

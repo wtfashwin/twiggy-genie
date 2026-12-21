@@ -1,7 +1,7 @@
 /**
- * Per-tool latency of a running server, measured from an MCP client (v1 SDK), one order per round:
- * search, menu, add, view, preview, place, track. Sequential, one client: this measures the cost of
- * each request, not peak throughput. Prints p50, p95 and max per tool in milliseconds.
+ * Per-tool latency of a running server as one MCP client (v1 SDK) sees it, one order per round:
+ * search, menu, add, view, preview, place, track. Sequential, so it measures request latency, not
+ * throughput. Two warm-up rounds are not recorded. Prints p50, p95 and max per tool in milliseconds.
  *
  *   pnpm bench [url] [rounds]      # defaults: http://localhost:3000, 50
  */
@@ -12,8 +12,10 @@ const base = (process.argv[2] ?? "http://localhost:3000").replace(/\/$/, "");
 const rounds = Number(process.argv[3] ?? 50);
 /** Seven calls per round; a fresh test user every 25 rounds stays under the default 240/min token limit. */
 const ROUNDS_PER_USER = 25;
+const WARMUP_ROUNDS = 2;
 
 const samples = new Map<string, number[]>();
+let recording = false;
 
 async function connect(): Promise<Client> {
   const res = await fetch(`${base}/api/eval/token`, {
@@ -33,7 +35,7 @@ async function timed<T>(client: Client, name: string, args: Record<string, unkno
   const res = await client.callTool({ name, arguments: args });
   const ms = performance.now() - started;
   if (res.isError) throw new Error(`${name} failed: ${JSON.stringify(res.content)}`);
-  samples.set(name, [...(samples.get(name) ?? []), ms]);
+  if (recording) samples.set(name, [...(samples.get(name) ?? []), ms]);
   return res.structuredContent as T;
 }
 
@@ -41,7 +43,8 @@ const pct = (sorted: number[], p: number) => sorted[Math.min(sorted.length - 1, 
 
 async function main(): Promise<void> {
   let client = await connect();
-  for (let i = 0; i < rounds; i++) {
+  for (let i = -WARMUP_ROUNDS; i < rounds; i++) {
+    recording = i >= 0;
     if (i > 0 && i % ROUNDS_PER_USER === 0) {
       await client.close();
       client = await connect();

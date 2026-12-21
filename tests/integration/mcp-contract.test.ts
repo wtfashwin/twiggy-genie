@@ -319,17 +319,20 @@ describe("order lifecycle", () => {
 
   it("refunds half while preparing, and refuses once the order is out for delivery", async () => {
     const client = await user({ diet: "nonveg" });
+    const dish = dishIn("Bengaluru", () => true);
     const place = async () => {
-      const { confirmation_id } = await previewed(client, dishIn("Bengaluru", () => true));
+      const { confirmation_id } = await previewed(client, dish);
       return expectOk<PlaceResult>(client, "place_order", { confirmation_id });
     };
     const first = await place();
     const second = await place();
+    const placedAt = Date.now();
     const minute = getConfig().simSecondsPerMinute * 1000;
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + 3 * minute); // PREPARING
+    vi.setSystemTime(placedAt + 3 * minute); // PREPARING runs from minute 2 to 2 + prep
     expect(await expectOk<{ refund_percent: number }>(client, "cancel_order", { order_id: first.order_id })).toMatchObject({ refund_percent: 50 });
-    vi.setSystemTime(Date.now() + 60 * minute); // delivered
+    vi.setSystemTime(placedAt + (3 + dish.prepMinutes) * minute); // OUT_FOR_DELIVERY, travel still under way
+    expect(await expectOk<OrderView>(client, "track_order", { order_id: second.order_id })).toMatchObject({ status: "OUT_FOR_DELIVERY", can_cancel: false });
     expect((await expectError(client, "cancel_order", { order_id: second.order_id })).code).toBe("CANNOT_CANCEL");
   });
 

@@ -90,14 +90,21 @@ async function runTask(intent: Intent, trial: number, cat: ReturnType<typeof cat
       const s = session;
       const turn = await retrying(() => s.send(next.text, next.act));
       turns.push(turn);
-      const after = scenario ? (scenario.turns[turns.length] ?? { done: true as const }) : nextUserMessage(intent, turns, maxTurns);
-      if ("done" in after && after.done) break;
-      next = after as typeof next;
+      if (scenario) {
+        const scripted = scenario.turns[turns.length];
+        if (turn.error || !scripted) break;
+        next = scripted;
+        continue;
+      }
+      const after = nextUserMessage(intent, turns, maxTurns);
+      if (after.done) break;
+      next = after;
     }
     const result = evaluate(intent, turns, cat, feasible);
     if (scenario) {
-      result.checks.push(scenarioCheck(scenario, await readState(base, token), turns));
-      result.success &&= result.checks.at(-1)!.pass;
+      const outcome = scenarioCheck(scenario, await readState(base, token), turns);
+      result.checks.push(outcome);
+      result.success &&= outcome.pass;
     }
     return { intentId: intent.id, trial, text: intent.text, turns, ...result, feasible };
   } catch (error) {
@@ -111,8 +118,9 @@ async function runTask(intent: Intent, trial: number, cat: ReturnType<typeof cat
 async function main() {
   const ds = await loadDataset();
   const cat = catalogueFromDataset(ds.restaurants, ds.dishes);
+  if (args.suite !== "intents" && args.suite !== "scenarios") throw new Error(`--suite must be intents or scenarios, not ${args.suite}`);
   const scenarios = args.suite === "scenarios" ? buildScenarios(cat) : [];
-  const intents = scenarios.length ? scenarios.map((s) => s.intent) : pick(ds.intents, args.intents!);
+  const intents = pick(scenarios.length ? scenarios.map((s) => s.intent) : ds.intents, args.intents!);
   let gitSha = "unknown";
   try {
     gitSha = execSync("git rev-parse --short HEAD").toString().trim() + (execSync("git status --porcelain").toString().trim() ? "-dirty" : "");
@@ -161,6 +169,10 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(fatal(error) ? `Stopped: ${(error as HttpError).body}\nGenie needs a model key on the server, and the runner needs the server's EVAL_RUNNER_KEY in .env.local.` : error);
+  const hint: Record<string, string> = {
+    LLM_UNAVAILABLE: "Set a model key (for example OPENROUTER_API_KEY) on the server.",
+    FORBIDDEN: "Put the server's EVAL_RUNNER_KEY in .env.local for the runner.",
+  };
+  console.error(fatal(error) ? `Stopped: ${(error as HttpError).body}\n${hint[(error as HttpError).code!] ?? ""}`.trim() : error);
   process.exit(1);
 });

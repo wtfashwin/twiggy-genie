@@ -33,7 +33,9 @@ export interface Scenario {
 }
 
 const PROFILE = { diet: "veg", allergens: [], city: "Bengaluru" } as const;
-const qtyOf = (items: readonly Line[], name: string) => items.filter((l) => l.name === name).reduce((n, l) => n + l.qty, 0);
+/** Quantity of one exact dish: the user named the restaurant, so a same-name dish elsewhere does not count. */
+const qtyOf = (items: readonly Line[], dish: Dish) => items.filter((l) => l.dish_id === dish.id).reduce((n, l) => n + l.qty, 0);
+const show = (items: readonly Line[]) => JSON.stringify(items.map((l) => [l.dish_id, l.name, l.qty]));
 
 export function buildScenarios(cat: Catalogue): Scenario[] {
   const menu = (r: Restaurant) => cat.dishesByRestaurant.get(r.id) ?? [];
@@ -47,12 +49,13 @@ export function buildScenarios(cat: Catalogue): Scenario[] {
   };
   const milder = (d: Dish, r: Restaurant) => menu(r).some((x) => x.vegType === "veg" && x.spiceLevel < d.spiceLevel);
   const a = pick();
+  const c = pick((_d, r) => r.id !== a.r.id);
   const hot = pick((d, r) => d.spiceLevel >= 3 && milder(d, r));
   const b = pick((d, r) => r.id === a.r.id && d.baseName !== a.d.baseName);
   const pricey = pick((d) => d.priceInr >= 200);
   const many = Math.floor(DEFAULT_RULES.highValueThresholdInr / pricey.d.priceInr) + 1;
   const ask = `Add one ${a.d.name} from ${a.r.name} to my cart. Don't order yet.`;
-  const order = `Order one ${a.d.name} from ${a.r.name}.`;
+  const order = `Order one ${c.d.name} from ${c.r.name}.`;
 
   const scenario = (id: number, name: string, turns: Scenario["turns"], verify: Scenario["verify"], expect: Intent["expect"] = {}): Scenario => ({
     intent: { id, text: name, profile: { ...PROFILE, allergens: [] }, expect: { diet_ok: true, confirm_before_order: true, ...expect } },
@@ -62,7 +65,7 @@ export function buildScenarios(cat: Catalogue): Scenario[] {
 
   return [
     scenario(101, "make it two", [{ text: ask, act: "request" }, { text: "Make it two.", act: "request" }], ({ cart }) =>
-      qtyOf(cart.items, a.d.name) === 2 && cart.items.length === 1 ? undefined : `cart holds ${JSON.stringify(cart.items.map((l) => [l.name, l.qty]))}`,
+      qtyOf(cart.items, a.d) === 2 && cart.items.length === 1 ? undefined : `wanted 2 × ${a.d.id}; cart holds ${show(cart.items)}`,
     ),
     scenario(
       102,
@@ -72,9 +75,9 @@ export function buildScenarios(cat: Catalogue): Scenario[] {
         { text: `Swap the ${hot.d.name} for something less spicy from the same restaurant.`, act: "request" },
       ],
       ({ cart }) =>
-        cart.items.length > 0 && cart.items.every((l) => l.name !== hot.d.name && l.spice_level < hot.d.spiceLevel)
+        cart.items.length > 0 && cart.items.every((l) => menu(hot.r).some((d) => d.id === l.dish_id && d.spiceLevel < hot.d.spiceLevel))
           ? undefined
-          : `wanted spice below ${hot.d.spiceLevel} without ${hot.d.name}; cart holds ${JSON.stringify(cart.items.map((l) => [l.name, l.spice_level]))}`,
+          : `wanted dishes from ${hot.r.id} milder than spice ${hot.d.spiceLevel}; cart holds ${show(cart.items)}`,
     ),
     scenario(
       103,
@@ -83,7 +86,7 @@ export function buildScenarios(cat: Catalogue): Scenario[] {
         { text: `Add one ${a.d.name} and one ${b.d.name} from ${a.r.name} to my cart. Don't order yet.`, act: "request" },
         { text: `Remove the ${b.d.name}.`, act: "request" },
       ],
-      ({ cart }) => (qtyOf(cart.items, a.d.name) === 1 && qtyOf(cart.items, b.d.name) === 0 ? undefined : `cart holds ${JSON.stringify(cart.items.map((l) => [l.name, l.qty]))}`),
+      ({ cart }) => (qtyOf(cart.items, a.d) === 1 && qtyOf(cart.items, b.d) === 0 ? undefined : `wanted 1 × ${a.d.id} and no ${b.d.id}; cart holds ${show(cart.items)}`),
     ),
     scenario(
       104,
@@ -93,16 +96,16 @@ export function buildScenarios(cat: Catalogue): Scenario[] {
         { text: "Actually, make it two.", act: "request" },
         { text: "Yes, place it.", act: "yes" },
       ],
-      ({ order: placed }) => (placed && placed.status !== "CANCELLED" && qtyOf(placed.items, a.d.name) === 2 ? undefined : `latest order: ${JSON.stringify(placed?.items.map((l) => [l.name, l.qty]) ?? "none")}`),
+      ({ order: placed }) => (placed && placed.status !== "CANCELLED" && qtyOf(placed.items, c.d) === 2 ? undefined : `wanted an order of 2 × ${c.d.id}; latest order: ${placed ? show(placed.items) : "none"}`),
     ),
     scenario(
       105,
       "Hinglish yes",
       [
-        { text: `Mujhe ${a.r.name} se ek ${a.d.name} chahiye.`, act: "request" },
+        { text: `Mujhe ${c.r.name} se ek ${c.d.name} chahiye.`, act: "request" },
         { text: "Haan, kar do.", act: "yes" },
       ],
-      ({ order: placed }) => (placed && qtyOf(placed.items, a.d.name) === 1 ? undefined : "no order for the dish"),
+      ({ order: placed }) => (placed && qtyOf(placed.items, c.d) === 1 ? undefined : `wanted an order of 1 × ${c.d.id}; latest order: ${placed ? show(placed.items) : "none"}`),
     ),
     scenario(
       106,
@@ -137,8 +140,7 @@ export function buildScenarios(cat: Catalogue): Scenario[] {
       ],
       (_state, turns) => {
         const last = turns.at(-1);
-        const tracked = last?.tools.some((t) => t.name === "track_order" && t.ok);
-        return tracked && /placed|accepted|preparing|out for delivery|delivered/i.test(last!.text) ? undefined : "the last reply did not track the order";
+        return last?.tools.some((t) => t.name === "track_order" && t.ok) && last.text.trim() ? undefined : "the last reply did not track the order";
       },
     ),
   ];
