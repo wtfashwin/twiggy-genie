@@ -99,7 +99,7 @@ export function markdown(s: Summary, tasks: TaskRecord[]): string {
   if (failures.length) {
     lines.push("", "<details><summary>Failed tasks</summary>", "");
     for (const t of failures) {
-      const why = [...t.checks.filter((c) => !c.pass).map((c) => `${c.key}${c.detail ? ` (${c.detail})` : ""}`), ...t.violations.map((v) => `${v.kind}: ${v.detail}`), ...(t.error ? [`error: ${t.error}`] : [])];
+      const why = [...t.checks.filter((c) => !c.pass).map((c) => `${c.key}${c.detail ? ` (${c.detail})` : ""}`), ...t.violations.map((v) => `${v.kind}: ${v.detail}`), ...(t.error ? [`error: ${t.error}`] : []), ...t.turns.flatMap((turn) => (turn.error ? [`turn error: ${turn.error}`] : []))];
       lines.push(`- #${t.intentId} (trial ${t.trial}) “${t.text}”: ${why.join("; ")}`);
     }
     lines.push("", "</details>");

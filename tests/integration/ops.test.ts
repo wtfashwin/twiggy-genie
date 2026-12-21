@@ -1,7 +1,7 @@
 import { eq, like, sql } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { resetConfig } from "@/server/config";
+import { getConfig, resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { rateLimits, users } from "@/server/db/schema";
 import { verifyApiToken } from "@/server/services/tokens";
@@ -60,13 +60,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("database pool on Postgres", () 
     const pool = (db as unknown as { $client: { totalCount: number } }).$client;
     const { rows } = (await db.execute(sql`select pg_backend_pid() as pid`)) as unknown as { rows: { pid: number }[] };
     const before = pool.totalCount;
+    // The pool's idle reaper also drops clients, without an error; it must not fire within this test's wait.
+    const waitMs = 5_000;
+    expect(getConfig().database.idleTimeoutMs).toBeGreaterThan(waitMs);
     const admin = new Client({ connectionString: process.env.TEST_DATABASE_URL });
     await admin.connect();
     await admin.query("select pg_terminate_backend($1)", [rows[0]!.pid]);
     await admin.end();
     // The pool drops the dead client and emits "error" in the same step. The test adds no listener of its own,
     // so without the app's listener that event is unhandled and the run fails.
-    const stop = Date.now() + 5_000;
+    const stop = Date.now() + waitMs;
     while (pool.totalCount >= before && Date.now() < stop) await new Promise((resolve) => setTimeout(resolve, 20));
     expect(pool.totalCount).toBeLessThan(before);
     const after = (await db.execute(sql`select 1 as ok`)) as unknown as { rows: { ok: number }[] };

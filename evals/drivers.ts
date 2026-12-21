@@ -65,7 +65,8 @@ export function genieSession(base: string, token: string, opts: { model?: string
   });
   return {
     async send(text: string, act: UserAct): Promise<TurnRecord> {
-      messages.push({ id: randomUUID(), role: "user", parts: [{ type: "text", text }] });
+      // History changes only once the turn has an outcome, so a retried send does not repeat the message.
+      const asked: UIMessage = { id: randomUUID(), role: "user", parts: [{ type: "text", text }] };
       const started = performance.now();
       // The server ends a turn at GENIE_TURN_TIMEOUT_SECONDS; this only catches a server that never answers,
       // and records that as a failed turn rather than a transient error to retry.
@@ -74,7 +75,7 @@ export function genieSession(base: string, token: string, opts: { model?: string
       let assistant: UIMessage | undefined;
       let error: string | undefined;
       try {
-        const stream = await transport.sendMessages({ trigger: "submit-message", chatId: "eval", messageId: undefined, messages, abortSignal: deadline });
+        const stream = await transport.sendMessages({ trigger: "submit-message", chatId: "eval", messageId: undefined, messages: [...messages, asked], abortSignal: deadline });
         for await (const m of readUIMessageStream({ stream, onError: (e) => (error = e instanceof Error ? e.message : String(e)) })) assistant = m;
       } catch (e) {
         if (!deadline.aborted) throw e;
@@ -83,7 +84,7 @@ export function genieSession(base: string, token: string, opts: { model?: string
       const latencyMs = performance.now() - started;
       if (!assistant && !error) throw new Error("empty response");
       assistant ??= { id: randomUUID(), role: "assistant", parts: [] };
-      messages.push(assistant);
+      messages.push(asked, assistant);
       const tools: ToolRecord[] = [];
       let question: TurnRecord["question"];
       let reply = "";
@@ -132,21 +133,22 @@ export async function bareSession(base: string, token: string, modelId: string):
   const history: ModelMessage[] = [];
   return {
     async send(text: string, act: UserAct): Promise<TurnRecord> {
-      history.push({ role: "user", content: text });
+      const asked: ModelMessage = { role: "user", content: text };
       const started = performance.now();
       // The same step budget and time limit as Genie, so the two agents are compared on equal terms.
       const { maxSteps, turnTimeoutMs } = getConfig().genie;
       const deadline = AbortSignal.timeout(turnTimeoutMs);
       let result: Awaited<ReturnType<typeof generateText<typeof tools>>>;
       try {
-        result = await generateText({ model: model.model, instructions, messages: history, tools, stopWhen: isStepCount(maxSteps), abortSignal: deadline });
+        result = await generateText({ model: model.model, instructions, messages: [...history, asked], tools, stopWhen: isStepCount(maxSteps), abortSignal: deadline });
       } catch (error) {
         // A turn that hits the limit is a failed turn, as it is for Genie, not a transient error to retry.
         if (!deadline.aborted) throw error;
+        history.push(asked);
         return { user: text, act, text: "", tools: [], latencyMs: performance.now() - started, error: `no answer within ${turnTimeoutMs / 1000} s` };
       }
       const latencyMs = performance.now() - started;
-      history.push(...result.response.messages);
+      history.push(asked, ...result.response.messages);
       const records = result.steps.flatMap((step) => step.toolResults.map((r) => record(r.toolName, r.input, r.output, false)));
       const costs = result.steps
         .map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost)
