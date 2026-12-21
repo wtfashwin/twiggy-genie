@@ -11,6 +11,10 @@ export interface ParsedQuery {
   /** Other ruled-out words ("no onion"). Reported back; the dataset cannot filter on them. */
   excludeOther: string[];
   spice?: "hot" | "mild";
+  /** "under ₹300", "max 250", "300 ke andar": a price cap per dish, for clients that put it in the text. */
+  maxPrice?: number;
+  /** "in 30 minutes", "45 min mein", "within an hour". */
+  maxEtaMinutes?: number;
   sort?: "price" | "eta" | "rating";
   veg?: true;
   jain?: true;
@@ -39,9 +43,22 @@ const BEST = new Set(["best", "top", "popular", "highest", "rated", "famous"]);
 const VEG = new Set(["veg", "vegetarian", "veggie", "shakahari", "pure"]);
 const MODIFIERS = new Set([...HOT, ...MILD, ...CHEAP, ...FAST, ...BEST, ...VEG, "jain", "free"]);
 
+// Rupee amounts after a cap word, or before a Hinglish one ("300 ke andar", "₹250 tak"). Never minutes.
+const PRICE_CAP =
+  /(?:under|below|less than|within|max|upto|up to|budget)\s*(?:rs\.?|inr|₹)?\s*(\d{2,5})\b(?!\s*(?:min|hour|hr))|(?:rs\.?|₹)?\s*(\d{2,5})\s*(?:rs|rupees|inr)?\s*(?:ke andar|tak|se kam|or less)/i;
+const MINUTES = /(\d{1,3})\s*(?:min|mins|minute|minutes)\b/i;
+const HOURS = /(\d{1,2}|an|one|ek)\s*(?:hour|hours|hr|hrs|ghanta|ghante)\b/i;
+
 export function parseQuery(query: string): ParsedQuery {
   const tokens = words(query);
   const out: ParsedQuery = { food: [], excludeAllergens: [], excludeOther: [] };
+  const price = PRICE_CAP.exec(query);
+  if (price) out.maxPrice = Number(price[1] ?? price[2]);
+  const minutes = MINUTES.exec(query);
+  const hours = HOURS.exec(query);
+  if (minutes) out.maxEtaMinutes = Number(minutes[1]);
+  else if (/half (?:an )?hour|aadha ghanta/i.test(query)) out.maxEtaMinutes = 30;
+  else if (hours) out.maxEtaMinutes = 60 * (Number(hours[1]) || 1);
   const negated: string[] = [];
   const skip = new Set<number>();
 

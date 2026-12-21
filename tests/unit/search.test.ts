@@ -5,6 +5,7 @@ import type { Allergen, City, Diet } from "@/core/constants";
 import { buildMenu } from "@/core/menu";
 import type { SearchResult } from "@/core/schemas";
 import { DEFAULT_RULES } from "@/core/rules";
+import { parseQuery } from "@/core/query";
 import { searchCatalogue, type SearchFilters, type SearchUser } from "@/core/search";
 import { loadDataset } from "@/server/dataset";
 
@@ -162,5 +163,32 @@ describe("restaurant names", () => {
   it("never resolves a name whose number differs", () => {
     const r = search(user("Bengaluru", "nonveg"), { query: "Spice Kitchen 7" });
     expect(r.match).not.toBe("restaurant_name");
+  });
+});
+
+describe("caps written in the request text", () => {
+  it.each([
+    ["something spicy under ₹300 that arrives in 30 minutes", 300, 30],
+    ["kuch teekha 250 ke andar, 45 min mein", 250, 45],
+    ["dosa below rs 150 within an hour", 150, 60],
+    ["biryani in half an hour", undefined, 30],
+    ["biryani within 30 minutes", undefined, 30],
+    ["2 dosas for 3 people", undefined, undefined],
+  ])("%s", (query, price, eta) => {
+    const q = parseQuery(query);
+    expect([q.maxPrice, q.maxEtaMinutes]).toEqual([price, eta]);
+  });
+
+  it("applies them when the fields are unset: the brief's own example, as one sentence", () => {
+    const r = search(user("Bengaluru", "veg", ["peanut"]), { query: "order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian" });
+    const dishes = dishesOf(r);
+    expect(dishes.length).toBeGreaterThan(0);
+    for (const d of dishes) {
+      expect(d.price_inr).toBeLessThanOrEqual(300);
+      expect(d.eta_minutes).toBeLessThanOrEqual(30);
+      expect(d.spice_level).toBeGreaterThanOrEqual(3);
+      expect(d.veg_type).toBe("veg");
+      expect(d.allergens).not.toContain("peanut");
+    }
   });
 });

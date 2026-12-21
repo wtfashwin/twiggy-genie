@@ -59,6 +59,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
           "search honours every hard filter > intent 1: spicy veg, no peanut, ≤₹300, ≤30 min in Bengaluru",
           "search honours every hard filter > cuisine and minimum restaurant rating",
           "search honours every hard filter > Jain and gluten-free leaves only Jain-friendly dishes without gluten",
+          "caps written in the request text",
           "REST commerce API > searches, adds, previews, places, tracks over SSE, and cancels",
         ],
       },
@@ -230,8 +231,14 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
     items: [
       {
         id: "B.1",
-        claim: "Hinglish confirmations",
-        tests: ['isAffirmation > accepts "haan kar do"', 'isAffirmation > accepts "theek hai"', 'isAffirmation > rejects "haan par less spicy"', 'isAffirmation > rejects "nahi"'],
+        claim: "Hinglish: confirmations and requests (\"haan kar do\", \"kuch teekha 250 ke andar\")",
+        tests: [
+          'isAffirmation > accepts "haan kar do"',
+          'isAffirmation > accepts "theek hai"',
+          'isAffirmation > rejects "haan par less spicy"',
+          'isAffirmation > rejects "nahi"',
+          "caps written in the request text > kuch teekha 250 ke andar, 45 min mein",
+        ],
       },
     ],
   },

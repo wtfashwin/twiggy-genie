@@ -92,8 +92,12 @@ export function dishCard(d: Dish, distanceKm: number, rules: Pick<Rules, "travel
 
 type Stage = { name: string; keep: (c: Candidate) => boolean };
 
-export function searchCatalogue(cat: Catalogue, user: SearchUser, f: SearchFilters, rules: Rules): SearchResult {
-  const parsed = parseQuery(f.query ?? "");
+export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchFilters, rules: Rules): SearchResult {
+  const parsed = parseQuery(input.query ?? "");
+  // Caps stated only in the free text ("under ₹300 in 30 minutes") apply when the fields are unset.
+  const f: SearchFilters = { ...input };
+  if (f.max_price === undefined && parsed.maxPrice !== undefined) f.max_price = parsed.maxPrice;
+  if (f.max_eta_minutes === undefined && parsed.maxEtaMinutes !== undefined) f.max_eta_minutes = parsed.maxEtaMinutes;
   const extra = normalizeAllergens(f.exclude_allergens ?? []);
   const allergens = [...new Set([...user.allergens, ...extra.known, ...parsed.excludeAllergens])];
   const safety: SafetyProfile = { diet: user.diet, allergens };
