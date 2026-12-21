@@ -115,9 +115,12 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
       { id: "M3.4", claim: "Grader contract: POST /api/eval/token returns 200 {token}, usable as the bearer token", tests: ["POST /api/eval/token (grader contract)"] },
       {
         id: "M3.5",
-        claim: "Works from real MCP clients: the official TypeScript client in the MCP integration tests; other clients checked by hand",
-        tests: ["MCP transport and auth > lists the 12 tools, each with typed input and output schemas and no address parameter"],
-        manual: "`pnpm smoke <url>` (TypeScript SDK v1), `scripts/spike` clients (SDK v2, Python SDK), MCP Inspector CLI",
+        claim: "Works from real MCP clients: the official TypeScript SDK clients, v2 and v1 (the smoke flow), in the MCP integration tests; the Python SDK and MCP Inspector checked by hand",
+        tests: [
+          "MCP transport and auth > lists the 12 tools, each with typed input and output schemas and no address parameter",
+          "MCP transport and auth > the v1 TypeScript SDK client completes the smoke flow: token, 401, tools, guardrails, single-use confirmation",
+        ],
+        manual: "`pnpm smoke <url>` against a deployment (TypeScript SDK v1), `scripts/spike` clients (Python SDK), MCP Inspector CLI",
       },
     ],
   },

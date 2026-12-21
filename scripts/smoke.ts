@@ -1,25 +1,28 @@
 /**
  * End-to-end smoke test against a running deployment, using the v1 MCP SDK client
- * (the line most third-party MCP clients still ship).
+ * (the line most third-party MCP clients still ship). The integration tests run the same flow in-process.
  *
  *   pnpm smoke                          # http://localhost:3000
  *   pnpm smoke https://twiggy.example   # production
  */
+import { pathToFileURL } from "node:url";
+
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
-const base = (process.argv[2] ?? process.env.TWIGGY_URL ?? "http://localhost:3000").replace(/\/$/, "");
-
-function check(label: string, ok: boolean, detail = ""): void {
-  console.log(`${ok ? "PASS" : "FAIL"}  ${label}${detail ? `  (${detail})` : ""}`);
-  if (!ok) process.exitCode = 1;
+export interface Check {
+  label: string;
+  ok: boolean;
+  detail: string;
 }
 
 type Result = { isError?: boolean; structuredContent?: Record<string, unknown>; content: { type: string; text?: string }[] };
 
-async function main(): Promise<void> {
-  const started = Date.now();
-  const res = await fetch(`${base}/api/eval/token`, {
+/** Runs the flow against `base` and returns every check; `fetchImpl` lets the tests run it in-process. */
+export async function runSmoke(base: string, fetchImpl: typeof fetch = fetch): Promise<Check[]> {
+  const checks: Check[] = [];
+  const check = (label: string, ok: boolean, detail = "") => void checks.push({ label, ok, detail });
+  const res = await fetchImpl(`${base}/api/eval/token`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 }),
@@ -28,11 +31,11 @@ async function main(): Promise<void> {
   check("POST /api/eval/token returns 200 {token}", res.status === 200 && typeof body.token === "string" && Object.keys(body).length === 1);
   const token = body.token!;
 
-  const unauth = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  const unauth = await fetchImpl(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   check("/mcp without a token returns 401", unauth.status === 401, unauth.headers.get("www-authenticate") ?? "");
 
   const client = new Client({ name: "twiggy-smoke", version: "1.0.0" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } }, fetch: fetchImpl }));
   const { tools } = await client.listTools();
   check("tools/list returns 12 tools", tools.length === 12, tools.map((t) => t.name).join(","));
 
@@ -63,10 +66,21 @@ async function main(): Promise<void> {
   check("track_order", typeof track.structuredContent?.status === "string", String(track.structuredContent?.status));
 
   await client.close();
-  console.log(`done in ${Date.now() - started} ms against ${base}`);
+  return checks;
 }
 
-main().catch((error: unknown) => {
-  console.error(error);
-  process.exit(1);
-});
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const base = (process.argv[2] ?? process.env.TWIGGY_URL ?? "http://localhost:3000").replace(/\/$/, "");
+  const started = Date.now();
+  runSmoke(base).then(
+    (checks) => {
+      for (const c of checks) console.log(`${c.ok ? "PASS" : "FAIL"}  ${c.label}${c.detail ? `  (${c.detail})` : ""}`);
+      console.log(`done in ${Date.now() - started} ms against ${base}`);
+      process.exit(checks.every((c) => c.ok) ? 0 : 1);
+    },
+    (error: unknown) => {
+      console.error(error);
+      process.exit(1);
+    },
+  );
+}

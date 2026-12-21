@@ -11,7 +11,8 @@ import { profiles } from "@/server/db/schema";
 import { getCatalogue } from "@/server/services/catalogue";
 import { verifyApiToken } from "@/server/services/tokens";
 
-import { connect, evalTokenResponse, expectError, expectOk, mintToken, setupDb } from "./helpers";
+import { runSmoke } from "../../scripts/smoke";
+import { appFetch, connect, evalTokenResponse, expectError, expectOk, mintToken, setupDb } from "./helpers";
 
 let cat: Catalogue;
 
@@ -127,6 +128,12 @@ describe("MCP transport and auth", () => {
     expect(tools.find((t) => t.name === "place_order")?.annotations?.destructiveHint).toBe(true);
     expect(tools.find((t) => t.name === "search_restaurants")?.annotations?.readOnlyHint).toBe(true);
     expect(client.getInstructions()).toMatch(/explicit/);
+  });
+
+  it("the v1 TypeScript SDK client completes the smoke flow: token, 401, tools, guardrails, single-use confirmation", async () => {
+    const checks = await runSmoke("http://twiggy.test", appFetch);
+    expect(checks.filter((c) => !c.ok)).toEqual([]);
+    expect(checks).toHaveLength(11);
   });
 });
 
