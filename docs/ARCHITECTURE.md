@@ -125,7 +125,16 @@ Assumed peak (estimate, not measured): 5% of 100,000 users active in the busiest
 | `place_order` | 3.7 | 5.5 | 6.4 |
 | `track_order` | 2.8 | 4.2 | 4.5 |
 
-These are latencies seen by a local client: auth, the rate-limit write, the tool's work, MCP framing on both sides and loopback HTTP. They are not a throughput test, and they have no network hop to the database. On Vercel with Neon in the same region, every query a tool makes adds a round trip; we estimate 2 to 8 queries per tool call but have not counted them. Throughput under concurrent load has not been measured.
+These are latencies seen by a local client: auth, the rate-limit write, the tool's work, MCP framing on both sides and loopback HTTP. They have no network hop to the database. On Vercel with Neon in the same region, each statement counted below adds a round trip.
+
+**Measured at 100,000-user volume** (2026-12-21, Postgres 15.20 through the production driver, on the same machine): `pnpm db:setup`, then [`scripts/scale-volume.sql`](../scripts/scale-volume.sql) adds 100,000 users with profiles, carts and tokens, 200,000 sessions, 500,000 orders, 600,000 confirmations, 2,000,000 tool-call rows and 300,000 rate-limit rows (929 MB).
+
+- **Latency, one client** (`pnpm bench <url> 100`): p50 2.7 to 4.0 ms and p95 3.3 to 6.8 ms per tool. With `auto_explain` on, no statement took over 5 ms in 700 calls.
+- **Statements per call**, counted from the Postgres statement log around one marked round, each including one rate-limit upsert and one tool-call insert: search 4, menu 4, add to cart 15, view cart 6, preview 10, place 14, track 3, profile 5.
+- **Throughput of one `next start` process** (`pnpm bench <url> 50 <clients>`): 283 tool calls/s with 1 client, 922 with 10 (p95 under 20 ms), 998 with 50 (p95 58 to 100 ms). A pool of 20 connections instead of 5 gave the same 985 calls/s, so one instance is CPU-bound at about 1,000 tool calls per second, about 60 times the estimated peak average above.
+- **Retention job** (`runCleanup`) on this volume: it deleted 529,378 confirmations, 287,670 rate-limit rows, 103,343 sessions and 9,216 old test users with all their rows in 3.2 s. The slowest batch, 5,000 users with cascades, took 1.2 s; every cascade goes through a `user_id` index.
+
+The load generator, the server and the database shared one Apple M4 (10 cores), so these are per-instance figures, not a cluster test.
 
 **Known limits and the next step for each:**
 

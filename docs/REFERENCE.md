@@ -95,6 +95,7 @@ pnpm test            # unit and integration tests (PGlite in-process, official M
 TEST_DATABASE_URL=postgres://user@host:5432/postgres pnpm test   # the same tests on real Postgres (production driver); one new database per test file. CI runs this on Postgres 17.
 pnpm rubric          # maps every scored item of the brief to the tests that prove it: docs/RUBRIC.md
 pnpm smoke <url>     # end-to-end check of a running server with the v1 MCP SDK client
+pnpm bench <url> [rounds] [clients]   # per-tool latency and tool calls/s of a running server; scripts/scale-volume.sql loads 100,000-user volume
 pnpm eval            # Genie on the 40 sample intents against a running server
 pnpm eval --agent bare --model openrouter:<model>   # a generic agent on /mcp, like a third-party client
 ```
