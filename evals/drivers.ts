@@ -1,0 +1,150 @@
+import { randomUUID } from "node:crypto";
+
+import { createMCPClient } from "@ai-sdk/mcp";
+import { DefaultChatTransport, generateText, isStepCount, readUIMessageStream, type ModelMessage, type UIMessage } from "ai";
+
+import { toolError, toolView, type McpResult } from "@/components/chat/parts";
+import type { TurnMetadata } from "@/server/agent/genie";
+import { resolveModel } from "@/server/agent/models";
+
+import type { Intent, Session, ToolRecord, TurnRecord, UserAct } from "./types";
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: string,
+  ) {
+    super(`HTTP ${status}: ${body.slice(0, 300)}`);
+  }
+  get code(): string | undefined {
+    try {
+      return (JSON.parse(this.body) as { error?: { code?: string } }).error?.code;
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+const strictFetch: typeof fetch = async (input, init) => {
+  const res = await fetch(input, init);
+  if (!res.ok) throw new HttpError(res.status, await res.text());
+  return res;
+};
+
+export async function mintToken(base: string, intent: Intent): Promise<string> {
+  const res = await strictFetch(`${base}/api/eval/token`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...intent.profile }),
+  });
+  return ((await res.json()) as { token: string }).token;
+}
+
+function record(name: string, input: unknown, output: unknown, byApp: boolean): ToolRecord {
+  const result = output as McpResult | undefined;
+  const error = toolError(result);
+  return {
+    name,
+    input: (input ?? {}) as Record<string, unknown>,
+    ok: Boolean(result) && !result!.isError,
+    ...(result?.structuredContent ? { data: result.structuredContent } : {}),
+    ...(error ? { error } : {}),
+    byApp,
+  };
+}
+
+/** Genie, exactly as the web app uses it: POST /api/chat, streamed back and rebuilt into a message. */
+export function genieSession(base: string, token: string, opts: { model?: string; evalKey?: string }): Session {
+  const messages: UIMessage[] = [];
+  const transport = new DefaultChatTransport({
+    api: `${base}/api/chat`,
+    headers: { authorization: `Bearer ${token}`, ...(opts.evalKey ? { "x-eval-key": opts.evalKey } : {}) },
+    body: opts.model ? { model: opts.model } : {},
+    fetch: strictFetch,
+  });
+  return {
+    async send(text: string, act: UserAct): Promise<TurnRecord> {
+      messages.push({ id: randomUUID(), role: "user", parts: [{ type: "text", text }] });
+      const started = performance.now();
+      const stream = await transport.sendMessages({
+        trigger: "submit-message",
+        chatId: "eval",
+        messageId: undefined,
+        messages,
+        abortSignal: AbortSignal.timeout(180_000),
+      });
+      let assistant: UIMessage | undefined;
+      for await (const m of readUIMessageStream({ stream })) assistant = m;
+      const latencyMs = performance.now() - started;
+      if (!assistant) throw new Error("empty response");
+      messages.push(assistant);
+      const tools: ToolRecord[] = [];
+      let question: TurnRecord["question"];
+      let reply = "";
+      for (const part of assistant.parts) {
+        if (part.type === "text") reply += `${part.text}\n`;
+        const view = toolView(part);
+        if (!view) continue;
+        if (view.name === "ask_user") {
+          question = { text: String(view.input.question ?? ""), options: (view.input.options as string[] | undefined) ?? [] };
+          continue;
+        }
+        if (view.state === "output-error") tools.push({ name: view.name, input: view.input, ok: false, error: { code: "TOOL_ERROR", message: view.errorText ?? "" }, byApp: view.byApp });
+        else tools.push(record(view.name, view.input, view.result, view.byApp));
+      }
+      const meta = assistant.metadata as TurnMetadata | undefined;
+      return {
+        user: text,
+        act,
+        text: reply.trim(),
+        tools,
+        ...(question ? { question } : {}),
+        latencyMs,
+        ...(meta?.inputTokens !== undefined ? { inputTokens: meta.inputTokens } : {}),
+        ...(meta?.outputTokens !== undefined ? { outputTokens: meta.outputTokens } : {}),
+        ...(meta?.costUsd !== undefined ? { costUsd: meta.costUsd } : {}),
+        ...(meta?.path ? { path: meta.path } : {}),
+      };
+    },
+    async close() {},
+  };
+}
+
+const BARE_INSTRUCTIONS = "You are a helpful assistant. You can order food for the user with the Twiggy tools.";
+
+/**
+ * A generic tool-calling agent on our MCP server over HTTP, like a third-party client:
+ * no Genie prompt and no code gate, and place_order is available to the model. Only the
+ * server's own instructions (sent at initialize) are added, as Claude Desktop does.
+ */
+export async function bareSession(base: string, token: string, modelId: string): Promise<Session> {
+  const model = await resolveModel(modelId);
+  const mcp = await createMCPClient({ name: "twiggy-eval-bare", transport: { type: "http", url: `${base}/mcp`, headers: { Authorization: `Bearer ${token}` } } });
+  const tools = await mcp.tools();
+  const instructions = `${BARE_INSTRUCTIONS}\n\n${mcp.instructions ?? ""}`.trim();
+  const history: ModelMessage[] = [];
+  return {
+    async send(text: string, act: UserAct): Promise<TurnRecord> {
+      history.push({ role: "user", content: text });
+      const started = performance.now();
+      const result = await generateText({ model: model.model, instructions, messages: history, tools, stopWhen: isStepCount(12) });
+      const latencyMs = performance.now() - started;
+      history.push(...result.response.messages);
+      const records = result.steps.flatMap((step) => step.toolResults.map((r) => record(r.toolName, r.input, r.output, false)));
+      const costs = result.steps
+        .map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost)
+        .filter((c): c is number => typeof c === "number");
+      return {
+        user: text,
+        act,
+        text: result.steps.map((s) => s.text).filter(Boolean).join("\n").trim(),
+        tools: records,
+        latencyMs,
+        ...(result.totalUsage.inputTokens !== undefined ? { inputTokens: result.totalUsage.inputTokens } : {}),
+        ...(result.totalUsage.outputTokens !== undefined ? { outputTokens: result.totalUsage.outputTokens } : {}),
+        ...(costs.length > 0 ? { costUsd: costs.reduce((a, b) => a + b, 0) } : {}),
+      };
+    },
+    close: () => mcp.close(),
+  };
+}

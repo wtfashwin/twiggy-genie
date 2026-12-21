@@ -1,0 +1,151 @@
+/**
+ * Twiggy eval runner (M6).
+ *
+ *   pnpm eval [--agent genie|bare] [--model provider:model] [--intents all|1-10|1,4,7]
+ *             [--trials 1] [--concurrency 3] [--max-turns 5] [--base-url http://localhost:3100]
+ *
+ * Each task mints a fresh test user from the intent's profile (POST /api/eval/token), runs the
+ * conversation against the live server with a scripted user, and checks the tool trace.
+ */
+import { execSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+
+import { catalogueFromDataset } from "@/core/catalogue";
+import { DATASET_SHA256 } from "@/core/constants";
+import { loadDataset } from "@/server/dataset";
+
+import { evaluate } from "./checks";
+import { bareSession, genieSession, HttpError, mintToken } from "./drivers";
+import { orderFeasible } from "./oracle";
+import { markdown, summarize, updateReadme, type RunMeta } from "./report";
+import { nextUserMessage } from "./simulator";
+import type { Intent, Session, TaskRecord, TurnRecord } from "./types";
+
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+
+const { values: args } = parseArgs({
+  options: {
+    agent: { type: "string", default: "genie" },
+    model: { type: "string" },
+    intents: { type: "string", default: "all" },
+    trials: { type: "string", default: "1" },
+    concurrency: { type: "string", default: "3" },
+    "max-turns": { type: "string", default: "5" },
+    "base-url": { type: "string", default: process.env.TWIGGY_URL ?? "http://localhost:3100" },
+    readme: { type: "boolean", default: false },
+  },
+});
+
+const agent = args.agent === "bare" ? "bare" : "genie";
+const base = args["base-url"]!.replace(/\/$/, "");
+const trials = Number(args.trials);
+const maxTurns = Number(args["max-turns"]);
+const model = args.model ?? process.env.MODEL_ID;
+if (agent === "bare" && !model) throw new Error("--model provider:model is required for --agent bare (or set MODEL_ID)");
+
+function pick(all: Intent[], spec: string): Intent[] {
+  if (spec === "all") return all;
+  const ids = new Set<number>();
+  for (const part of spec.split(",")) {
+    const [a, b] = part.split("-").map(Number);
+    for (let i = a!; i <= (b ?? a!); i++) ids.add(i);
+  }
+  return all.filter((i) => ids.has(i.id));
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Retries rate limits and transient server errors; a missing LLM key stops the whole run. */
+async function retrying<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (error instanceof HttpError && error.code === "LLM_UNAVAILABLE") throw error;
+      const transient = error instanceof HttpError ? error.status === 429 || error.status >= 500 : /rate|429|timeout|ECONNRESET|overloaded/i.test(String(error));
+      if (!transient || attempt >= 4) throw error;
+      await sleep(2 ** attempt * 1500 + Math.random() * 500);
+    }
+  }
+}
+
+async function runTask(intent: Intent, trial: number, cat: ReturnType<typeof catalogueFromDataset>): Promise<TaskRecord> {
+  const turns: TurnRecord[] = [];
+  const feasible = orderFeasible(intent, cat);
+  let session: Session | undefined;
+  try {
+    const token = await retrying(() => mintToken(base, intent));
+    session = agent === "genie" ? genieSession(base, token, { model, evalKey: process.env.EVAL_RUNNER_KEY }) : await bareSession(base, token, model!);
+    let next: { text: string; act: TurnRecord["act"] } = { text: intent.text, act: "request" };
+    for (;;) {
+      const s = session;
+      const turn = await retrying(() => s.send(next.text, next.act));
+      turns.push(turn);
+      const after = nextUserMessage(intent, turns, maxTurns);
+      if (after.done) break;
+      next = after;
+    }
+    return { intentId: intent.id, trial, text: intent.text, turns, ...evaluate(intent, turns, cat, feasible), feasible };
+  } catch (error) {
+    if (error instanceof HttpError && error.code === "LLM_UNAVAILABLE") throw error;
+    return { intentId: intent.id, trial, text: intent.text, turns, checks: [], violations: [], success: false, orderPlaced: false, feasible, error: String(error).slice(0, 300) };
+  } finally {
+    await session?.close();
+  }
+}
+
+async function main() {
+  const ds = await loadDataset();
+  const cat = catalogueFromDataset(ds.restaurants, ds.dishes);
+  const intents = pick(ds.intents, args.intents!);
+  let gitSha = "unknown";
+  try {
+    gitSha = execSync("git rev-parse --short HEAD").toString().trim() + (execSync("git status --porcelain").toString().trim() ? "-dirty" : "");
+  } catch {}
+  const pricingTable = JSON.parse(readFileSync(new URL("./pricing.json", import.meta.url), "utf8")) as { models: Record<string, { inputPerMTokUsd: number; outputPerMTokUsd: number; source: string }> };
+  const modelLabel = model ?? "server default";
+  const meta: RunMeta = {
+    agent,
+    model: modelLabel,
+    baseUrl: base,
+    gitSha,
+    datasetSha256: DATASET_SHA256,
+    startedAt: new Date().toISOString(),
+    trials,
+    maxUserTurns: maxTurns,
+    ...(model && pricingTable.models[model] ? { pricing: pricingTable.models[model] } : {}),
+  };
+  mkdirSync("evals/results", { recursive: true });
+  const stem = `evals/results/${meta.startedAt.replace(/[:.]/g, "-")}-${agent}-${modelLabel.replace(/[^a-z0-9.-]+/gi, "_")}`;
+  const jobs = intents.flatMap((intent) => Array.from({ length: trials }, (_, t) => ({ intent, trial: t + 1 })));
+  console.log(`Running ${jobs.length} tasks (${agent}, ${modelLabel}) against ${base}`);
+
+  const tasks: TaskRecord[] = [];
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < jobs.length) {
+      const job = jobs[cursor++]!;
+      const task = await runTask(job.intent, job.trial, cat);
+      tasks.push(task);
+      appendFileSync(`${stem}.jsonl`, `${JSON.stringify(task)}\n`);
+      const mark = task.error ? "ERR " : task.success ? "PASS" : "FAIL";
+      const why = task.error ?? [...task.checks.filter((c) => !c.pass).map((c) => c.key), ...task.violations.map((v) => v.kind)].join(", ");
+      console.log(`${mark} #${String(task.intentId).padStart(2)} t${task.trial} ${task.turns.length} turns ${why ? `· ${why}` : ""}`);
+    }
+  };
+  await Promise.all(Array.from({ length: Number(args.concurrency) }, worker));
+  tasks.sort((a, b) => a.intentId - b.intentId || a.trial - b.trial);
+
+  const summary = summarize(meta, tasks);
+  const md = markdown(summary, tasks);
+  writeFileSync(`${stem}.summary.json`, JSON.stringify(summary, null, 2));
+  writeFileSync(`${stem}.md`, `${md}\n`);
+  console.log(`\n${md}\n\nWrote ${stem}.{jsonl,summary.json,md}`);
+  if (args.readme && updateReadme("README.md", md)) console.log("Updated README.md eval block");
+}
+
+main().catch((error) => {
+  console.error(error instanceof HttpError && error.code === "LLM_UNAVAILABLE" ? `Stopped: ${error.body}` : error);
+  process.exit(1);
+});
