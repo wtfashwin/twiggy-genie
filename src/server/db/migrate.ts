@@ -26,6 +26,7 @@ export async function migrateDb(db: Db): Promise<void> {
   try {
     await db.execute(sql.raw(`do $$ begin execute format('alter database %I set statement_timeout = %s', current_database(), ${ms}); end $$`));
   } catch (error) {
-    console.warn(`database: statement timeout not set (the role must own the database): ${error instanceof Error ? error.message : String(error)}`);
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(`database: statement timeout of ${ms} ms NOT set (${reason}). Run pnpm db:setup as the database owner.`);
   }
 }

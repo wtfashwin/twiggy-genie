@@ -11,7 +11,7 @@ import { profiles } from "@/server/db/schema";
 import { getCatalogue } from "@/server/services/catalogue";
 import { verifyApiToken } from "@/server/services/tokens";
 
-import { runSmoke } from "../../scripts/smoke";
+import { runSmoke } from "../../scripts/smoke-flow";
 import { appFetch, connect, evalTokenResponse, expectError, expectOk, mintToken, setupDb } from "./helpers";
 
 let cat: Catalogue;

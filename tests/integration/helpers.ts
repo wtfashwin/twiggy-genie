@@ -61,7 +61,6 @@ export async function mintToken(profile: Profile): Promise<string> {
   return ((await res.json()) as { token: string }).token;
 }
 
-/** A real MCP SDK client whose HTTP requests go straight into the Next.js route handlers. */
 /** Serves a request with the app's route handlers in-process, as the deployed server would. */
 export async function appFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const request = new Request(input, init);
@@ -72,6 +71,7 @@ export async function appFetch(input: string | URL | Request, init?: RequestInit
   return new Response(null, { status: 404 });
 }
 
+/** A real MCP SDK client whose HTTP requests go straight into the Next.js route handlers. */
 export async function connect(token: string): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL("http://twiggy.test/mcp"), {
     requestInit: { headers: { Authorization: `Bearer ${token}` } },

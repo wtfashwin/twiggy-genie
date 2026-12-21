@@ -117,7 +117,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("database pool on Postgres", () 
     try {
       await expect(migrateDb(db)).resolves.toBeUndefined();
       expect(execute).toHaveBeenCalledTimes(1);
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining("statement timeout not set"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("NOT set (must be owner of database)"));
     } finally {
       execute.mockRestore();
       warn.mockRestore();
