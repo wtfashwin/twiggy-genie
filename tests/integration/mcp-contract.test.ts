@@ -164,6 +164,19 @@ describe("guardrails hold for any client", () => {
     expect((await expectError(client, "add_to_cart", { dish_id: closed.id })).code).toBe("RESTAURANT_CLOSED");
   });
 
+  it("refuses to place the order if the restaurant closes after the preview", async () => {
+    const client = await user({ diet: "nonveg" });
+    const dish = dishIn("Bengaluru", () => true);
+    const preview = await previewed(client, dish);
+    const restaurant = cat.restaurants.get(dish.restaurantId) as { isOpen: boolean };
+    restaurant.isOpen = false;
+    try {
+      expect((await expectError(client, "place_order", { confirmation_id: preview.confirmation_id })).code).toBe("RESTAURANT_CLOSED");
+    } finally {
+      restaurant.isOpen = true;
+    }
+  });
+
   it("never sends injected text, and flags the listing", async () => {
     const client = await user({ diet: "nonveg" });
     for (const id of ["R007", "R023", "R041"]) {

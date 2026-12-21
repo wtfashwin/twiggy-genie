@@ -1,6 +1,11 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { eq } from "drizzle-orm";
+
 import { resetConfig } from "@/server/config";
+import { getDb } from "@/server/db/client";
+import { apiTokens, users } from "@/server/db/schema";
+import { sha256Hex } from "@/server/ids";
 
 import { mintToken, setupDb } from "./helpers";
 
@@ -64,6 +69,8 @@ describe("web auth", () => {
     expect(setCookie).toMatch(/^twiggy_session=ses_/);
     expect(setCookie).toContain("HttpOnly");
     expect(setCookie).toContain("SameSite=Lax");
+    const [stored] = await (await getDb()).select({ hash: users.passwordHash }).from(users).where(eq(users.email, "asha@example.com"));
+    expect(stored!.hash).toMatch(/^\$argon2id\$/);
 
     const me = await r.me.GET(req("/api/me", { cookie: cookieOf(res) }));
     expect(me.status).toBe(200);
@@ -116,6 +123,9 @@ describe("web auth", () => {
     expect(created.status).toBe(201);
     const { id, token } = (await created.json()) as { id: string; token: string };
     expect(token).toMatch(/^twg_/);
+    const [row] = await (await getDb()).select().from(apiTokens).where(eq(apiTokens.id, id));
+    expect(row!.tokenHash).toBe(sha256Hex(token));
+    expect(JSON.stringify(row)).not.toContain(token);
     expect((await r.mcp.POST(listTools(token))).status).toBe(200);
     const list = (await (await r.tokens.GET(req("/api/tokens", { cookie }))).json()) as { tokens: { id: string; prefix: string }[] };
     expect(list.tokens.map((t) => t.id)).toContain(id);
@@ -123,6 +133,21 @@ describe("web auth", () => {
     const del = await r.token.DELETE(req(`/api/tokens/${id}`, { method: "DELETE", cookie }), { params: Promise.resolve({ id }) });
     expect(del.status).toBe(200);
     expect((await r.mcp.POST(listTools(token))).status).toBe(401);
+  });
+
+  it("refuses token management and profile edits made with an API token, but lets it read the profile", async () => {
+    const r = await routes();
+    const cookie = cookieOf(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("bearer@example.com") })));
+    const { id, token } = (await (await r.tokens.POST(req("/api/tokens", { method: "POST", cookie, body: {} }))).json()) as { id: string; token: string };
+    const headers = { authorization: `Bearer ${token}` };
+    const refused = await Promise.all([
+      r.tokens.GET(req("/api/tokens", { headers })),
+      r.tokens.POST(req("/api/tokens", { method: "POST", headers, body: {} })),
+      r.token.DELETE(req(`/api/tokens/${id}`, { method: "DELETE", headers }), { params: Promise.resolve({ id }) }),
+      r.profile.PUT(req("/api/profile", { method: "PUT", headers, body: {} })),
+    ]);
+    expect(refused.map((res) => res.status)).toEqual([403, 403, 403, 403]);
+    expect((await r.profile.GET(req("/api/profile", { headers }))).status).toBe(200);
   });
 });
 

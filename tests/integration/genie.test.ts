@@ -152,16 +152,19 @@ describe("Genie agent", () => {
     await expectError(client, "track_order");
   });
 
-  it("asks again before placing an order over the user's budget, and places it on the second yes", async () => {
-    const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 300 });
-    const dish = await safeDish(200, 400);
-    await expectOk(client, "add_to_cart", { dish_id: dish.id, quantity: 2 });
+  it.each([
+    { reason: "over the user's budget", budget: 300, quantity: 2, why: "is over your ₹300 budget" },
+    { reason: "above ₹2,000", budget: undefined, quantity: 10, why: "is above ₹2,000" },
+  ])("asks again before placing an order $reason, and places it on the second yes", async ({ budget, quantity, why }) => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget });
+    const dish = await safeDish(210, 400);
+    await expectOk(client, "add_to_cart", { dish_id: dish.id, quantity });
     const preview = await expectOk<{ total_inr: number; requires_reconfirmation: boolean }>(client, "preview_order");
     expect(preview.requires_reconfirmation).toBe(true);
     const { model, calls } = scripted([]);
 
     const first = await turn(userId, [user("two of these"), previewMessage(preview), user("yes")], model);
-    expect(first.text).toContain(`over your ₹300 budget`);
+    expect(first.text).toContain(why);
     expect(first.text).toContain(`₹${preview.total_inr.toLocaleString("en-IN")}`);
     expect(await expectError(client, "track_order")).toMatchObject({ code: "ORDER_NOT_FOUND" });
 

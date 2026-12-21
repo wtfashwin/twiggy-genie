@@ -8,6 +8,8 @@ Order food from any AI assistant, over MCP. Three pieces in one Next.js app:
 
 Diet, allergens, budget and the order confirmation are enforced by the server, so they hold for Genie, Claude, Cursor or any other MCP client.
 
+Design, flows, state machines and the scaling plan: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Which test proves each scored item: [docs/RUBRIC.md](docs/RUBRIC.md).
+
 ## For graders: get a test token
 
 ```bash
@@ -79,20 +81,28 @@ pnpm db:setup        # embedded Postgres (PGlite) in .data/, migrated and seeded
 pnpm dev             # http://localhost:3000
 ```
 
-Settings go in `.env.local`:
+Settings go in `.env.local`. [`.env.example`](.env.example) lists every one with its default. The server validates them at boot and stops with the variable's name if one is wrong. The ones you are most likely to set:
 
 | Variable | Purpose |
 |---|---|
 | `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` | Any one enables Genie. |
 | `MODEL_ID` | `provider:model`, e.g. `openrouter:anthropic/claude-haiku-5.5` or `groq:openai/gpt-oss-120b`. |
-| `DATABASE_URL` | Postgres (Neon in production). Unset locally means PGlite. |
-| `EVAL_RUNNER_KEY` | Lets test users from `/api/eval/token` use Genie's LLM. Required in production. |
+| `DATABASE_URL` | Postgres (Neon's pooled URL in production). Unset locally means PGlite. |
+| `EVAL_RUNNER_KEY` | Lets test users from `/api/eval/token` use Genie's LLM. Required in production. At least 16 characters. |
+| `CRON_SECRET` | Authorises the daily cleanup job. At least 16 characters. |
+| `HIGH_VALUE_THRESHOLD_INR`, `CONFIRMATION_TTL_SECONDS` | Second-confirmation threshold (default 2000) and preview lifetime (default 600). |
 | `SIM_SECONDS_PER_MINUTE` | Simulator speed. Default 6: a 40-minute delivery takes 4 real minutes. |
+| `RATE_LIMIT_*` | Per IP, user and token limits as `count/window`, e.g. `240/1m`. |
+
+**Operations.** `GET /api/health` checks the database and the catalogue. `vercel.json` runs `GET /api/cron/cleanup` daily; it deletes expired sessions, confirmations, rate-limit windows, old tool logs and old test users in bounded batches.
 
 ## Tests and evals
 
 ```bash
-pnpm test            # unit and integration tests (PGlite in-process, real MCP SDK client)
+pnpm check           # typecheck, lint, every test, and the rubric gate (what CI runs, plus pnpm build)
+pnpm test            # unit and integration tests (PGlite in-process, official MCP client SDK)
+pnpm rubric          # maps every scored item of the brief to the tests that prove it: docs/RUBRIC.md
+pnpm smoke <url>     # end-to-end check of a running server with the v1 MCP SDK client
 pnpm eval            # Genie on the 40 sample intents against a running server
 pnpm eval --agent bare --model openrouter:<model>   # a generic agent on /mcp, like a third-party client
 ```

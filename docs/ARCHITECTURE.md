@@ -1,0 +1,129 @@
+# Twiggy Genie architecture
+
+One Next.js app holds the three pieces: the Commerce REST API, the MCP server and Genie. They share one set of services, so a rule written once holds for every client.
+
+```mermaid
+flowchart LR
+  ext["Claude, Cursor, MCP Inspector, grader agent"] -- "Bearer twg_…" --> mcp["/mcp (stateless Streamable HTTP)"]
+  web["Web pages"] -- "session cookie" --> rest["REST /api/*"]
+  web -- "session cookie" --> chat["/api/chat (Genie)"]
+  chat -- "in-process fetch, same handler" --> mcp
+  mcp --> svc["services: browse, cart, checkout, orders, tokens, users"]
+  rest --> svc
+  svc --> core["core (pure): guardrails, search, menu, eta, pricing, simulator, sanitize"]
+  svc --> db[("Postgres: Neon in production, PGlite locally and in tests")]
+```
+
+## Layers
+
+| Layer | Path | Rule |
+|---|---|---|
+| Core | `src/core` | Pure functions over plain data. No I/O, no framework imports. Business rules arrive as a `Rules` argument. |
+| Services | `src/server/services` | Every read and write, with the user id from authentication. REST and MCP both call these. |
+| MCP | `src/server/mcp` | Tool definitions (zod input and output schemas) over the services. The user id reaches handlers only through `authInfo`, never through tool arguments. |
+| Agent | `src/server/agent` | Genie: prompt policy, the code gate for confirmations, model selection. |
+| Routes | `src/app` | Thin adapters: authenticate, parse, call a service, serialise. |
+| Config | `src/server/config.ts` | Every tunable, read once and validated at boot (`src/instrumentation.ts`). `.env.example` lists them all with their defaults; a test keeps the two in sync. |
+
+## Request flows
+
+**A third-party agent orders over MCP.** `/mcp` checks the bearer token (SHA-256 hash lookup, cached per instance), applies the per-token rate limit, then serves the request with a fresh stateless MCP server bound to that user. Typical order: `search_restaurants` → `get_menu` → `add_to_cart` → `preview_order` → the user says yes → `place_order(confirmation_id)` → `track_order`.
+
+**Genie.** `/api/chat` authenticates the session and loads the user's state. If a preview is on screen and the message is a plain yes, code places the order without calling the model. Otherwise the model runs with every MCP tool except `place_order`, plus `ask_user`. Genie's MCP client calls the same handler in-process, so it gets the same guardrails as any outside client with no network hop and no extra token.
+
+**Live tracking.** `GET /api/orders/:id/events` streams status over Server-Sent Events. Status comes from a schedule fixed when the order is placed, so the stream sleeps until the next simulated minute instead of polling. It re-reads the order row only while a cancellation is still possible, and closes before the function time limit; the browser reconnects on its own.
+
+## Confirmation state machine
+
+`preview_order` creates a confirmation bound to the user, the cart version, a hash of the items, and a fingerprint of the delivery address, budget and safety profile. `place_order` then runs these checks in order:
+
+```mermaid
+stateDiagram-v2
+  [*] --> Lookup: place_order(confirmation_id)
+  Lookup --> Refused: not this user's id (CONFIRMATION_NOT_FOUND)
+  Lookup --> Refused: already used (CONFIRMATION_USED, returns the order id)
+  Lookup --> Refused: past its TTL (CONFIRMATION_EXPIRED)
+  Lookup --> Refused: cart, address, budget or diet changed (CART_CHANGED)
+  Lookup --> Refused: closed restaurant or unsafe item
+  Lookup --> Armed: total above the high-value threshold or over budget, first call
+  Armed --> Placed: called again with reconfirmed=true
+  Lookup --> Placed: no second confirmation needed
+  Placed --> [*]: one transaction marks the confirmation used, inserts the order, clears the cart
+```
+
+The id lives in code, not in the prompt, because a model can be talked out of a rule and a third-party agent is not ours to instruct. The id proves a preview of this exact cart happened recently for this user. It cannot prove that a person read it; Genie closes that gap by never giving the model `place_order`.
+
+## Order lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> PLACED
+  PLACED --> ACCEPTED: +1 simulated minute
+  ACCEPTED --> PREPARING: +2
+  PREPARING --> OUT_FOR_DELIVERY: +2 + longest prep time
+  OUT_FOR_DELIVERY --> DELIVERED: + travel time
+  PLACED --> CANCELLED: full refund
+  ACCEPTED --> CANCELLED: full refund
+  PREPARING --> CANCELLED: 50% refund
+```
+
+Status is a pure function of the schedule and the clock (`src/core/simulator.ts`). No worker or cron job advances orders, so the simulator survives cold starts and is tested with a fake clock. `SIM_SECONDS_PER_MINUTE` sets the speed.
+
+ETA everywhere is the longest prep time in the cart plus `ceil(distance_km × TRAVEL_MINUTES_PER_KM)`, from one function in `src/core/eta.ts`.
+
+## Guardrails, outermost first
+
+1. **Data loading.** Restaurant descriptions pass through `sanitize.ts`: Unicode normalisation, invisible characters removed, and every sentence addressed to an AI assistant dropped. Names carrying instructions are replaced whole. The listing gets a `content_warning` flag.
+2. **No address parameter.** No tool accepts a delivery address; orders go to the profile address.
+3. **Profile rules in services.** Diet and allergens filter search and menus and are re-checked at add, preview and place time. Per-order limits from `set_cart_constraints` can only tighten.
+4. **Confirmation state machine** (above), including the second confirmation above the high-value threshold or over budget.
+5. **Genie's code gate.** The model cannot call `place_order`.
+6. **Prompt rules** last. They shape the conversation; they are not what keeps it safe.
+
+## Data model
+
+| Table | Holds | Notes |
+|---|---|---|
+| `users`, `profiles` | Account; diet, allergens, budget, city, address | Test users from `/api/eval/token` are flagged `is_eval` and removed after `RETENTION_EVAL_USERS_DAYS`. |
+| `sessions`, `api_tokens` | Web sessions and MCP tokens | Only SHA-256 hashes are stored. |
+| `restaurants`, `dishes` | The dataset | Raw and cleaned descriptions both kept. Ids kept verbatim (`R001`, `D0001`). |
+| `carts`, `cart_items` | One cart per user | `version` increases on every change; confirmations bind to it. |
+| `confirmations` | Previews | Single use, with TTL, cart version, items hash and context hash. |
+| `orders` | Placed orders | Item snapshot, address snapshot, total, schedule, cancellation and refund. |
+| `tool_calls` | MCP tool log | Written after the response, sampled by `TOOL_LOG_SAMPLE_RATE`. |
+| `rate_limits` | Fixed-window counters | One upsert per check. |
+
+Money is integer rupees. Delivery is free and menu prices include tax, so the order total is the item subtotal.
+
+## Scaling to 100,000 users
+
+Assumed peak (estimate, not measured): 5% of 100,000 users active in the busiest hour, one order each, about 12 tool calls per order. That is about 5,000 orders and 60,000 tool calls in an hour: under 2 orders and about 17 tool calls per second on average, with bursts several times higher.
+
+| Concern | Design | Cost at peak (estimate) |
+|---|---|---|
+| Compute | Stateless functions; MCP runs stateless, so any instance serves any request. | Scales out on Vercel with no session affinity. |
+| Catalogue | 120 restaurants and 3,000 dishes held in memory per instance, indexed by city. A search scans one city (about 500 dishes) and sorts the matches. | No database read for search or menus. |
+| Auth | Token hash lookup on a unique index, cached per instance for `TOKEN_CACHE_TTL_SECONDS`. Malformed tokens are rejected before the database. | At most one indexed read per token per minute per instance. |
+| Rate limits | One upsert per check on a fixed window, per token, per user or per IP. The global chat budget is one row. | About 17 writes per second spread across keys. |
+| Writes | Cart changes, one confirmation per preview, one order per place, each a short transaction on per-user rows. No hot rows. | Low single-digit transactions per second for orders. |
+| Logging | Tool-call rows written after the response; sampling configurable. | Up to 17 inserts per second at sample rate 1. |
+| Growth | Daily job (`/api/cron/cleanup`) deletes expired rows in bounded batches with indexes on every filter it uses. | Tables stay proportional to active data. |
+| Connections | `pg` pool per instance (`DATABASE_POOL_MAX`) on Neon's pooled endpoint. | Many instances share PgBouncer's pool. |
+| Live tracking | One stream per watched order, sleeping between simulated minutes; database reads only while cancellation is possible. | Most streams make no database reads after dispatch. |
+
+**Known limits and the next step for each:**
+
+- The Postgres rate limiter costs one write per request. Past a few hundred requests per second, move it to Redis.
+- Token revocation reaches other instances after up to `TOKEN_CACHE_TTL_SECONDS` (default 60).
+- The catalogue is static per instance. Live menu or opening-hour changes would need a short cache TTL or a change notification.
+- Flooding `/mcp` with well-formed random tokens costs one indexed read each. Rate limiting by IP at the edge (Vercel Firewall) is the right place to stop that.
+- Neon's free tier suspends after 5 idle minutes, so the first request after a pause is slower.
+
+## Decisions that differ from the plan
+
+| Plan | Built | Why |
+|---|---|---|
+| Genie calls `/mcp` over HTTP with a signed short-lived token | Genie calls the same MCP handler in-process | Same tools and guardrails, no network hop, no extra secret. |
+| `order_events` table written as transitions are observed | Status derived from the schedule on read | One source of truth; nothing to backfill or reconcile. |
+| Constants for the threshold, TTL, radius and travel speed | `Rules` from validated config, defaults from the brief | Changeable per deployment without code edits; tests cover non-default values. |
+| SSE checks the database every 2 seconds | Sleeps until the next simulated minute | Far fewer reads with the same freshness. |

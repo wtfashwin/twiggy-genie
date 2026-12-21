@@ -40,6 +40,12 @@ describe("search honours every hard filter", () => {
     }
   });
 
+  it("cuisine and minimum restaurant rating", () => {
+    const r = search(user("Mumbai", "nonveg"), { cuisine: "biryani", min_rating: 4 });
+    expect(r.results.length).toBeGreaterThan(0);
+    expect(r.results.every((h) => h.cuisine === "Biryani" && h.rating >= 4)).toBe(true);
+  });
+
   it("never returns closed restaurants for a food search", () => {
     for (const city of ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"] as const) {
       const r = search(user(city, "nonveg"), { limit: 20 });
