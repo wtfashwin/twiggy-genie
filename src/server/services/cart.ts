@@ -3,7 +3,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import type { Catalogue, Dish, Restaurant } from "@/core/catalogue";
 import type { Allergen, Diet } from "@/core/constants";
 import { isAtLeastAsStrict } from "@/core/diet";
-import { computeEta, haversineKm } from "@/core/eta";
+import { computeEta, deliversTo } from "@/core/eta";
 import { checkDishSafety, describeBlocks } from "@/core/guardrails";
 import { computeTotals, describeReconfirm, reconfirmReasons } from "@/core/pricing";
 import type { CartLine, CartView, ConstraintsResult, ConstraintsView } from "@/core/schemas";
@@ -70,7 +70,7 @@ export function cartProblems(cat: Catalogue, ctx: UserContext, restaurant: Resta
   if (!restaurant || items.length === 0) return problems;
   const { rules } = getConfig();
   if (!restaurant.isOpen) problems.push({ code: "RESTAURANT_CLOSED", message: `${restaurant.name} is closed right now.` });
-  if (restaurant.city !== ctx.city || haversineKm(ctx.location, restaurant) > rules.deliveryRadiusKm) {
+  if (!deliversTo(ctx, restaurant, rules.deliveryRadiusKm)) {
     problems.push({ code: "OUT_OF_DELIVERY_AREA", message: `${restaurant.name} does not deliver to the user's address.` });
   }
   for (const item of items) {
@@ -165,7 +165,7 @@ export function assertCanAdd(cat: Catalogue, ctx: UserContext, dish: Dish): Rest
       details: { restaurant_id: restaurant.id },
     });
   }
-  if (restaurant.city !== ctx.city || haversineKm(ctx.location, restaurant) > getConfig().rules.deliveryRadiusKm) {
+  if (!deliversTo(ctx, restaurant, getConfig().rules.deliveryRadiusKm)) {
     throw new DomainError("OUT_OF_DELIVERY_AREA", `${restaurant.name} does not deliver to the user's address in ${ctx.city}.`, {
       hint: "Search again: search_restaurants only returns restaurants that deliver to the user.",
       details: { restaurant_id: restaurant.id },

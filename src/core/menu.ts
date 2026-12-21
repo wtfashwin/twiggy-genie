@@ -1,5 +1,5 @@
 import type { Catalogue, Restaurant } from "./catalogue";
-import { haversineKm } from "./eta";
+import { deliversTo, haversineKm } from "./eta";
 import { checkDishSafety, describeBlocks } from "./guardrails";
 import type { Rules } from "./rules";
 import type { MenuResult } from "./schemas";
@@ -10,7 +10,7 @@ export function buildMenu(cat: Catalogue, user: SearchUser, restaurant: Restaura
   const km = haversineKm(user.location, restaurant);
   const notes: string[] = [];
   if (!restaurant.isOpen) notes.push(`${restaurant.name} is closed right now and cannot take orders.`);
-  if (restaurant.city !== user.city || km > rules.deliveryRadiusKm) {
+  if (!deliversTo(user, restaurant, rules.deliveryRadiusKm)) {
     notes.push(`${restaurant.name} does not deliver to this user's address in ${user.city}.`);
   }
   const safety = { diet: user.diet, allergens: user.allergens };

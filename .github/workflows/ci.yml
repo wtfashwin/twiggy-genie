@@ -15,4 +15,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - name: docs/RUBRIC.md is current
+        run: git diff --exit-code -- docs/RUBRIC.md
       - run: pnpm build

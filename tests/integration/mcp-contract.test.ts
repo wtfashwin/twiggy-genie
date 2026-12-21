@@ -36,6 +36,11 @@ function dishIn(city: string, pred: (d: Dish) => boolean, minPrice = 0): Dish {
   return found;
 }
 
+async function previewed(client: Client, dish: Dish, quantity = 1): Promise<Preview> {
+  await expectOk(client, "add_to_cart", { dish_id: dish.id, quantity });
+  return expectOk<Preview>(client, "preview_order");
+}
+
 async function user(profile: { diet: string; allergens?: string[]; city?: string; budget?: number }): Promise<Client> {
   return connect(await mintToken({ city: "Bengaluru", allergens: [], ...profile }));
 }
@@ -187,11 +192,6 @@ describe("guardrails hold for any client", () => {
 });
 
 describe("confirmation state machine", () => {
-  async function previewed(client: Client, dish: Dish, quantity = 1): Promise<Preview> {
-    await expectOk(client, "add_to_cart", { dish_id: dish.id, quantity });
-    return expectOk<Preview>(client, "preview_order");
-  }
-
   it("rejects an empty cart preview, a forged id, and an id from another user", async () => {
     const alice = await user({ diet: "nonveg" });
     const bob = await user({ diet: "nonveg" });
@@ -283,6 +283,25 @@ describe("order lifecycle", () => {
     expect(done.status).toBe("DELIVERED");
     expect(done.timeline.map((t) => t.status)).toEqual(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]);
     expect((await expectError(client, "cancel_order", { order_id: placed.order_id })).code).toBe("CANNOT_CANCEL");
+  });
+
+  it("remembers usual dishes from past orders, skips cancelled ones, and flags ones it can no longer deliver (G2)", async () => {
+    const token = await mintToken({ diet: "nonveg", city: "Bengaluru", allergens: [] });
+    const client = await connect(token);
+    const order = async (dish: Dish) => {
+      const { confirmation_id } = await previewed(client, dish);
+      return (await expectOk<PlaceResult>(client, "place_order", { confirmation_id })).order_id;
+    };
+    const a = dishIn("Bengaluru", () => true);
+    const b = dishIn("Bengaluru", (d) => d.restaurantId === a.restaurantId && d.id !== a.id);
+    await order(a);
+    await order(a);
+    await expectOk(client, "cancel_order", { order_id: await order(b) });
+    type Usuals = { usuals: { dish_id: string; times_ordered: number; can_order: boolean }[] };
+    expect((await expectOk<Usuals>(client, "get_profile")).usuals).toEqual([expect.objectContaining({ dish_id: a.id, times_ordered: 2, can_order: true })]);
+    const { userId } = (await verifyApiToken(token))!;
+    await (await getDb()).update(profiles).set({ city: "Pune" }).where(eq(profiles.userId, userId));
+    expect((await expectOk<Usuals>(client, "get_profile")).usuals[0]!.can_order).toBe(false);
   });
 
   it("refunds in full before preparing starts", async () => {

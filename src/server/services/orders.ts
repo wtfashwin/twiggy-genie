@@ -1,8 +1,10 @@
 import { and, desc, eq } from "drizzle-orm";
 
+import { deliversTo } from "@/core/eta";
 import { checkDishSafety } from "@/core/guardrails";
 import type { CancelResult, OrderView, ProfileView } from "@/core/schemas";
 import { deriveStatus } from "@/core/simulator";
+import { getConfig } from "../config";
 import { getDb } from "@/server/db/client";
 import { orders } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
@@ -99,6 +101,7 @@ export async function getProfileView(userId: string): Promise<ProfileView> {
   const db = await getDb();
   const cat = await getCatalogue();
   const ctx = await loadUserContext(db, userId);
+  const { deliveryRadiusKm } = getConfig().rules;
   const rows = await db.select().from(orders).where(eq(orders.userId, userId)).orderBy(desc(orders.placedAt)).limit(50);
   const counts = new Map<string, { times: number; order: OrderRow }>();
   for (const o of rows) {
@@ -123,7 +126,7 @@ export async function getProfileView(userId: string): Promise<ProfileView> {
           restaurant_id: restaurant.id,
           restaurant_name: order.restaurantName,
           times_ordered: times,
-          can_order: restaurant.isOpen && checkDishSafety(ctx.safety, dish).safe,
+          can_order: restaurant.isOpen && deliversTo(ctx, restaurant, deliveryRadiusKm) && checkDishSafety(ctx.safety, dish).safe,
         },
       ];
     });

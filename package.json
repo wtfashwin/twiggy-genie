@@ -15,7 +15,8 @@
     "db:setup": "tsx scripts/db-setup.ts",
     "smoke": "tsx scripts/smoke.ts",
     "eval": "tsx evals/run.ts",
-    "check": "pnpm typecheck && pnpm lint && pnpm test"
+    "check": "pnpm typecheck && pnpm lint && pnpm rubric",
+    "rubric": "vitest run --reporter=default --reporter=json --outputFile.json=.data/vitest.json && tsx scripts/rubric.ts .data/vitest.json"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",

@@ -14,6 +14,11 @@ export function haversineKm(a: LatLng, b: LatLng): number {
   return EARTH_DIAMETER_KM * Math.asin(Math.sqrt(h));
 }
 
+/** The restaurant delivers to this user: same city and within the delivery radius. */
+export function deliversTo(user: { city: string; location: LatLng }, restaurant: LatLng & { city: string }, radiusKm: number): boolean {
+  return restaurant.city === user.city && haversineKm(user.location, restaurant) <= radiusKm;
+}
+
 export function travelMinutes(distanceKm: number, minutesPerKm: number): number {
   return Math.ceil(distanceKm * minutesPerKm);
 }
