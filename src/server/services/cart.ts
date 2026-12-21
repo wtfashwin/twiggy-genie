@@ -14,15 +14,16 @@ import { DomainError } from "@/server/errors";
 import { sha256Hex } from "@/server/ids";
 
 import { getCatalogue } from "./catalogue";
-import { effectiveSafety, loadUserContext, type UserContext } from "./context";
+import { effectiveSafety, loadUserContext, type CartRow, type UserContext } from "./context";
 
-export type CartRow = typeof carts.$inferSelect;
 export type CartItemRow = typeof cartItems.$inferSelect;
 
-/** Locks the user's cart row for the rest of the transaction, creating it if needed. */
+/**
+ * Locks the user's cart row for the rest of the transaction, creating it if needed, in one statement:
+ * the no-op ON CONFLICT update takes a row lock that conflicts with itself, so cart writes serialize.
+ */
 export async function lockCart(tx: Tx, userId: string): Promise<CartRow> {
-  await tx.insert(carts).values({ userId }).onConflictDoNothing();
-  const [row] = await tx.select().from(carts).where(eq(carts.userId, userId)).for("update");
+  const [row] = await tx.insert(carts).values({ userId }).onConflictDoUpdate({ target: carts.userId, set: { userId } }).returning();
   return row!;
 }
 
@@ -203,16 +204,16 @@ async function bump(tx: Tx, userId: string, patch: Partial<Pick<CartRow, "restau
     .where(eq(carts.userId, userId));
 }
 
-async function currentView(ex: Executor, cat: Catalogue, userId: string): Promise<CartView> {
-  const ctx = await loadUserContext(ex, userId);
-  const [cart] = await ex.select().from(carts).where(eq(carts.userId, userId));
-  return buildCartView(cat, ctx, cart, await readItems(ex, userId));
+async function currentView(tx: Tx, cat: Catalogue, userId: string): Promise<CartView> {
+  const ctx = await loadUserContext(tx, userId);
+  return buildCartView(cat, ctx, ctx.cart, await readItems(tx, userId));
 }
 
-/** A plain read: no transaction, because polling clients call it every few seconds. */
+/** A plain read: no transaction, because polling clients call it every few seconds. Two queries, in parallel. */
 export async function viewCart(userId: string): Promise<CartView> {
   const [db, cat] = await Promise.all([getDb(), getCatalogue()]);
-  return currentView(db, cat, userId);
+  const [ctx, items] = await Promise.all([loadUserContext(db, userId), readItems(db, userId)]);
+  return buildCartView(cat, ctx, ctx.cart, items);
 }
 
 export async function addToCart(userId: string, input: { dishId: string; quantity: number; replaceCart?: boolean }): Promise<CartView> {

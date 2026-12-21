@@ -11,11 +11,14 @@ import { DomainError } from "@/server/errors";
 import { sha256Hex } from "@/server/ids";
 
 export type ProfileRow = typeof profiles.$inferSelect;
+export type CartRow = typeof carts.$inferSelect;
 
 /** Everything a rule needs about the caller. The user id always comes from authentication, never from tool input. */
 export interface UserContext {
   userId: string;
   profile: ProfileRow;
+  /** The cart row as read with the profile; undefined until the user's first cart change. */
+  cart: CartRow | undefined;
   constraints: CartConstraints;
   city: City;
   location: LatLng;
@@ -45,20 +48,23 @@ export function contextFingerprint(ctx: UserContext): string {
   );
 }
 
+/** One round trip: the profile and the cart row (constraints, version) together. */
 export async function loadUserContext(ex: Executor, userId: string): Promise<UserContext> {
-  const [profile] = await ex.select().from(profiles).where(eq(profiles.userId, userId));
-  if (!profile) {
+  const [row] = await ex.select({ profile: profiles, cart: carts }).from(profiles).leftJoin(carts, eq(carts.userId, profiles.userId)).where(eq(profiles.userId, userId));
+  if (!row) {
     throw new DomainError("PROFILE_MISSING", "This account has no profile yet.", {
       hint: "Ask the user to complete their profile (diet, allergens, city, address) in the Twiggy app.",
     });
   }
-  const [cart] = await ex.select({ constraints: carts.constraints }).from(carts).where(eq(carts.userId, userId));
+  const profile = row.profile;
+  const cart = row.cart ?? undefined;
   const constraints = cart?.constraints ?? {};
   const { diet, allergens } = effectiveSafety(profile, constraints);
   const location = { lat: profile.lat, lng: profile.lng };
   return {
     userId,
     profile,
+    cart,
     constraints,
     city: profile.city,
     location,
