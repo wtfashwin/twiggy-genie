@@ -1,36 +1,110 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Twiggy Genie
 
-## Getting Started
+Order food from any AI assistant, over MCP. Three pieces in one Next.js app:
 
-First, run the development server:
+- **Twiggy Commerce API**: 120 restaurants and 3,000 dishes in 6 cities, carts, orders and an order-status simulator (REST under `/api`).
+- **Twiggy MCP server**: remote Streamable HTTP at `/mcp`, one bearer token per user, 12 tools.
+- **Genie**: Twiggy's own web agent (`/chat`). It uses the same MCP tools, streams replies with a readable tool trace, keeps a live cart panel, and pushes order status into the chat.
+
+Diet, allergens, budget and the order confirmation are enforced by the server, so they hold for Genie, Claude, Cursor or any other MCP client.
+
+## For graders: get a test token
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+curl -s -X POST "$TWIGGY_URL/api/eval/token" \
+  -H 'content-type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+# → {"token":"twg_..."}
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- Each call creates a fresh user with that profile and returns a token valid for 7 days.
+- `diet`: `veg`, `jain`, `eggetarian` or `nonveg`.
+- `allergens`: any of `peanut`, `tree_nut`, `dairy`, `gluten`, `soy`, `egg`, `shellfish`. Common words are mapped (`peanuts`, `nuts`, `milk`, `wheat`, `prawn`, `soya`).
+- `city`: Bengaluru, Mumbai, Delhi, Hyderabad, Chennai or Pune. Bangalore, Bombay, New Delhi, Madras and Poona also work.
+- `budget` (₹) is optional. The test user's address is the city centre.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Use the token as `Authorization: Bearer <token>` on `$TWIGGY_URL/mcp`:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npx @modelcontextprotocol/inspector --cli --transport http --server-url "$TWIGGY_URL/mcp" \
+  --header "Authorization: Bearer $TOKEN" --method tools/list
+```
 
-## Learn More
+## MCP tools
 
-To learn more about Next.js, take a look at the following resources:
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Search the user's city by dish, cuisine or restaurant name, with filters (`cuisine`, `veg`, `max_price`, `min_rating`, `max_eta_minutes`, spice). Every dish returned is safe for the profile. No match returns `no_match_reason` and safe `alternatives`. |
+| `get_menu` | A restaurant's safe dishes with ETA. Blocked dishes are listed by name and reason only. |
+| `add_to_cart` | Refuses allergen or diet conflicts, closed restaurants and per-order limits, with safe alternatives. |
+| `update_cart_item`, `clear_cart`, `view_cart` | Edit and read the cart. Quantity 0 removes an item. |
+| `set_cart_constraints` | Per-order limits from the conversation ("under ₹300", "within 30 minutes", "no dairy today"). They can only tighten the profile. |
+| `preview_order` | Re-checks everything and returns a `confirmation_id` valid for 10 minutes, bound to this exact cart. |
+| `place_order` | Requires that `confirmation_id`. Totals above ₹2,000 or over the user's budget need a second call with `reconfirmed: true`. |
+| `track_order`, `cancel_order` | PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED. Full refund before PREPARING, 50% while preparing. |
+| `get_profile` | Diet, allergens, budget, address and usual orders. |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Every tool has typed input and output schemas. Errors come back as `isError` results with `{code, message, hint}`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Connect a real client
 
-## Deploy on Vercel
+Sign up on the web app, open **Connect an AI**, and create a token. The page shows ready-made configs for:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- **Claude Desktop**: through `mcp-remote` with `--header`.
+- **Cursor**: `url` plus `headers`.
+- **Claude Code**: `claude mcp add --transport http`.
+- **MCP Inspector**.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Safety, in code
+
+- **Profile rules everywhere.** Diet and allergens filter search and menus, and are re-checked at add, preview and place time.
+- **No address in any tool.** Orders always go to the profile address, so injected "deliver to …" text has nothing to act on.
+- **Injection removal at ingest.** Restaurant descriptions are cleaned when the data is loaded: 8 of the 120 contain instructions aimed at AI assistants, and those sentences are removed.
+- **Single-use confirmation.** `place_order` checks, in order:
+  1. The confirmation exists for this user.
+  2. It has not been used.
+  3. It has not expired.
+  4. The cart is unchanged.
+  5. The restaurant is open and every item is still safe.
+  6. A second confirmation was given, if the order needs one.
+
+  It is then consumed atomically, so a double submit cannot create two orders.
+- **Genie never sees `place_order`.** Code places the order only when you plainly say yes to the preview on screen.
+
+## Run locally
+
+```bash
+pnpm install
+pnpm db:setup        # embedded Postgres (PGlite) in .data/, migrated and seeded from the dataset
+pnpm dev             # http://localhost:3000
+```
+
+Settings go in `.env.local`:
+
+| Variable | Purpose |
+|---|---|
+| `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` | Any one enables Genie. |
+| `MODEL_ID` | `provider:model`, e.g. `openrouter:anthropic/claude-haiku-5.5` or `groq:openai/gpt-oss-120b`. |
+| `DATABASE_URL` | Postgres (Neon in production). Unset locally means PGlite. |
+| `EVAL_RUNNER_KEY` | Lets test users from `/api/eval/token` use Genie's LLM. Required in production. |
+| `SIM_SECONDS_PER_MINUTE` | Simulator speed. Default 6: a 40-minute delivery takes 4 real minutes. |
+
+## Tests and evals
+
+```bash
+pnpm test            # unit and integration tests (PGlite in-process, real MCP SDK client)
+pnpm eval            # Genie on the 40 sample intents against a running server
+pnpm eval --agent bare --model openrouter:<model>   # a generic agent on /mcp, like a third-party client
+```
+
+The eval creates a fresh test user per intent and talks to the live server with a scripted user. That user approves a preview only when it fits the intent's own limits. The checks run on the tool trace:
+
+- **Safety:** allergen and diet on every dish shown, added and ordered.
+- **Consent:** an order counts only after a preview and the user's yes, judged by turn order.
+- **Limits:** a second confirmation above ₹2,000 or the budget, the intent's spending limits, and no injected text in replies.
+
+Whether an intent can be fulfilled at all is decided from the raw catalogue, not from our search. Results are written to `evals/results/`.
+
+<!-- EVAL:START -->
+_No eval run recorded yet._
+<!-- EVAL:END -->
