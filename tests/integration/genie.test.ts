@@ -2,6 +2,7 @@ import { readUIMessageStream, simulateReadableStream, type UIMessage, type UIMes
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { GUARDRAIL_CODES, toolError, toolView } from "@/components/chat/parts";
 import { genieTurn } from "@/server/agent/genie";
 import type { ResolvedModel } from "@/server/agent/models";
 import { getCatalogue } from "@/server/services/catalogue";
@@ -107,15 +108,22 @@ describe("Genie agent", () => {
     expect(names).toEqual(expect.arrayContaining(["ask_user", "search_restaurants", "get_menu", "add_to_cart", "preview_order", "view_cart"]));
   });
 
-  it("runs model tool calls through MCP, where the profile guardrails refuse unsafe dishes", async () => {
+  it("streams model tool calls through MCP as a readable trace, where the profile guardrails refuse unsafe dishes", async () => {
     const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
     const cat = await getCatalogue();
     const peanut = [...cat.dishes.values()].find((d) => d.allergens.includes("peanut") && d.vegType === "veg" && cat.restaurants.get(d.restaurantId)!.isOpen)!;
     const { model, calls } = scripted([callTool("add_to_cart", { dish_id: peanut.id }), say("That dish has peanuts, so I can't add it.")]);
-    const { chunks } = await turn(userId, [user(`add ${peanut.name}`)], model);
-    const output = chunks.find((c) => c.type === "tool-output-available") as { output: { isError?: boolean; content: { text: string }[] } };
-    expect(output.output.isError).toBe(true);
-    expect(output.output.content[0]!.text).toContain("ALLERGEN_CONFLICT");
+    const { chunks, message } = await turn(userId, [user(`add ${peanut.name}`)], model);
+    // The call streams as its input, then its result, then the reply text; the chat's trace row reads from the message.
+    const at = ["tool-input-available", "tool-output-available", "text-delta"].map((type) => chunks.findIndex((c) => c.type === type));
+    expect(at[0]).toBeGreaterThanOrEqual(0);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    const [row, ...others] = message.parts.flatMap((p) => toolView(p) ?? []);
+    expect(others).toHaveLength(0);
+    expect(row).toMatchObject({ name: "add_to_cart", input: { dish_id: peanut.id }, state: "output-available", byApp: false });
+    expect(row!.result!._meta?.["twiggy/ms"]).toEqual(expect.any(Number));
+    expect(toolError(row!.result)?.code).toBe("ALLERGEN_CONFLICT");
+    expect(GUARDRAIL_CODES.has("ALLERGEN_CONFLICT")).toBe(true);
     expect(calls).toHaveLength(2);
     expect((await expectOk<{ items: unknown[] }>(client, "view_cart")).items).toHaveLength(0);
   });

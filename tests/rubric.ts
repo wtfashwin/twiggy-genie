@@ -212,7 +212,12 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
     area: "Good to have",
     points: "unscored",
     items: [
-      { id: "G1", claim: "Streaming replies with a readable tool-call trace", tests: [], manual: "/chat in a browser" },
+      {
+        id: "G1",
+        claim: "Streaming replies with a readable tool-call trace: each call streams as its input, then its result with timing and any guardrail refusal",
+        tests: ["Genie agent > streams model tool calls through MCP as a readable trace, where the profile guardrails refuse unsafe dishes"],
+        manual: "/chat in a browser",
+      },
       {
         id: "G2",
         claim: "Preference memory from past orders",
