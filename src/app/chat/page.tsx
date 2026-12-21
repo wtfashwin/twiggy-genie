@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { CartPanel } from "@/components/chat/cart-panel";
 import { Message } from "@/components/chat/message";
 import { textOf } from "@/components/chat/parts";
-import { useVoice, type VoiceLang } from "@/components/chat/use-voice";
+import { speak, useVoice, type VoiceLang } from "@/components/chat/use-voice";
 import { Nav } from "@/components/nav";
 import { Badge, Button, Card, ErrorNote, inr } from "@/components/ui";
 import { useMe, type Me } from "@/components/use-me";
@@ -46,8 +46,12 @@ function Chat({ me }: { me: Me }) {
   const busy = status === "submitted" || status === "streaming";
   const [lang, setLang] = useState<VoiceLang>("en-IN");
   const [readAloud, setReadAloud] = useState(false);
-  const { speak, ...voice } = useVoice(lang);
+  const voice = useVoice(lang);
   const spoken = useRef<string | undefined>(undefined);
+  const busyRef = useRef(busy);
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
 
   // Keep the conversation across reloads, per user, in this browser only.
   useEffect(() => {
@@ -66,7 +70,7 @@ function Chat({ me }: { me: Me }) {
     if (!readAloud || status !== "ready" || last?.role !== "assistant" || spoken.current === last.id) return;
     spoken.current = last.id;
     speak(textOf(last));
-  }, [messages, status, readAloud, speak]);
+  }, [messages, status, readAloud]);
 
   const send = (text: string) => {
     const trimmed = text.trim();
@@ -143,7 +147,7 @@ function Chat({ me }: { me: Me }) {
               type="button"
               variant="secondary"
               aria-pressed={voice.listening}
-              onClick={() => voice.listen((text) => (busy ? setInput(text) : send(text)))}
+              onClick={() => voice.listen((text) => (busyRef.current ? setInput(text) : send(text)))}
             >
               {voice.listening ? "Listening…" : "Speak"}
             </Button>
@@ -174,7 +178,8 @@ function Chat({ me }: { me: Me }) {
                   checked={readAloud}
                   onChange={(e) => {
                     setReadAloud(e.target.checked);
-                    if (!e.target.checked) speechSynthesis.cancel();
+                    if (e.target.checked) spoken.current = messages.at(-1)?.id; // read new replies only
+                    else speechSynthesis.cancel();
                   }}
                 />
                 Read replies aloud

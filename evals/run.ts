@@ -37,7 +37,7 @@ const { values: args } = parseArgs({
     trials: { type: "string", default: "1" },
     concurrency: { type: "string", default: "3" },
     "max-turns": { type: "string", default: "5" },
-    "base-url": { type: "string", default: process.env.TWIGGY_URL ?? "http://localhost:3100" },
+    "base-url": { type: "string", default: process.env.TWIGGY_URL ?? "http://localhost:3000" },
     readme: { type: "boolean", default: false },
   },
 });

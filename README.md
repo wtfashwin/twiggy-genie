@@ -70,7 +70,7 @@ The app has a **Connect an AI** page at `/connect` with ready-made setups for ot
 
 ## Evals
 
-An eval is an automatic test of the AI agent. Run `pnpm eval` while the app is running. The results appear below.
+An eval is an automatic test of the AI agent. Start the app with a model key and `EVAL_RUNNER_KEY` in `.env.local`, then run `pnpm eval --readme`. It writes the results below. Add `--suite scenarios` for the multi-turn conversations.
 
 <!-- EVAL:START -->
 _No eval run recorded yet._

@@ -22,11 +22,21 @@ describe("isAffirmation", () => {
 });
 
 describe("isAffirmation in Devanagari (Hindi voice input)", () => {
-  it.each(["हाँ", "हाँ कर दो", "ठीक है", "जी हाँ", "हाँ, ऑर्डर कर दो।"])("accepts %j", (text) => {
+  it.each(["हाँ", "हाँ कर दो", "ठीक है", "जी हाँ", "हाँ, ऑर्डर कर दो।", "करदो", "हाँ कर दीजिये"])("accepts %j", (text) => {
     expect(isAffirmation(text)).toBe(true);
   });
 
-  it.each(["नहीं", "मत करो", "हाँ पर कम तीखा", "हाँ और एक पनीर", "क्या?", "पनीर बिरयानी"])("rejects %j", (text) => {
+  it.each(["नहीं", "मत करो", "हाँ पर कम तीखा", "हाँ और एक पनीर", "क्या?", "पनीर बिरयानी", "हाँ दो", "हाँ, दो"])("rejects %j", (text) => {
     expect(isAffirmation(text)).toBe(false);
+  });
+});
+
+describe("isAffirmation with words it cannot read", () => {
+  it.each(["yes нет", "ok 不要", "yes ਨਹੀਂ", "yes ٢", "ok ๒", "yes 👎", "ok ❌", "👍👎", "\uFE0F"])("rejects %j", (text) => {
+    expect(isAffirmation(text)).toBe(false);
+  });
+
+  it.each(["yes 👍", "👍🏽", "✅ ok"])("accepts %j", (text) => {
+    expect(isAffirmation(text)).toBe(true);
   });
 });

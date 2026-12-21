@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 /** The part of the Web Speech API recognizer this app uses; TypeScript's DOM types do not include it. */
 interface Recognizer {
@@ -12,6 +12,7 @@ interface Recognizer {
   onend: (() => void) | null;
   start(): void;
   stop(): void;
+  abort(): void;
 }
 type RecognizerClass = new () => Recognizer;
 
@@ -22,6 +23,19 @@ const recognizerClass = (): RecognizerClass | undefined => {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition;
 };
 const noSubscribe = () => () => {};
+const hush = () => {
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+};
+
+/** Reads a reply aloud, in a Hindi voice when it is written in Devanagari. */
+export function speak(text: string) {
+  const words = text.replace(/[*_`#~|]/g, "").replace(/^>\s?/gm, "").trim();
+  if (!("speechSynthesis" in window) || !words) return;
+  hush();
+  const u = new SpeechSynthesisUtterance(words);
+  u.lang = /[\u0900-\u097F]/.test(words) ? "hi-IN" : "en-IN";
+  speechSynthesis.speak(u);
+}
 
 const ERRORS: Record<string, string> = {
   "not-allowed": "Microphone access is blocked for this site.",
@@ -32,8 +46,8 @@ const ERRORS: Record<string, string> = {
 };
 
 /**
- * Speech in and out through the browser's Web Speech API. Speech in works in Chrome and Edge; there the
- * browser sends the audio to its own speech service. Nothing is recorded or stored by Twiggy.
+ * Speech input through the browser's Web Speech API (Chrome and Edge; the browser sends the audio to its
+ * own speech service). Nothing is recorded or stored by Twiggy. Leaving the page stops the mic and speech.
  */
 export function useVoice(lang: VoiceLang) {
   const canListen = useSyncExternalStore(noSubscribe, () => recognizerClass() !== undefined, () => false);
@@ -41,15 +55,26 @@ export function useVoice(lang: VoiceLang) {
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string>();
   const active = useRef<Recognizer | null>(null);
+  useEffect(
+    () => () => {
+      const r = active.current;
+      if (r) {
+        r.onresult = null;
+        r.abort();
+      }
+      hush();
+    },
+    [],
+  );
 
   /** Starts listening, or stops if already listening. Calls onText once with the final transcript. */
   const listen = useCallback(
     (onText: (text: string) => void) => {
       if (active.current) return active.current.stop();
-      const Recognizer = recognizerClass();
-      if (!Recognizer) return;
-      speechSynthesis.cancel(); // the mic must not hear Genie talking
-      const r = new Recognizer();
+      const Ctor = recognizerClass();
+      if (!Ctor) return;
+      hush(); // the mic must not hear Genie talking
+      const r = new Ctor();
       r.lang = lang;
       r.interimResults = false;
       r.maxAlternatives = 1;
@@ -62,24 +87,17 @@ export function useVoice(lang: VoiceLang) {
         active.current = null;
         setListening(false);
       };
-      active.current = r;
-      setError(undefined);
-      setListening(true);
-      r.start();
+      try {
+        r.start();
+        active.current = r;
+        setError(undefined);
+        setListening(true);
+      } catch {
+        setError("Voice input could not start. Try again.");
+      }
     },
     [lang],
   );
 
-  const speak = useCallback(
-    (text: string) => {
-      if (!("speechSynthesis" in window) || !text.trim()) return;
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text.replace(/[*_`#>|~]/g, ""));
-      u.lang = lang;
-      speechSynthesis.speak(u);
-    },
-    [lang],
-  );
-
-  return { canListen, canSpeak, listening, error, listen, speak };
+  return { canListen, canSpeak, listening, error, listen };
 }

@@ -243,7 +243,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
       {
         id: "B.2",
         claim: "Voice ordering: speech in and out in the browser, English or Hindi; a spoken Hindi yes passes the same code gate",
-        tests: ["isAffirmation in Devanagari (Hindi voice input)"],
+        tests: ["isAffirmation in Devanagari (Hindi voice input)", "isAffirmation with words it cannot read"],
         manual: "/chat in Chrome: the Speak button, the Voice language menu and Read replies aloud",
       },
     ],
