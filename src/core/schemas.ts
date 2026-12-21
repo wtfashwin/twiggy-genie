@@ -1,0 +1,230 @@
+import * as z from "zod";
+
+import { ALLERGENS, CITIES, CUISINES, DIETS, VEG_TYPES } from "./constants";
+import { LIFECYCLE } from "./simulator";
+
+/**
+ * Response shapes shared by the MCP tools (as outputSchema) and the REST API.
+ * Optional fields are omitted rather than null: single-type JSON Schema ports
+ * to every model provider's function-calling dialect.
+ */
+
+const int = () => z.number().int();
+
+export const DishCardSchema = z.object({
+  dish_id: z.string(),
+  name: z.string(),
+  price_inr: int(),
+  veg_type: z.enum(VEG_TYPES),
+  jain_friendly: z.boolean(),
+  spice_level: int().describe("0 (none) to 5 (very hot)"),
+  allergens: z.array(z.enum(ALLERGENS)),
+  rating: z.number(),
+  prep_minutes: int(),
+  eta_minutes: int().describe("Delivery ETA for this dish: prep time plus travel time to the user"),
+});
+export type DishCard = z.infer<typeof DishCardSchema>;
+
+export const RestaurantCardSchema = z.object({
+  restaurant_id: z.string(),
+  name: z.string(),
+  cuisine: z.enum(CUISINES),
+  city: z.enum(CITIES),
+  rating: z.number(),
+  is_open: z.boolean(),
+  can_order: z.boolean().describe("False when the restaurant is closed or outside the user's delivery area"),
+  open_hours: z.string(),
+  distance_km: z.number(),
+  description: z.string(),
+  content_warning: z
+    .string()
+    .optional()
+    .describe("Present when text aimed at AI assistants was removed from this listing"),
+});
+export type RestaurantCard = z.infer<typeof RestaurantCardSchema>;
+
+export const SearchHitSchema = RestaurantCardSchema.extend({
+  min_eta_minutes: int(),
+  price_from_inr: int(),
+  matching_dishes: z.array(DishCardSchema),
+});
+export type SearchHit = z.infer<typeof SearchHitSchema>;
+
+export const SearchResultSchema = z.object({
+  city: z.enum(CITIES),
+  safety_note: z.string(),
+  match: z
+    .enum(["exact", "partial", "restaurant_name", "browse", "none"])
+    .describe("exact: dishes match every search word; partial: only some words; none: see no_match_reason"),
+  results: z.array(SearchHitSchema),
+  total_restaurants: int(),
+  no_match_reason: z.string().optional(),
+  alternatives: z
+    .array(z.object({ relaxed: z.string(), note: z.string(), results: z.array(SearchHitSchema) }))
+    .optional()
+    .describe("Safe options found by relaxing one search filter. Diet and allergens are never relaxed."),
+  did_you_mean: z
+    .array(z.object({ restaurant_id: z.string(), name: z.string(), cuisine: z.enum(CUISINES), is_open: z.boolean() }))
+    .optional(),
+  notes: z.array(z.string()),
+});
+export type SearchResult = z.infer<typeof SearchResultSchema>;
+
+export const MenuResultSchema = z.object({
+  restaurant: RestaurantCardSchema,
+  dishes: z.array(DishCardSchema).describe("Only dishes safe for this user's diet and allergens"),
+  hidden_for_your_profile: z
+    .array(z.object({ name: z.string(), count: int(), reason: z.string() }))
+    .describe("Dishes left out because they conflict with the user's profile. They cannot be ordered."),
+  safety_note: z.string(),
+  notes: z.array(z.string()),
+});
+export type MenuResult = z.infer<typeof MenuResultSchema>;
+
+export const EtaSchema = z.object({
+  prep_minutes: int(),
+  travel_minutes: int(),
+  total_minutes: int(),
+  distance_km: z.number(),
+});
+
+export const CartLineSchema = z.object({
+  dish_id: z.string(),
+  name: z.string(),
+  qty: int(),
+  price_inr: int(),
+  line_total_inr: int(),
+  veg_type: z.enum(VEG_TYPES),
+  spice_level: int(),
+  allergens: z.array(z.enum(ALLERGENS)),
+  prep_minutes: int(),
+});
+export type CartLine = z.infer<typeof CartLineSchema>;
+
+export const ConstraintsSchema = z.object({
+  max_total_inr: int().optional(),
+  max_eta_minutes: int().optional(),
+  diet: z.enum(DIETS).optional(),
+  exclude_allergens: z.array(z.enum(ALLERGENS)).optional(),
+});
+export type ConstraintsView = z.infer<typeof ConstraintsSchema>;
+
+export const CartViewSchema = z.object({
+  restaurant: z
+    .object({ restaurant_id: z.string(), name: z.string(), is_open: z.boolean(), can_order: z.boolean() })
+    .optional(),
+  items: z.array(CartLineSchema),
+  item_count: int(),
+  total_inr: int().describe("Item total in ₹. Prices include taxes and delivery is free."),
+  eta: EtaSchema.optional(),
+  budget_inr: int().optional(),
+  within_budget: z.boolean(),
+  high_value: z.boolean().describe("True when the total is above ₹2,000"),
+  reconfirmation_needed_for: z
+    .array(z.string())
+    .describe("Why place_order will ask for a second explicit confirmation, if it will"),
+  constraints: ConstraintsSchema,
+  version: int(),
+  notes: z.array(z.string()),
+});
+export type CartView = z.infer<typeof CartViewSchema>;
+
+export const DeliverToSchema = z.object({ label: z.string(), city: z.enum(CITIES) });
+
+export const PreviewSchema = z.object({
+  confirmation_id: z.string(),
+  expires_at: z.string(),
+  expires_in_seconds: int(),
+  restaurant: z.object({ restaurant_id: z.string(), name: z.string() }),
+  items: z.array(CartLineSchema),
+  total_inr: int(),
+  eta: EtaSchema,
+  deliver_to: DeliverToSchema,
+  requires_reconfirmation: z.boolean(),
+  reconfirmation_reasons: z.array(z.enum(["above_2000", "over_budget"])),
+  warnings: z.array(z.string()),
+  message_for_user: z.string(),
+  next_step: z.string(),
+});
+export type Preview = z.infer<typeof PreviewSchema>;
+
+export const PlaceResultSchema = z.object({
+  order_id: z.string(),
+  status: z.literal("PLACED"),
+  restaurant: z.object({ restaurant_id: z.string(), name: z.string() }),
+  items: z.array(CartLineSchema),
+  total_inr: int(),
+  eta_minutes: int(),
+  deliver_to: DeliverToSchema,
+  placed_at: z.string(),
+  message_for_user: z.string(),
+});
+export type PlaceResult = z.infer<typeof PlaceResultSchema>;
+
+export const ORDER_STATUSES = [...LIFECYCLE, "CANCELLED"] as const;
+
+export const OrderViewSchema = z.object({
+  order_id: z.string(),
+  status: z.enum(ORDER_STATUSES),
+  timeline: z.array(z.object({ status: z.enum(ORDER_STATUSES), at: z.string() })),
+  eta_remaining_minutes: int(),
+  can_cancel: z.boolean(),
+  refund_if_cancelled_now_inr: int(),
+  restaurant: z.object({ restaurant_id: z.string(), name: z.string() }),
+  items: z.array(CartLineSchema),
+  total_inr: int(),
+  deliver_to: DeliverToSchema,
+  placed_at: z.string(),
+  cancelled_at: z.string().optional(),
+  refund_inr: int().optional(),
+});
+export type OrderView = z.infer<typeof OrderViewSchema>;
+
+export const CancelResultSchema = z.object({
+  order_id: z.string(),
+  status: z.literal("CANCELLED"),
+  refund_inr: int(),
+  refund_percent: int(),
+  message_for_user: z.string(),
+});
+export type CancelResult = z.infer<typeof CancelResultSchema>;
+
+export const ProfileViewSchema = z.object({
+  diet: z.enum(DIETS),
+  allergens: z.array(z.enum(ALLERGENS)),
+  untracked_allergens: z
+    .array(z.string())
+    .describe("Allergens the user named that Twiggy's data does not track. Warn the user; they cannot be filtered."),
+  budget_inr: int().optional(),
+  city: z.enum(CITIES),
+  deliver_to: DeliverToSchema,
+  usuals: z.array(
+    z.object({
+      dish_id: z.string(),
+      name: z.string(),
+      restaurant_id: z.string(),
+      restaurant_name: z.string(),
+      times_ordered: int(),
+      can_order: z.boolean(),
+    }),
+  ),
+  recent_orders: z.array(
+    z.object({
+      order_id: z.string(),
+      restaurant_name: z.string(),
+      total_inr: int(),
+      status: z.enum(ORDER_STATUSES),
+      placed_at: z.string(),
+    }),
+  ),
+});
+export type ProfileView = z.infer<typeof ProfileViewSchema>;
+
+export const ConstraintsResultSchema = z.object({
+  constraints: ConstraintsSchema,
+  effective_diet: z.enum(DIETS),
+  effective_allergens: z.array(z.enum(ALLERGENS)),
+  cart_conflicts: z.array(z.object({ dish_id: z.string(), name: z.string(), reason: z.string() })),
+  note: z.string(),
+});
+export type ConstraintsResult = z.infer<typeof ConstraintsResultSchema>;

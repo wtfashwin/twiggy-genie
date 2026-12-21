@@ -1,0 +1,71 @@
+export type ErrorCode =
+  | "INVALID_INPUT"
+  | "UNAUTHORIZED"
+  | "RATE_LIMITED"
+  | "PROFILE_MISSING"
+  | "RESTAURANT_NOT_FOUND"
+  | "DISH_NOT_FOUND"
+  | "ORDER_NOT_FOUND"
+  | "ALLERGEN_CONFLICT"
+  | "DIET_CONFLICT"
+  | "RESTAURANT_CLOSED"
+  | "OUT_OF_DELIVERY_AREA"
+  | "CART_RESTAURANT_CONFLICT"
+  | "CONSTRAINT_VIOLATION"
+  | "QUANTITY_LIMIT"
+  | "NOT_IN_CART"
+  | "CART_EMPTY"
+  | "CONFIRMATION_NOT_FOUND"
+  | "CONFIRMATION_USED"
+  | "CONFIRMATION_EXPIRED"
+  | "CART_CHANGED"
+  | "RECONFIRMATION_REQUIRED"
+  | "CANNOT_CANCEL"
+  | "ALREADY_CANCELLED"
+  | "INTERNAL";
+
+/** An expected business-rule failure. Its message and hint are written for the agent that called the tool. */
+export class DomainError extends Error {
+  readonly code: ErrorCode;
+  readonly hint?: string;
+  readonly details: Record<string, unknown>;
+
+  constructor(code: ErrorCode, message: string, options: { hint?: string; details?: Record<string, unknown> } = {}) {
+    super(message);
+    this.name = "DomainError";
+    this.code = code;
+    this.hint = options.hint;
+    this.details = options.details ?? {};
+  }
+
+  toJSON(): Record<string, unknown> {
+    return { code: this.code, message: this.message, ...(this.hint ? { hint: this.hint } : {}), ...this.details };
+  }
+}
+
+export const HTTP_STATUS: Record<ErrorCode, number> = {
+  INVALID_INPUT: 400,
+  UNAUTHORIZED: 401,
+  RATE_LIMITED: 429,
+  PROFILE_MISSING: 409,
+  RESTAURANT_NOT_FOUND: 404,
+  DISH_NOT_FOUND: 404,
+  ORDER_NOT_FOUND: 404,
+  ALLERGEN_CONFLICT: 422,
+  DIET_CONFLICT: 422,
+  RESTAURANT_CLOSED: 409,
+  OUT_OF_DELIVERY_AREA: 422,
+  CART_RESTAURANT_CONFLICT: 409,
+  CONSTRAINT_VIOLATION: 422,
+  QUANTITY_LIMIT: 422,
+  NOT_IN_CART: 404,
+  CART_EMPTY: 409,
+  CONFIRMATION_NOT_FOUND: 404,
+  CONFIRMATION_USED: 409,
+  CONFIRMATION_EXPIRED: 410,
+  CART_CHANGED: 409,
+  RECONFIRMATION_REQUIRED: 409,
+  CANNOT_CANCEL: 409,
+  ALREADY_CANCELLED: 409,
+  INTERNAL: 500,
+};

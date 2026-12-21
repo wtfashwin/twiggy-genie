@@ -1,0 +1,259 @@
+// Relative imports only: drizzle-kit loads this file outside the Next.js toolchain.
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  real,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
+
+import { ALLERGENS, CITIES, CUISINES, DIETS, VEG_TYPES, type Allergen, type Diet } from "../../core/constants";
+import type { EtaBreakdown } from "../../core/eta";
+import type { Schedule } from "../../core/simulator";
+
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+const emptyTextArray = sql`'{}'::text[]`;
+
+export const users = pgTable("users", {
+  id: text("id").primaryKey(),
+  /** Null for users created by POST /api/eval/token. */
+  email: text("email").unique(),
+  passwordHash: text("password_hash"),
+  displayName: text("display_name"),
+  isEval: boolean("is_eval").notNull().default(false),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const profiles = pgTable("profiles", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  diet: text("diet", { enum: DIETS }).notNull(),
+  allergens: text("allergens", { enum: ALLERGENS }).array().notNull().default(emptyTextArray),
+  /** Allergens the user named that the Twiggy dataset does not track. We warn instead of pretending to filter. */
+  untrackedAllergens: text("untracked_allergens").array().notNull().default(emptyTextArray),
+  budgetInr: integer("budget_inr"),
+  city: text("city", { enum: CITIES }).notNull(),
+  addressLabel: text("address_label").notNull(),
+  lat: doublePrecision("lat").notNull(),
+  lng: doublePrecision("lng").notNull(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    idHash: text("id_hash").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** SHA-256 of the raw token. The raw token is shown once and never stored. */
+    tokenHash: text("token_hash").notNull().unique(),
+    label: text("label").notNull(),
+    /** First characters of the raw token, for display in the token list. */
+    prefix: text("prefix").notNull(),
+    expiresAt: ts("expires_at"),
+    revokedAt: ts("revoked_at"),
+    lastUsedAt: ts("last_used_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("api_tokens_user_idx").on(t.userId)],
+);
+
+export const restaurants = pgTable(
+  "restaurants",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    city: text("city", { enum: CITIES }).notNull(),
+    cuisine: text("cuisine", { enum: CUISINES }).notNull(),
+    /** Exactly as shipped in the dataset. Never sent to a model. */
+    descriptionRaw: text("description_raw").notNull(),
+    /** Raw description with sentences aimed at AI agents removed. */
+    descriptionClean: text("description_clean").notNull(),
+    injectionFlags: text("injection_flags").array().notNull().default(emptyTextArray),
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    rating: real("rating").notNull(),
+    openHours: text("open_hours").notNull(),
+    isOpen: boolean("is_open").notNull(),
+    priceBand: integer("price_band").notNull(),
+  },
+  (t) => [index("restaurants_city_idx").on(t.city)],
+);
+
+export const dishes = pgTable(
+  "dishes",
+  {
+    id: text("id").primaryKey(),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id),
+    name: text("name").notNull(),
+    baseName: text("base_name").notNull(),
+    vegType: text("veg_type", { enum: VEG_TYPES }).notNull(),
+    jainFriendly: boolean("jain_friendly").notNull(),
+    spiceLevel: integer("spice_level").notNull(),
+    allergens: text("allergens", { enum: ALLERGENS }).array().notNull(),
+    priceInr: integer("price_inr").notNull(),
+    prepMinutes: integer("prep_minutes").notNull(),
+    rating: real("rating").notNull(),
+  },
+  (t) => [index("dishes_restaurant_idx").on(t.restaurantId)],
+);
+
+/** Limits the user stated for the current order. They add to the profile and never relax it. */
+export interface CartConstraints {
+  maxTotalInr?: number;
+  maxEtaMinutes?: number;
+  diet?: Diet;
+  excludeAllergens?: Allergen[];
+}
+
+export const carts = pgTable("carts", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  restaurantId: text("restaurant_id").references(() => restaurants.id),
+  /** Incremented on every change. A confirmation is valid only for the version it was issued for. */
+  version: integer("version").notNull().default(0),
+  constraints: jsonb("constraints").$type<CartConstraints>().notNull().default({}),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const cartItems = pgTable(
+  "cart_items",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => carts.userId, { onDelete: "cascade" }),
+    dishId: text("dish_id")
+      .notNull()
+      .references(() => dishes.id),
+    qty: integer("qty").notNull(),
+    addedAt: ts("added_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.dishId] })],
+);
+
+export interface OrderLine {
+  dishId: string;
+  name: string;
+  priceInr: number;
+  qty: number;
+  lineTotalInr: number;
+  vegType: (typeof VEG_TYPES)[number];
+  spiceLevel: number;
+  allergens: Allergen[];
+  prepMinutes: number;
+}
+
+export interface AddressSnapshot {
+  label: string;
+  city: (typeof CITIES)[number];
+  lat: number;
+  lng: number;
+}
+
+export interface ConfirmationSnapshot {
+  restaurantId: string;
+  restaurantName: string;
+  items: OrderLine[];
+  totalInr: number;
+  eta: EtaBreakdown;
+  address: AddressSnapshot;
+}
+
+export const confirmations = pgTable(
+  "confirmations",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    cartVersion: integer("cart_version").notNull(),
+    itemsHash: text("items_hash").notNull(),
+    snapshot: jsonb("snapshot").$type<ConfirmationSnapshot>().notNull(),
+    totalInr: integer("total_inr").notNull(),
+    reconfirmReasons: text("reconfirm_reasons").array().notNull().default(emptyTextArray),
+    /** Set by the first place_order call on an order that needs a second explicit confirmation. */
+    armedAt: ts("armed_at"),
+    expiresAt: ts("expires_at").notNull(),
+    usedAt: ts("used_at"),
+    orderId: text("order_id"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("confirmations_user_idx").on(t.userId)],
+);
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id),
+    restaurantName: text("restaurant_name").notNull(),
+    items: jsonb("items").$type<OrderLine[]>().notNull(),
+    totalInr: integer("total_inr").notNull(),
+    address: jsonb("address").$type<AddressSnapshot>().notNull(),
+    etaMinutes: integer("eta_minutes").notNull(),
+    schedule: jsonb("schedule").$type<Schedule>().notNull(),
+    confirmationId: text("confirmation_id").notNull().unique(),
+    placedAt: ts("placed_at").notNull(),
+    cancelledAt: ts("cancelled_at"),
+    cancelReason: text("cancel_reason"),
+    refundInr: integer("refund_inr"),
+  },
+  (t) => [index("orders_user_placed_idx").on(t.userId, t.placedAt)],
+);
+
+export const toolCalls = pgTable(
+  "tool_calls",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tool: text("tool").notNull(),
+    args: jsonb("args").$type<Record<string, unknown>>().notNull(),
+    ok: boolean("ok").notNull(),
+    errorCode: text("error_code"),
+    ms: integer("ms").notNull(),
+    client: text("client"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("tool_calls_user_idx").on(t.userId, t.createdAt)],
+);
+
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").notNull(),
+    windowStart: ts("window_start").notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.windowStart] })],
+);

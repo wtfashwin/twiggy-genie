@@ -1,0 +1,74 @@
+import { and, eq, isNull } from "drizzle-orm";
+
+import { getDb, type Executor } from "@/server/db/client";
+import { apiTokens } from "@/server/db/schema";
+import { newApiToken, randomId, sha256Hex } from "@/server/ids";
+
+const CACHE_TTL_MS = 60_000;
+const CACHE_MAX = 5_000;
+const cache = new Map<string, { userId: string; tokenId: string; until: number }>();
+
+export async function issueApiToken(ex: Executor, userId: string, label: string, ttlMs?: number): Promise<{ id: string; token: string }> {
+  const token = newApiToken();
+  const id = randomId("tok", 12);
+  await ex.insert(apiTokens).values({
+    id,
+    userId,
+    tokenHash: sha256Hex(token),
+    label: label.slice(0, 60),
+    prefix: token.slice(0, 10),
+    expiresAt: ttlMs ? new Date(Date.now() + ttlMs) : null,
+  });
+  return { id, token };
+}
+
+/**
+ * Resolves a raw bearer token to its user. Only the SHA-256 hash is stored and compared.
+ * Results are cached for a minute, so a revoked token stops working within 60 seconds.
+ */
+export async function verifyApiToken(raw: string): Promise<{ userId: string; tokenId: string } | undefined> {
+  if (!raw.startsWith("twg_") || raw.length > 128) return undefined;
+  const hash = sha256Hex(raw);
+  const hit = cache.get(hash);
+  if (hit && hit.until > Date.now()) return { userId: hit.userId, tokenId: hit.tokenId };
+  const db = await getDb();
+  const [row] = await db
+    .select({ id: apiTokens.id, userId: apiTokens.userId, expiresAt: apiTokens.expiresAt })
+    .from(apiTokens)
+    .where(and(eq(apiTokens.tokenHash, hash), isNull(apiTokens.revokedAt)));
+  if (!row || (row.expiresAt && row.expiresAt.getTime() <= Date.now())) {
+    cache.delete(hash);
+    return undefined;
+  }
+  if (cache.size >= CACHE_MAX) cache.clear();
+  cache.set(hash, { userId: row.userId, tokenId: row.id, until: Date.now() + CACHE_TTL_MS });
+  await db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, row.id));
+  return { userId: row.userId, tokenId: row.id };
+}
+
+export async function listApiTokens(userId: string) {
+  const db = await getDb();
+  return db
+    .select({
+      id: apiTokens.id,
+      label: apiTokens.label,
+      prefix: apiTokens.prefix,
+      createdAt: apiTokens.createdAt,
+      lastUsedAt: apiTokens.lastUsedAt,
+      expiresAt: apiTokens.expiresAt,
+      revokedAt: apiTokens.revokedAt,
+    })
+    .from(apiTokens)
+    .where(eq(apiTokens.userId, userId));
+}
+
+export async function revokeApiToken(userId: string, tokenId: string): Promise<boolean> {
+  const db = await getDb();
+  const rows = await db
+    .update(apiTokens)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(apiTokens.id, tokenId), eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)))
+    .returning({ id: apiTokens.id });
+  for (const [hash, entry] of cache) if (entry.tokenId === tokenId) cache.delete(hash);
+  return rows.length > 0;
+}

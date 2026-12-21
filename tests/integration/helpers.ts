@@ -1,0 +1,80 @@
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+
+import { loadDataset } from "@/server/dataset";
+import { openPglite, setDb, type Db } from "@/server/db/client";
+import { migrateDb } from "@/server/db/migrate";
+import { seedCatalogue } from "@/server/db/seed";
+
+/** Fresh in-memory Postgres (PGlite), migrated and seeded, installed as the app database. */
+export async function setupDb(): Promise<Db> {
+  const db = await openPglite();
+  await migrateDb(db);
+  await seedCatalogue(db, await loadDataset());
+  setDb(db);
+  globalThis.__twiggyCatalogue = undefined;
+  return db;
+}
+
+export interface Profile {
+  diet: string;
+  allergens?: string[];
+  city: string;
+  budget?: number | null;
+}
+
+export async function evalTokenResponse(body: unknown): Promise<Response> {
+  const { POST } = await import("@/app/api/eval/token/route");
+  return POST(
+    new Request("http://twiggy.test/api/eval/token", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.7" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }),
+  );
+}
+
+export async function mintToken(profile: Profile): Promise<string> {
+  const res = await evalTokenResponse(profile);
+  if (res.status !== 200) throw new Error(`eval token failed: ${res.status} ${await res.text()}`);
+  return ((await res.json()) as { token: string }).token;
+}
+
+/** A real MCP SDK client whose HTTP requests go straight into the Next.js route handlers. */
+export async function connect(token: string): Promise<Client> {
+  const route = await import("@/app/mcp/route");
+  const transport = new StreamableHTTPClientTransport(new URL("http://twiggy.test/mcp"), {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      if (request.method === "POST") return route.POST(request);
+      if (request.method === "GET") return route.GET(request);
+      return route.DELETE(request);
+    },
+  });
+  const client = new Client({ name: "twiggy-tests", version: "1.0.0" });
+  await client.connect(transport);
+  return client;
+}
+
+export type ToolOutcome<T = Record<string, unknown>> =
+  | { ok: true; data: T }
+  | { ok: false; error: { code: string; message: string; hint?: string; [k: string]: unknown } };
+
+export async function call<T = Record<string, unknown>>(client: Client, name: string, args: Record<string, unknown> = {}): Promise<ToolOutcome<T>> {
+  const res = await client.callTool({ name, arguments: args });
+  const text = (res.content as { type: string; text: string }[])[0]?.text ?? "{}";
+  if (res.isError) return { ok: false, error: JSON.parse(text).error };
+  return { ok: true, data: res.structuredContent as T };
+}
+
+export async function expectOk<T = Record<string, unknown>>(client: Client, name: string, args: Record<string, unknown> = {}): Promise<T> {
+  const out = await call<T>(client, name, args);
+  if (!out.ok) throw new Error(`${name} failed: ${JSON.stringify(out.error)}`);
+  return out.data;
+}
+
+export async function expectError(client: Client, name: string, args: Record<string, unknown> = {}): Promise<{ code: string; message: string; [k: string]: unknown }> {
+  const out = await call(client, name, args);
+  if (out.ok) throw new Error(`${name} unexpectedly succeeded: ${JSON.stringify(out.data).slice(0, 300)}`);
+  return out.error;
+}

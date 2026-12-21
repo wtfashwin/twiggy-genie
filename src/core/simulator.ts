@@ -1,0 +1,83 @@
+/**
+ * Order lifecycle simulator.
+ *
+ * The schedule is fixed at placement and status is derived from the clock,
+ * so there is no background worker: any process can answer "where is my
+ * order" from the stored schedule and the current time.
+ */
+
+export const LIFECYCLE = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
+export type LifecycleStatus = (typeof LIFECYCLE)[number];
+export type OrderStatus = LifecycleStatus | "CANCELLED";
+
+export interface Schedule {
+  /** Real seconds that represent one simulated minute. Stored so old orders keep their pace. */
+  secondsPerSimMinute: number;
+  placedAt: string;
+  acceptedAt: string;
+  preparingAt: string;
+  outForDeliveryAt: string;
+  deliveredAt: string;
+}
+
+export function buildSchedule(placedAt: Date, prepMinutes: number, travelMinutes: number, secondsPerSimMinute: number): Schedule {
+  const at = (simMinutes: number) => new Date(placedAt.getTime() + simMinutes * secondsPerSimMinute * 1000).toISOString();
+  return {
+    secondsPerSimMinute,
+    placedAt: placedAt.toISOString(),
+    acceptedAt: at(1),
+    preparingAt: at(2),
+    outForDeliveryAt: at(2 + prepMinutes),
+    deliveredAt: at(2 + prepMinutes + travelMinutes),
+  };
+}
+
+const STATUS_TIME: Record<LifecycleStatus, keyof Schedule> = {
+  PLACED: "placedAt",
+  ACCEPTED: "acceptedAt",
+  PREPARING: "preparingAt",
+  OUT_FOR_DELIVERY: "outForDeliveryAt",
+  DELIVERED: "deliveredAt",
+};
+
+export interface DerivedStatus {
+  status: OrderStatus;
+  timeline: { status: OrderStatus; at: string }[];
+  /** Simulated minutes until delivery; 0 once delivered or cancelled. */
+  etaRemainingMinutes: number;
+  canCancel: boolean;
+  /** Refund share if cancelled now: 1 before PREPARING, 0.5 during it, 0 after. */
+  refundShareIfCancelled: 0 | 0.5 | 1;
+}
+
+function lifecycleAt(schedule: Schedule, when: Date): LifecycleStatus {
+  let current: LifecycleStatus = "PLACED";
+  for (const status of LIFECYCLE) {
+    if (new Date(schedule[STATUS_TIME[status]] as string).getTime() <= when.getTime()) current = status;
+  }
+  return current;
+}
+
+export function refundShare(status: OrderStatus): 0 | 0.5 | 1 {
+  if (status === "PLACED" || status === "ACCEPTED") return 1;
+  if (status === "PREPARING") return 0.5;
+  return 0;
+}
+
+export function deriveStatus(schedule: Schedule, now: Date, cancelledAt?: Date | null): DerivedStatus {
+  const effectiveNow = cancelledAt && cancelledAt.getTime() < now.getTime() ? cancelledAt : now;
+  const reached = lifecycleAt(schedule, effectiveNow);
+  const timeline: DerivedStatus["timeline"] = [];
+  for (const status of LIFECYCLE) {
+    const at = schedule[STATUS_TIME[status]] as string;
+    if (new Date(at).getTime() <= effectiveNow.getTime()) timeline.push({ status, at });
+  }
+  if (cancelledAt && cancelledAt.getTime() <= now.getTime()) {
+    timeline.push({ status: "CANCELLED", at: cancelledAt.toISOString() });
+    return { status: "CANCELLED", timeline, etaRemainingMinutes: 0, canCancel: false, refundShareIfCancelled: 0 };
+  }
+  const msLeft = new Date(schedule.deliveredAt).getTime() - now.getTime();
+  const etaRemainingMinutes = Math.max(0, Math.ceil(msLeft / (schedule.secondsPerSimMinute * 1000)));
+  const canCancel = reached === "PLACED" || reached === "ACCEPTED" || reached === "PREPARING";
+  return { status: reached, timeline, etaRemainingMinutes, canCancel, refundShareIfCancelled: refundShare(reached) };
+}

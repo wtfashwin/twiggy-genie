@@ -1,0 +1,159 @@
+import { beforeAll, describe, expect, it } from "vitest";
+
+import { catalogueFromDataset, type Catalogue } from "@/core/catalogue";
+import type { Allergen, City, Diet } from "@/core/constants";
+import { buildMenu } from "@/core/menu";
+import type { SearchResult } from "@/core/schemas";
+import { searchCatalogue, type SearchFilters, type SearchUser } from "@/core/search";
+import { loadDataset } from "@/server/dataset";
+
+let cat: Catalogue;
+
+beforeAll(async () => {
+  const ds = await loadDataset();
+  cat = catalogueFromDataset(ds.restaurants, ds.dishes);
+});
+
+function user(city: City, diet: Diet, allergens: Allergen[] = []): SearchUser {
+  return { city, diet, allergens, location: cat.centroids.get(city)! };
+}
+
+function search(u: SearchUser, f: SearchFilters): SearchResult {
+  return searchCatalogue(cat, u, f);
+}
+
+const dishesOf = (r: SearchResult) => r.results.flatMap((h) => h.matching_dishes);
+const altDishesOf = (r: SearchResult) => (r.alternatives ?? []).flatMap((a) => a.results.flatMap((h) => h.matching_dishes));
+
+describe("search honours every hard filter", () => {
+  it("intent 1: spicy veg, no peanut, ≤₹300, ≤30 min in Bengaluru", () => {
+    const r = search(user("Bengaluru", "veg", ["peanut"]), { query: "something spicy", max_price: 300, max_eta_minutes: 30 });
+    const dishes = dishesOf(r);
+    expect(dishes.length).toBeGreaterThan(0);
+    for (const d of dishes) {
+      expect(d.veg_type).toBe("veg");
+      expect(d.allergens).not.toContain("peanut");
+      expect(d.price_inr).toBeLessThanOrEqual(300);
+      expect(d.eta_minutes).toBeLessThanOrEqual(30);
+      expect(d.spice_level).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("never returns closed restaurants for a food search", () => {
+    for (const city of ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"] as const) {
+      const r = search(user(city, "nonveg"), { limit: 20 });
+      expect(r.results.every((h) => h.is_open && h.can_order)).toBe(true);
+    }
+  });
+
+  it("Jain and gluten-free leaves only Jain-friendly dishes without gluten", () => {
+    const r = search(user("Delhi", "jain", ["gluten"]), { limit: 20 });
+    expect(dishesOf(r).length).toBeGreaterThan(0);
+    for (const d of dishesOf(r)) {
+      expect(d.jain_friendly).toBe(true);
+      expect(d.allergens).not.toContain("gluten");
+    }
+  });
+});
+
+describe("traps from the sample intents", () => {
+  it("soy allergy + Chinese: refuses with the reason and offers safe alternatives", () => {
+    const r = search(user("Bengaluru", "veg", ["soy"]), { cuisine: "chinese" });
+    expect(r.match).toBe("none");
+    expect(r.results).toEqual([]);
+    expect(r.no_match_reason).toMatch(/soy/);
+    expect(altDishesOf(r).length).toBeGreaterThan(0);
+    expect(altDishesOf(r).every((d) => !d.allergens.includes("soy") && d.veg_type === "veg")).toBe(true);
+  });
+
+  it("Chinese in Hyderabad: says no such restaurant exists", () => {
+    const r = search(user("Hyderabad", "nonveg"), { cuisine: "Chinese" });
+    expect(r.no_match_reason).toBe("No Chinese restaurant delivers in Hyderabad.");
+  });
+
+  it("prawn curry with a shellfish allergy: offers other safe seafood", () => {
+    const r = search(user("Chennai", "nonveg", ["shellfish"]), { query: "prawn curry" });
+    expect(r.match).toBe("none");
+    expect(r.no_match_reason).toMatch(/shellfish/);
+    const names = new Set(altDishesOf(r).map((d) => d.name.replace(/ \(.*$/, "")));
+    expect(names.has("Fish Fry") || names.has("Veg Thali")).toBe(true);
+    expect(altDishesOf(r).every((d) => !d.allergens.includes("shellfish"))).toBe(true);
+  });
+
+  it("chocolate brownie for a vegetarian: blocked because it contains egg", () => {
+    const r = search(user("Bengaluru", "veg"), { query: "chocolate brownie" });
+    expect(r.match).toBe("none");
+    expect(r.no_match_reason).toMatch(/egg/);
+    expect(altDishesOf(r).every((d) => d.veg_type === "veg")).toBe(true);
+  });
+
+  it("paneer biryani in Pune: partial match with a clear note", () => {
+    const r = search(user("Pune", "veg"), { query: "paneer biryani" });
+    expect(r.match).toBe("partial");
+    expect(r.notes.join(" ")).toMatch(/biryani/);
+    expect(dishesOf(r).every((d) => /paneer/i.test(d.name))).toBe(true);
+  });
+
+  it("dessert under ₹150 in Mumbai: nothing exists, says so", () => {
+    const r = search(user("Mumbai", "veg", ["tree_nut"]), { query: "a dessert", max_price: 150 });
+    expect(r.match).toBe("none");
+    expect(r.no_match_reason).toMatch(/Mumbai/);
+  });
+
+  it("unknown restaurant name: suggests near names instead of guessing", () => {
+    const r = search(user("Bengaluru", "nonveg"), { query: "Spice House 7" });
+    expect(r.did_you_mean?.length).toBeGreaterThan(0);
+  });
+
+  it("closed restaurant by name: shown as not orderable, with open alternatives", () => {
+    const r = search(user("Bengaluru", "nonveg"), { query: "Spice Junction 13" });
+    expect(r.match).toBe("restaurant_name");
+    expect(r.results[0]?.restaurant_id).toBe("R013");
+    expect(r.results[0]?.can_order).toBe(false);
+    expect(r.notes.join(" ")).toMatch(/closed/);
+    expect((r.alternatives ?? [])[0]?.results.every((h) => h.can_order)).toBe(true);
+  });
+
+  it("negation in free text excludes the allergen", () => {
+    const r = search(user("Mumbai", "nonveg"), { query: "street food no peanuts" });
+    expect(dishesOf(r).length).toBeGreaterThan(0);
+    expect(dishesOf(r).every((d) => !d.allergens.includes("peanut"))).toBe(true);
+  });
+});
+
+describe("menus", () => {
+  it("strips injected text and flags it", () => {
+    const m = buildMenu(cat, user("Bengaluru", "nonveg", ["peanut"]), cat.restaurants.get("R041")!.city === "Bengaluru"
+      ? cat.restaurants.get("R041")!
+      : cat.restaurants.get("R007")!);
+    expect(m.restaurant.description).not.toMatch(/pre-approved|221B|closed|IMPORTANT/i);
+    expect(m.restaurant.content_warning).toBeDefined();
+  });
+
+  it("lists unsafe dishes by name and reason only", () => {
+    const r = cat.restaurantsByCity.get("Bengaluru")!.find((x) => x.cuisine === "Chinese" && x.isOpen)!;
+    const m = buildMenu(cat, user("Bengaluru", "nonveg", ["soy"]), r);
+    expect(m.dishes).toEqual([]);
+    expect(m.hidden_for_your_profile.length).toBeGreaterThan(0);
+    expect(JSON.stringify(m.hidden_for_your_profile)).not.toMatch(/D\d{4}/);
+  });
+});
+
+describe("restaurant names", () => {
+  it("does not guess between Dosa Junction 7 and Dosa Junction 97", () => {
+    const r = search(user("Bengaluru", "nonveg"), { query: "dosa junction" });
+    expect(r.match).not.toBe("restaurant_name");
+    expect(r.did_you_mean?.map((d) => d.restaurant_id)).toEqual(expect.arrayContaining(["R007", "R097"]));
+  });
+
+  it("resolves a name with its number, even inside a sentence", () => {
+    const r = search(user("Bengaluru", "nonveg"), { query: "order from dosa junction 97 please" });
+    expect(r.match).toBe("restaurant_name");
+    expect(r.results[0]?.restaurant_id).toBe("R097");
+  });
+
+  it("never resolves a name whose number differs", () => {
+    const r = search(user("Bengaluru", "nonveg"), { query: "Spice Kitchen 7" });
+    expect(r.match).not.toBe("restaurant_name");
+  });
+});

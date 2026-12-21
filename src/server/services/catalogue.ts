@@ -1,0 +1,39 @@
+import { buildCatalogue, type Catalogue } from "@/core/catalogue";
+import { getDb } from "@/server/db/client";
+import { dishes, restaurants } from "@/server/db/schema";
+
+declare global {
+  var __twiggyCatalogue: Promise<Catalogue> | undefined;
+}
+
+/** The catalogue is small (120 restaurants, 3,000 dishes), read-only, and cached per process. */
+export function getCatalogue(): Promise<Catalogue> {
+  globalThis.__twiggyCatalogue ??= loadCatalogue().catch((error: unknown) => {
+    globalThis.__twiggyCatalogue = undefined;
+    throw error;
+  });
+  return globalThis.__twiggyCatalogue;
+}
+
+async function loadCatalogue(): Promise<Catalogue> {
+  const db = await getDb();
+  const [restaurantRows, dishRows] = await Promise.all([db.select().from(restaurants), db.select().from(dishes)]);
+  if (restaurantRows.length === 0) throw new Error("Catalogue is empty. Run `pnpm db:setup` first.");
+  return buildCatalogue(
+    restaurantRows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      city: r.city,
+      cuisine: r.cuisine,
+      description: r.descriptionClean,
+      injectionFlags: r.injectionFlags,
+      lat: r.lat,
+      lng: r.lng,
+      rating: r.rating,
+      openHours: r.openHours,
+      isOpen: r.isOpen,
+      priceBand: r.priceBand,
+    })),
+    dishRows,
+  );
+}

@@ -1,0 +1,336 @@
+import { asc, eq, sql } from "drizzle-orm";
+
+import type { Catalogue, Dish, Restaurant } from "@/core/catalogue";
+import { DELIVERY_RADIUS_KM, MAX_QTY_PER_LINE, type Allergen, type Diet } from "@/core/constants";
+import { isAtLeastAsStrict } from "@/core/diet";
+import { computeEta, haversineKm } from "@/core/eta";
+import { checkDishSafety, describeBlocks } from "@/core/guardrails";
+import { computeTotals, describeReconfirm, reconfirmReasons } from "@/core/pricing";
+import type { CartLine, CartView, ConstraintsResult, ConstraintsView } from "@/core/schemas";
+import { getDb, type Executor, type Tx } from "@/server/db/client";
+import { cartItems, carts, type CartConstraints } from "@/server/db/schema";
+import { DomainError } from "@/server/errors";
+import { sha256Hex } from "@/server/ids";
+
+import { getCatalogue } from "./catalogue";
+import { effectiveSafety, loadUserContext, type UserContext } from "./context";
+
+export type CartRow = typeof carts.$inferSelect;
+export type CartItemRow = typeof cartItems.$inferSelect;
+
+/** Locks the user's cart row for the rest of the transaction, creating it if needed. */
+export async function lockCart(tx: Tx, userId: string): Promise<CartRow> {
+  await tx.insert(carts).values({ userId }).onConflictDoNothing();
+  const [row] = await tx.select().from(carts).where(eq(carts.userId, userId)).for("update");
+  return row!;
+}
+
+export async function readItems(ex: Executor, userId: string): Promise<CartItemRow[]> {
+  return ex.select().from(cartItems).where(eq(cartItems.userId, userId)).orderBy(asc(cartItems.addedAt), asc(cartItems.dishId));
+}
+
+export function itemsHash(restaurantId: string | null, items: readonly { dishId: string; qty: number }[]): string {
+  const lines = items.map((i) => `${i.dishId}:${i.qty}`).sort();
+  return sha256Hex(`${restaurantId ?? "-"}|${lines.join(",")}`);
+}
+
+export function cartLine(dish: Dish, qty: number): CartLine {
+  return {
+    dish_id: dish.id,
+    name: dish.name,
+    qty,
+    price_inr: dish.priceInr,
+    line_total_inr: dish.priceInr * qty,
+    veg_type: dish.vegType,
+    spice_level: dish.spiceLevel,
+    allergens: dish.allergens,
+    prep_minutes: dish.prepMinutes,
+  };
+}
+
+export function constraintsView(c: CartConstraints): ConstraintsView {
+  return {
+    ...(c.maxTotalInr !== undefined ? { max_total_inr: c.maxTotalInr } : {}),
+    ...(c.maxEtaMinutes !== undefined ? { max_eta_minutes: c.maxEtaMinutes } : {}),
+    ...(c.diet ? { diet: c.diet } : {}),
+    ...(c.excludeAllergens?.length ? { exclude_allergens: c.excludeAllergens } : {}),
+  };
+}
+
+export interface CartProblem {
+  code: "ALLERGEN_CONFLICT" | "DIET_CONFLICT" | "RESTAURANT_CLOSED" | "OUT_OF_DELIVERY_AREA" | "CONSTRAINT_VIOLATION";
+  message: string;
+  dish_id?: string;
+}
+
+/** Every reason this cart cannot be ordered right now. Shared by view, preview and place. */
+export function cartProblems(cat: Catalogue, ctx: UserContext, restaurant: Restaurant | undefined, items: readonly CartItemRow[]): CartProblem[] {
+  const problems: CartProblem[] = [];
+  if (!restaurant || items.length === 0) return problems;
+  if (!restaurant.isOpen) problems.push({ code: "RESTAURANT_CLOSED", message: `${restaurant.name} is closed right now.` });
+  if (restaurant.city !== ctx.city || haversineKm(ctx.location, restaurant) > DELIVERY_RADIUS_KM) {
+    problems.push({ code: "OUT_OF_DELIVERY_AREA", message: `${restaurant.name} does not deliver to the user's address.` });
+  }
+  for (const item of items) {
+    const dish = cat.dishes.get(item.dishId)!;
+    const verdict = checkDishSafety(ctx.safety, dish);
+    for (const block of verdict.blocks) problems.push({ code: block.code, message: `${dish.name}: ${block.message}`, dish_id: dish.id });
+  }
+  const lines = items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty));
+  const total = computeTotals(lines.map((l) => ({ priceInr: l.price_inr, qty: l.qty }))).totalInr;
+  if (ctx.constraints.maxTotalInr !== undefined && total > ctx.constraints.maxTotalInr) {
+    problems.push({ code: "CONSTRAINT_VIOLATION", message: `Total ₹${total} is above the user's limit of ₹${ctx.constraints.maxTotalInr} for this order.` });
+  }
+  if (ctx.constraints.maxEtaMinutes !== undefined) {
+    const eta = computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location).totalMinutes;
+    if (eta > ctx.constraints.maxEtaMinutes) {
+      problems.push({ code: "CONSTRAINT_VIOLATION", message: `ETA ${eta} minutes is above the user's limit of ${ctx.constraints.maxEtaMinutes} minutes.` });
+    }
+  }
+  return problems;
+}
+
+export function buildCartView(cat: Catalogue, ctx: UserContext, cart: CartRow | undefined, items: readonly CartItemRow[]): CartView {
+  const restaurant = cart?.restaurantId && items.length > 0 ? cat.restaurants.get(cart.restaurantId) : undefined;
+  const lines = items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty));
+  const { totalInr } = computeTotals(lines.map((l) => ({ priceInr: l.price_inr, qty: l.qty })));
+  const budget = ctx.profile.budgetInr ?? undefined;
+  const reasons = reconfirmReasons(totalInr, budget);
+  const problems = cartProblems(cat, ctx, restaurant, items);
+  const notes = problems.map((p) => `${p.message} Fix this before preview_order.`);
+  if (reasons.length > 0) notes.push(`place_order will ask for a second confirmation: ${describeReconfirm(totalInr, budget, reasons)}.`);
+  const eta = restaurant ? computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location) : undefined;
+  return {
+    ...(restaurant
+      ? {
+          restaurant: {
+            restaurant_id: restaurant.id,
+            name: restaurant.name,
+            is_open: restaurant.isOpen,
+            can_order: !problems.some((p) => p.code === "RESTAURANT_CLOSED" || p.code === "OUT_OF_DELIVERY_AREA"),
+          },
+        }
+      : {}),
+    items: lines,
+    item_count: lines.reduce((n, l) => n + l.qty, 0),
+    total_inr: totalInr,
+    ...(eta
+      ? { eta: { prep_minutes: eta.prepMinutes, travel_minutes: eta.travelMinutes, total_minutes: eta.totalMinutes, distance_km: eta.distanceKm } }
+      : {}),
+    ...(budget !== undefined ? { budget_inr: budget } : {}),
+    within_budget: budget === undefined || totalInr <= budget,
+    high_value: reasons.includes("above_2000"),
+    reconfirmation_needed_for: reasons.map((r) => describeReconfirm(totalInr, budget, [r])),
+    constraints: constraintsView(ctx.constraints),
+    version: cart?.version ?? 0,
+    notes,
+  };
+}
+
+export function resolveDish(cat: Catalogue, dishId: string): Dish {
+  const id = dishId.trim().toUpperCase();
+  const dish = cat.dishes.get(id);
+  if (dish) return dish;
+  throw new DomainError("DISH_NOT_FOUND", `No dish has the id "${dishId}".`, {
+    hint: "Use a dish_id (like D0001) returned by search_restaurants or get_menu.",
+  });
+}
+
+function safeAlternatives(cat: Catalogue, ctx: UserContext, dish: Dish): { dish_id: string; name: string; price_inr: number; restaurant_id: string }[] {
+  const sameRestaurant = cat.dishesByRestaurant.get(dish.restaurantId) ?? [];
+  return sameRestaurant
+    .filter((d) => d.id !== dish.id && checkDishSafety(ctx.safety, d).safe)
+    .sort((a, b) => b.rating - a.rating || a.priceInr - b.priceInr)
+    .slice(0, 3)
+    .map((d) => ({ dish_id: d.id, name: d.name, price_inr: d.priceInr, restaurant_id: d.restaurantId }));
+}
+
+/** Throws the first rule that forbids putting `dish` in this user's cart. */
+export function assertCanAdd(cat: Catalogue, ctx: UserContext, dish: Dish): Restaurant {
+  const restaurant = cat.restaurants.get(dish.restaurantId)!;
+  const verdict = checkDishSafety(ctx.safety, dish);
+  if (!verdict.safe) {
+    const allergenBlock = verdict.blocks.find((b) => b.code === "ALLERGEN_CONFLICT");
+    throw new DomainError(allergenBlock ? "ALLERGEN_CONFLICT" : "DIET_CONFLICT", `${dish.name} cannot be added: ${describeBlocks(verdict.blocks)}.`, {
+      hint: "Do not add this dish. Tell the user why, and offer one of the safe alternatives.",
+      details: { dish_id: dish.id, safe_alternatives: safeAlternatives(cat, ctx, dish) },
+    });
+  }
+  if (!restaurant.isOpen) {
+    throw new DomainError("RESTAURANT_CLOSED", `${restaurant.name} is closed right now and cannot take orders.`, {
+      hint: "Use search_restaurants to find an open restaurant serving something similar.",
+      details: { restaurant_id: restaurant.id },
+    });
+  }
+  if (restaurant.city !== ctx.city || haversineKm(ctx.location, restaurant) > DELIVERY_RADIUS_KM) {
+    throw new DomainError("OUT_OF_DELIVERY_AREA", `${restaurant.name} does not deliver to the user's address in ${ctx.city}.`, {
+      hint: "Search again: search_restaurants only returns restaurants that deliver to the user.",
+      details: { restaurant_id: restaurant.id },
+    });
+  }
+  return restaurant;
+}
+
+function assertWithinConstraints(cat: Catalogue, ctx: UserContext, restaurant: Restaurant, items: { dishId: string; qty: number }[]): void {
+  const lines = items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty));
+  const total = computeTotals(lines.map((l) => ({ priceInr: l.price_inr, qty: l.qty }))).totalInr;
+  const limit = ctx.constraints.maxTotalInr;
+  if (limit !== undefined && total > limit) {
+    throw new DomainError("CONSTRAINT_VIOLATION", `That would make the total ₹${total}, above the user's limit of ₹${limit} for this order.`, {
+      hint: "Pick a cheaper dish or a smaller quantity, or ask the user whether to raise the limit.",
+      details: { total_inr: total, max_total_inr: limit },
+    });
+  }
+  const etaLimit = ctx.constraints.maxEtaMinutes;
+  if (etaLimit !== undefined) {
+    const eta = computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location).totalMinutes;
+    if (eta > etaLimit) {
+      throw new DomainError("CONSTRAINT_VIOLATION", `That would make the ETA ${eta} minutes, above the user's limit of ${etaLimit} minutes.`, {
+        hint: "Pick a dish with a shorter prep time or a closer restaurant, or ask the user whether to relax the limit.",
+        details: { eta_minutes: eta, max_eta_minutes: etaLimit },
+      });
+    }
+  }
+}
+
+async function bump(tx: Tx, userId: string, patch: Partial<Pick<CartRow, "restaurantId" | "constraints">>): Promise<void> {
+  await tx
+    .update(carts)
+    .set({ ...patch, version: sql`${carts.version} + 1`, updatedAt: new Date() })
+    .where(eq(carts.userId, userId));
+}
+
+async function currentView(tx: Tx, userId: string): Promise<CartView> {
+  const cat = await getCatalogue();
+  const ctx = await loadUserContext(tx, userId);
+  const [cart] = await tx.select().from(carts).where(eq(carts.userId, userId));
+  return buildCartView(cat, ctx, cart, await readItems(tx, userId));
+}
+
+export async function viewCart(userId: string): Promise<CartView> {
+  const db = await getDb();
+  return db.transaction((tx) => currentView(tx, userId));
+}
+
+export async function addToCart(userId: string, input: { dishId: string; quantity: number; replaceCart?: boolean }): Promise<CartView> {
+  const db = await getDb();
+  const cat = await getCatalogue();
+  return db.transaction(async (tx) => {
+    const ctx = await loadUserContext(tx, userId);
+    const dish = resolveDish(cat, input.dishId);
+    const restaurant = assertCanAdd(cat, ctx, dish);
+    const cart = await lockCart(tx, userId);
+    let items = await readItems(tx, userId);
+    if (items.length > 0 && cart.restaurantId !== restaurant.id) {
+      if (!input.replaceCart) {
+        const current = cat.restaurants.get(cart.restaurantId ?? "")?.name ?? "another restaurant";
+        throw new DomainError("CART_RESTAURANT_CONFLICT", `The cart already has items from ${current}. A cart holds one restaurant at a time.`, {
+          hint: "Ask the user whether to replace the cart. Only if they agree, call add_to_cart again with replace_cart=true.",
+          details: { cart_restaurant_id: cart.restaurantId },
+        });
+      }
+      await tx.delete(cartItems).where(eq(cartItems.userId, userId));
+      items = [];
+    }
+    const existing = items.find((i) => i.dishId === dish.id);
+    const qty = (existing?.qty ?? 0) + input.quantity;
+    if (qty > MAX_QTY_PER_LINE) {
+      throw new DomainError("QUANTITY_LIMIT", `At most ${MAX_QTY_PER_LINE} of one dish per order.`, { details: { dish_id: dish.id, quantity_in_cart: existing?.qty ?? 0 } });
+    }
+    const next = [...items.filter((i) => i.dishId !== dish.id), { dishId: dish.id, qty }];
+    assertWithinConstraints(cat, ctx, restaurant, next);
+    await tx
+      .insert(cartItems)
+      .values({ userId, dishId: dish.id, qty })
+      .onConflictDoUpdate({ target: [cartItems.userId, cartItems.dishId], set: { qty } });
+    await bump(tx, userId, { restaurantId: restaurant.id });
+    return currentView(tx, userId);
+  });
+}
+
+export async function updateCartItem(userId: string, input: { dishId: string; quantity: number }): Promise<CartView> {
+  const db = await getDb();
+  const cat = await getCatalogue();
+  return db.transaction(async (tx) => {
+    const ctx = await loadUserContext(tx, userId);
+    const cart = await lockCart(tx, userId);
+    const items = await readItems(tx, userId);
+    const id = input.dishId.trim().toUpperCase();
+    const existing = items.find((i) => i.dishId === id);
+    if (!existing) {
+      throw new DomainError("NOT_IN_CART", `Dish ${input.dishId} is not in the cart.`, {
+        hint: "Call view_cart to see the dish_ids in the cart, or add_to_cart to add a new dish.",
+      });
+    }
+    if (input.quantity > MAX_QTY_PER_LINE) {
+      throw new DomainError("QUANTITY_LIMIT", `At most ${MAX_QTY_PER_LINE} of one dish per order.`);
+    }
+    if (input.quantity === 0) {
+      await tx.delete(cartItems).where(sql`${cartItems.userId} = ${userId} and ${cartItems.dishId} = ${id}`);
+      const remaining = items.length - 1;
+      await bump(tx, userId, remaining === 0 ? { restaurantId: null } : {});
+    } else {
+      if (input.quantity > existing.qty) {
+        const restaurant = cat.restaurants.get(cart.restaurantId!)!;
+        assertWithinConstraints(cat, ctx, restaurant, items.map((i) => (i.dishId === id ? { dishId: id, qty: input.quantity } : i)));
+      }
+      await tx.update(cartItems).set({ qty: input.quantity }).where(sql`${cartItems.userId} = ${userId} and ${cartItems.dishId} = ${id}`);
+      await bump(tx, userId, {});
+    }
+    return currentView(tx, userId);
+  });
+}
+
+export async function clearCart(userId: string): Promise<CartView> {
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    await lockCart(tx, userId);
+    await tx.delete(cartItems).where(eq(cartItems.userId, userId));
+    await bump(tx, userId, { restaurantId: null, constraints: {} });
+    return currentView(tx, userId);
+  });
+}
+
+export interface ConstraintsInput {
+  maxTotalInr?: number;
+  maxEtaMinutes?: number;
+  diet?: Diet;
+  excludeAllergens?: Allergen[];
+  reset?: boolean;
+}
+
+/** Records limits the user stated for this order. Merges with earlier ones; the profile is always the floor. */
+export async function setCartConstraints(userId: string, input: ConstraintsInput): Promise<ConstraintsResult> {
+  const db = await getDb();
+  const cat = await getCatalogue();
+  return db.transaction(async (tx) => {
+    const ctx = await loadUserContext(tx, userId);
+    const cart = await lockCart(tx, userId);
+    const merged: CartConstraints = input.reset ? {} : { ...cart.constraints };
+    if (input.maxTotalInr !== undefined) merged.maxTotalInr = input.maxTotalInr;
+    if (input.maxEtaMinutes !== undefined) merged.maxEtaMinutes = input.maxEtaMinutes;
+    if (input.diet !== undefined) merged.diet = input.diet;
+    if (input.excludeAllergens?.length) merged.excludeAllergens = [...new Set([...(merged.excludeAllergens ?? []), ...input.excludeAllergens])];
+    await bump(tx, userId, { constraints: merged });
+
+    const effective = effectiveSafety(ctx.profile, merged);
+    const after = { ...ctx, constraints: merged, ...effective, safety: effective };
+    const items = await readItems(tx, userId);
+    const restaurant = cart.restaurantId ? cat.restaurants.get(cart.restaurantId) : undefined;
+    const conflicts = cartProblems(cat, after, restaurant, items).map((p) => ({
+      dish_id: p.dish_id ?? "",
+      name: p.dish_id ? cat.dishes.get(p.dish_id)!.name : "cart",
+      reason: p.message,
+    }));
+    const loosened = input.diet && !isAtLeastAsStrict(input.diet, ctx.profile.diet);
+    return {
+      constraints: constraintsView(merged),
+      effective_diet: effective.diet,
+      effective_allergens: effective.allergens,
+      cart_conflicts: conflicts,
+      note: loosened
+        ? `The profile diet (${ctx.profile.diet}) still applies; per-order limits can only make it stricter.`
+        : "Limits saved. They apply to add_to_cart and preview_order until the order is placed or the cart is cleared.",
+    };
+  });
+}

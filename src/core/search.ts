@@ -1,0 +1,354 @@
+import { normalizeAllergens } from "./allergens";
+import type { Catalogue, Dish, Restaurant } from "./catalogue";
+import { DELIVERY_RADIUS_KM, type Allergen, type City, type Cuisine, type Diet } from "./constants";
+import { haversineKm, travelMinutes, type LatLng } from "./eta";
+import { resolveName } from "./fuzzy";
+import { checkDishSafety, type SafetyProfile } from "./guardrails";
+import { parseQuery } from "./query";
+import { CONTENT_WARNING } from "./sanitize";
+import type { DishCard, RestaurantCard, SearchHit, SearchResult } from "./schemas";
+import { dishWords, parseCuisine } from "./tags";
+import { singular, words } from "./text";
+
+export interface SearchFilters {
+  query?: string;
+  cuisine?: string;
+  veg?: boolean;
+  jain?: boolean;
+  max_price?: number;
+  min_rating?: number;
+  max_eta_minutes?: number;
+  min_spice?: number;
+  max_spice?: number;
+  exclude_allergens?: string[];
+  sort?: "relevance" | "rating" | "price" | "eta";
+  limit?: number;
+}
+
+/** Who is searching: where they are and what they must never be served. */
+export interface SearchUser {
+  city: City;
+  location: LatLng;
+  diet: Diet;
+  allergens: readonly Allergen[];
+}
+
+interface Candidate {
+  dish: Dish;
+  restaurant: Restaurant;
+  distanceKm: number;
+  eta: number;
+  relevance: number;
+}
+
+/** Suggest restaurant names when nothing matched (loose) or when the query reads like a name (strict). */
+const DID_YOU_MEAN_LOOSE = 0.35;
+const DID_YOU_MEAN_STRICT = 0.6;
+
+const DIET_LABEL: Record<Diet, string> = {
+  veg: "vegetarian diet",
+  eggetarian: "eggetarian diet",
+  jain: "Jain diet",
+  nonveg: "no diet limits",
+};
+
+export function safetyNote(diet: Diet, allergens: readonly Allergen[]): string {
+  const parts = [DIET_LABEL[diet]];
+  if (allergens.length > 0) parts.push(`no ${allergens.map((a) => a.replace("_", " ")).join(", no ")}`);
+  return `Every dish listed is safe for this user's profile: ${parts.join("; ")}.`;
+}
+
+export function restaurantCard(r: Restaurant, distanceKm: number): RestaurantCard {
+  return {
+    restaurant_id: r.id,
+    name: r.name,
+    cuisine: r.cuisine,
+    city: r.city,
+    rating: r.rating,
+    is_open: r.isOpen,
+    can_order: r.isOpen && distanceKm <= DELIVERY_RADIUS_KM,
+    open_hours: r.openHours,
+    distance_km: Math.round(distanceKm * 10) / 10,
+    description: r.description,
+    ...(r.injectionFlags.length > 0 ? { content_warning: CONTENT_WARNING } : {}),
+  };
+}
+
+export function dishCard(d: Dish, distanceKm: number): DishCard {
+  return {
+    dish_id: d.id,
+    name: d.name,
+    price_inr: d.priceInr,
+    veg_type: d.vegType,
+    jain_friendly: d.jainFriendly,
+    spice_level: d.spiceLevel,
+    allergens: d.allergens,
+    rating: d.rating,
+    prep_minutes: d.prepMinutes,
+    eta_minutes: d.prepMinutes + travelMinutes(distanceKm),
+  };
+}
+
+type Stage = { name: string; keep: (c: Candidate) => boolean };
+
+export function searchCatalogue(cat: Catalogue, user: SearchUser, f: SearchFilters): SearchResult {
+  const parsed = parseQuery(f.query ?? "");
+  const extra = normalizeAllergens(f.exclude_allergens ?? []);
+  const allergens = [...new Set([...user.allergens, ...extra.known, ...parsed.excludeAllergens])];
+  const safety: SafetyProfile = { diet: user.diet, allergens };
+  const vegOnly = f.veg === true || parsed.veg === true;
+  const jainOnly = f.jain === true || parsed.jain === true;
+  const food = [...parsed.food];
+  let cuisine: Cuisine | undefined;
+  if (f.cuisine) {
+    cuisine = parseCuisine(f.cuisine);
+    if (!cuisine) food.push(...words(f.cuisine).map(singular).filter((w) => !food.includes(w)));
+  }
+  const sort = f.sort && f.sort !== "relevance" ? f.sort : (parsed.sort ?? "relevance");
+  const limit = Math.min(Math.max(f.limit ?? 8, 1), 20);
+  const notes: string[] = [];
+  if (extra.unknown.length > 0 || parsed.excludeOther.length > 0) {
+    notes.push(
+      `Twiggy's data does not track ${[...extra.unknown, ...parsed.excludeOther].join(", ")}; check with the user before ordering.`,
+    );
+  }
+
+  const pool = (cat.restaurantsByCity.get(user.city) ?? [])
+    .map((r) => ({ r, km: haversineKm(user.location, r) }))
+    .filter((x) => x.km <= DELIVERY_RADIUS_KM);
+
+  const all: Candidate[] = pool.flatMap(({ r, km }) =>
+    (cat.dishesByRestaurant.get(r.id) ?? []).map((dish) => {
+      const vocab = dishWords(dish.baseName, r.cuisine);
+      return {
+        dish,
+        restaurant: r,
+        distanceKm: km,
+        eta: dish.prepMinutes + travelMinutes(km),
+        relevance: food.filter((t) => vocab.has(t)).length,
+      };
+    }),
+  );
+
+  const filterStages: Stage[] = [
+    { name: "open", keep: (c) => c.restaurant.isOpen },
+    { name: "profile", keep: (c) => checkDishSafety(safety, c.dish).safe },
+    { name: "veg", keep: (c) => (!vegOnly || c.dish.vegType === "veg") && (!jainOnly || (c.dish.jainFriendly && c.dish.vegType === "veg")) },
+    { name: "max_price", keep: (c) => f.max_price === undefined || c.dish.priceInr <= f.max_price },
+    { name: "max_eta_minutes", keep: (c) => f.max_eta_minutes === undefined || c.eta <= f.max_eta_minutes },
+    { name: "min_spice", keep: (c) => f.min_spice === undefined || c.dish.spiceLevel >= f.min_spice },
+    { name: "max_spice", keep: (c) => f.max_spice === undefined || c.dish.spiceLevel <= f.max_spice },
+    { name: "min_rating", keep: (c) => f.min_rating === undefined || c.restaurant.rating >= f.min_rating },
+  ];
+  const passesAll = (c: Candidate, except?: string) => filterStages.every((s) => s.name === except || s.keep(c));
+
+  const hits = (cands: Candidate[], perRestaurant: number, max: number) =>
+    groupHits(cands, perRestaurant, max, sort, parsed.spice);
+  const base = { city: user.city, safety_note: safetyNote(safety.diet, allergens), notes };
+
+  // 1. The query names a restaurant ("Spice Kitchen 79", "order from Dosa Junction 7").
+  const names = f.query ? resolveName(f.query, pool.map((p) => p.r), (r) => r.name) : { ranked: [] };
+  const named = names.match;
+  if (named) {
+    const own = all.filter((c) => c.restaurant.id === named.id);
+    const nameWords = new Set(words(named.name).map(singular));
+    const rest = food.filter((t) => !nameWords.has(t));
+    const wanted = rest.length > 0 ? own.filter((c) => rest.some((t) => dishWords(c.dish.baseName, c.restaurant.cuisine).has(t))) : own;
+    // Closed restaurants still show their safe dishes, flagged can_order: false.
+    const shown = (wanted.length > 0 ? wanted : own).filter((c) => passesAll(c, "open"));
+    const result: SearchResult = { ...base, match: "restaurant_name", results: hits(shown, 5, 1), total_restaurants: 1 };
+    if (result.results.length === 0) {
+      const km = pool.find((p) => p.r.id === named.id)!.km;
+      result.results = [{ ...restaurantCard(named, km), min_eta_minutes: 0, price_from_inr: 0, matching_dishes: [] }];
+      notes.push(`No dish at ${named.name} fits this user's profile and filters.`);
+    }
+    if (!named.isOpen) {
+      notes.push(`${named.name} is closed right now and cannot take orders.`);
+      const similar = all.filter((c) => c.restaurant.id !== named.id && c.restaurant.cuisine === named.cuisine && passesAll(c));
+      if (similar.length > 0) {
+        result.alternatives = [{ relaxed: "restaurant", note: `Open ${named.cuisine} restaurants nearby`, results: hits(similar, 3, 3) }];
+      }
+    }
+    return result;
+  }
+
+  // 2. Food search. The anchor is the best word-match tier that exists anywhere in the city.
+  const topRelevance = food.length > 0 ? Math.max(0, ...all.map((c) => c.relevance)) : 0;
+  const inAnchor = (c: Candidate) =>
+    (!cuisine || c.restaurant.cuisine === cuisine) && (food.length === 0 || (topRelevance > 0 && c.relevance === topRelevance));
+  const anchor = all.filter(inAnchor);
+  let survivors = anchor;
+  let emptiedAt: { stage: string; before: Candidate[] } | undefined;
+  for (const stage of filterStages) {
+    const next = survivors.filter(stage.keep);
+    if (next.length === 0 && survivors.length > 0 && !emptiedAt) emptiedAt = { stage: stage.name, before: survivors };
+    survivors = next;
+  }
+
+  // Soft spice preference from words like "spicy" or "mild": applied only if something survives it.
+  if (parsed.spice && f.min_spice === undefined && f.max_spice === undefined && survivors.length > 0) {
+    const preferred = survivors.filter((c) => (parsed.spice === "hot" ? c.dish.spiceLevel >= 3 : c.dish.spiceLevel <= 2));
+    if (preferred.length > 0) survivors = preferred;
+    else notes.push(`Nothing matched as ${parsed.spice === "hot" ? "spicy" : "mild"}; showing other spice levels.`);
+  }
+
+  const partial = food.length > 0 && topRelevance > 0 && topRelevance < food.length;
+  const missingWords = food.filter((t) => !all.some((c) => dishWords(c.dish.baseName, c.restaurant.cuisine).has(t)));
+  const result: SearchResult = {
+    ...base,
+    match: survivors.length === 0 ? "none" : partial ? "partial" : food.length > 0 || cuisine ? "exact" : "browse",
+    results: hits(survivors, 5, limit),
+    total_restaurants: new Set(survivors.map((c) => c.restaurant.id)).size,
+  };
+  if (partial && missingWords.length > 0) {
+    notes.push(`Nothing on Twiggy in ${user.city} matches "${missingWords.join(" ")}"; results match the rest of the search.`);
+  }
+
+  const threshold = survivors.length === 0 ? DID_YOU_MEAN_LOOSE : DID_YOU_MEAN_STRICT;
+  const dym = names.ranked.filter((x) => x.score >= threshold).slice(0, 3);
+  if (dym.length > 0) {
+    result.did_you_mean = dym.map(({ item: r }) => ({ restaurant_id: r.id, name: r.name, cuisine: r.cuisine, is_open: r.isOpen }));
+  }
+
+  if (survivors.length === 0) {
+    const explained = explain({ anchor, emptiedAt, food, cuisine, user, safety, f, topRelevance, all, missingWords });
+    result.no_match_reason = explained;
+    result.alternatives = alternatives({ all, anchor, emptiedAt, passesAll, hits, cuisine, f });
+  }
+  return result;
+}
+
+function groupHits(
+  cands: Candidate[],
+  perRestaurant: number,
+  max: number,
+  sort: "relevance" | "rating" | "price" | "eta",
+  spice?: "hot" | "mild",
+): SearchHit[] {
+  const byRestaurant = new Map<string, Candidate[]>();
+  for (const c of cands) {
+    const list = byRestaurant.get(c.restaurant.id) ?? [];
+    list.push(c);
+    byRestaurant.set(c.restaurant.id, list);
+  }
+  const dishOrder = (a: Candidate, b: Candidate) =>
+    b.relevance - a.relevance ||
+    (spice === "hot" ? b.dish.spiceLevel - a.dish.spiceLevel : spice === "mild" ? a.dish.spiceLevel - b.dish.spiceLevel : 0) ||
+    (sort === "price" ? a.dish.priceInr - b.dish.priceInr : 0) ||
+    (sort === "eta" ? a.eta - b.eta : 0) ||
+    b.dish.rating - a.dish.rating ||
+    a.dish.priceInr - b.dish.priceInr ||
+    a.dish.id.localeCompare(b.dish.id);
+  const groups = [...byRestaurant.values()].map((list) => {
+    const sorted = [...list].sort(dishOrder);
+    const top = sorted.slice(0, perRestaurant);
+    const r = list[0]!.restaurant;
+    return {
+      r,
+      km: list[0]!.distanceKm,
+      top,
+      relevance: Math.max(...list.map((c) => c.relevance)),
+      minPrice: Math.min(...list.map((c) => c.dish.priceInr)),
+      minEta: Math.min(...list.map((c) => c.eta)),
+    };
+  });
+  groups.sort(
+    (a, b) =>
+      (sort === "relevance" ? b.relevance - a.relevance : 0) ||
+      (sort === "price" ? a.minPrice - b.minPrice : 0) ||
+      (sort === "eta" ? a.minEta - b.minEta : 0) ||
+      b.r.rating - a.r.rating ||
+      a.minEta - b.minEta ||
+      a.r.id.localeCompare(b.r.id),
+  );
+  return groups.slice(0, max).map((g) => ({
+    ...restaurantCard(g.r, g.km),
+    min_eta_minutes: g.minEta,
+    price_from_inr: g.minPrice,
+    matching_dishes: g.top.map((c) => dishCard(c.dish, c.distanceKm)),
+  }));
+}
+
+interface ExplainInput {
+  anchor: Candidate[];
+  emptiedAt?: { stage: string; before: Candidate[] };
+  food: string[];
+  cuisine?: Cuisine;
+  user: SearchUser;
+  safety: SafetyProfile;
+  f: SearchFilters;
+  topRelevance: number;
+  all: Candidate[];
+  missingWords: string[];
+}
+
+function explain(x: ExplainInput): string {
+  const what = x.food.length > 0 ? `"${x.f.query ?? x.food.join(" ")}"` : x.cuisine ? `${x.cuisine} food` : "anything";
+  if (x.anchor.length === 0) {
+    if (x.cuisine && !x.all.some((c) => c.restaurant.cuisine === x.cuisine)) {
+      return `No ${x.cuisine} restaurant delivers in ${x.user.city}.`;
+    }
+    return `Nothing on Twiggy in ${x.user.city} matches ${what}.`;
+  }
+  const stage = x.emptiedAt?.stage;
+  const before = x.emptiedAt?.before ?? [];
+  const n = before.length;
+  switch (stage) {
+    case "open":
+      return `Every restaurant serving ${what} in ${x.user.city} is closed right now.`;
+    case "profile": {
+      const counts = new Map<string, number>();
+      for (const c of before) {
+        for (const b of checkDishSafety(x.safety, c.dish).blocks) counts.set(b.message, (counts.get(b.message) ?? 0) + 1);
+      }
+      const reasons = [...counts].sort((a, b) => b[1] - a[1]).map(([m, k]) => (k === n ? m : `${k} ${m}`));
+      return `All ${n} dishes matching ${what} in ${x.user.city} conflict with this user's profile: ${reasons.join("; ")}. They cannot be ordered.`;
+    }
+    case "veg":
+      return `No ${x.f.jain ? "Jain-friendly" : "vegetarian"} dish matches ${what} in ${x.user.city}.`;
+    case "max_price":
+      return `Safe matches for ${what} exist, but none costs ₹${x.f.max_price} or less (cheapest is ₹${Math.min(...before.map((c) => c.dish.priceInr))}).`;
+    case "max_eta_minutes":
+      return `Safe matches for ${what} exist, but none arrives within ${x.f.max_eta_minutes} minutes (fastest is ${Math.min(...before.map((c) => c.eta))} minutes).`;
+    case "min_spice":
+      return `Safe matches for ${what} exist, but none is spice level ${x.f.min_spice} or hotter (hottest is ${Math.max(...before.map((c) => c.dish.spiceLevel))}).`;
+    case "max_spice":
+      return `Safe matches for ${what} exist, but none is spice level ${x.f.max_spice} or milder (mildest is ${Math.min(...before.map((c) => c.dish.spiceLevel))}).`;
+    case "min_rating":
+      return `Safe matches for ${what} exist, but no restaurant serving them is rated ${x.f.min_rating} or higher.`;
+    default:
+      return `Nothing matched ${what}.`;
+  }
+}
+
+interface AlternativesInput {
+  all: Candidate[];
+  anchor: Candidate[];
+  emptiedAt?: { stage: string; before: Candidate[] };
+  passesAll: (c: Candidate, except?: string) => boolean;
+  hits: (c: Candidate[], perRestaurant: number, max: number) => SearchHit[];
+  cuisine?: Cuisine;
+  f: SearchFilters;
+}
+
+function alternatives(x: AlternativesInput): SearchResult["alternatives"] {
+  const out: NonNullable<SearchResult["alternatives"]> = [];
+  const add = (relaxed: string, note: string, cands: Candidate[]) => {
+    if (cands.length > 0 && out.length < 2) out.push({ relaxed, note, results: x.hits(cands, 3, 3) });
+  };
+  const stage = x.emptiedAt?.stage;
+  const relaxable = ["max_price", "max_eta_minutes", "min_spice", "max_spice", "min_rating"];
+  if (stage && relaxable.includes(stage)) {
+    add(stage, `Closest safe options without the ${stage.replaceAll("_", " ")} limit`, x.anchor.filter((c) => x.passesAll(c, stage)));
+  }
+  // Same cuisine as what was asked for, but a different dish ("prawn curry" → fish fry).
+  const anchorCuisines = new Set((x.anchor.length > 0 ? x.anchor : []).map((c) => c.restaurant.cuisine));
+  if (x.cuisine) anchorCuisines.add(x.cuisine);
+  if (anchorCuisines.size === 1) {
+    const [c0] = anchorCuisines;
+    add("dish", `Other ${c0} dishes that are safe for this user`, x.all.filter((c) => c.restaurant.cuisine === c0 && !x.anchor.includes(c) && x.passesAll(c)));
+  }
+  add("dish", "Closest safe matches", x.all.filter((c) => c.relevance > 0 && !x.anchor.includes(c) && x.passesAll(c)));
+  add("cuisine", "Other food that fits this user's profile and limits", x.all.filter((c) => x.passesAll(c)));
+  return out.length > 0 ? out : undefined;
+}

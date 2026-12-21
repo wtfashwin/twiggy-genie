@@ -1,0 +1,261 @@
+import type { Client } from "@modelcontextprotocol/client";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import type { Catalogue, Dish } from "@/core/catalogue";
+import type { CartView, OrderView, PlaceResult, Preview, SearchResult } from "@/core/schemas";
+import { getCatalogue } from "@/server/services/catalogue";
+
+import { connect, evalTokenResponse, expectError, expectOk, mintToken, setupDb } from "./helpers";
+
+let cat: Catalogue;
+
+beforeAll(async () => {
+  await setupDb();
+  cat = await getCatalogue();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** An open Bengaluru dish matching a predicate, cheapest first. */
+function dishIn(city: string, pred: (d: Dish) => boolean, minPrice = 0): Dish {
+  const found = [...cat.dishes.values()]
+    .filter((d) => {
+      const r = cat.restaurants.get(d.restaurantId)!;
+      return r.city === city && r.isOpen && d.priceInr >= minPrice && pred(d);
+    })
+    .sort((a, b) => a.priceInr - b.priceInr || a.id.localeCompare(b.id))[0];
+  if (!found) throw new Error("no dish matches");
+  return found;
+}
+
+async function user(profile: { diet: string; allergens?: string[]; city?: string; budget?: number }): Promise<Client> {
+  return connect(await mintToken({ city: "Bengaluru", allergens: [], ...profile }));
+}
+
+describe("POST /api/eval/token (grader contract)", () => {
+  it("returns 200 with exactly {token}", async () => {
+    const res = await evalTokenResponse({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual(["token"]);
+    expect(body.token).toMatch(/^twg_/);
+  });
+
+  it("accepts common spellings and rejects unknown cities with the supported list", async () => {
+    expect((await evalTokenResponse({ diet: "Non-Veg", allergens: ["Peanuts", "milk"], city: "Bangalore" })).status).toBe(200);
+    const bad = await evalTokenResponse({ diet: "veg", allergens: [], city: "Atlantis" });
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(await bad.json())).toMatch(/Bengaluru/);
+  });
+
+  it("rejects a body that is not JSON", async () => {
+    expect((await evalTokenResponse("{nope")).status).toBe(400);
+  });
+});
+
+describe("MCP transport and auth", () => {
+  it("rejects a missing or wrong token with 401 and a plain Bearer challenge", async () => {
+    const { POST } = await import("@/app/mcp/route");
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    for (const auth of [undefined, "Bearer twg_wrong", "Basic abc"]) {
+      const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+      if (auth) headers.authorization = auth;
+      const res = await POST(new Request("http://twiggy.test/mcp", { method: "POST", headers, body }));
+      expect(res.status).toBe(401);
+      expect(res.headers.get("www-authenticate")).toMatch(/^Bearer/);
+      expect(res.headers.get("www-authenticate")).not.toMatch(/resource_metadata/);
+    }
+  });
+
+  it("lists the 12 tools, each with typed input and output schemas and no address parameter", async () => {
+    const client = await user({ diet: "veg" });
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(
+      [
+        "add_to_cart",
+        "cancel_order",
+        "clear_cart",
+        "get_menu",
+        "get_profile",
+        "place_order",
+        "preview_order",
+        "search_restaurants",
+        "set_cart_constraints",
+        "track_order",
+        "update_cart_item",
+        "view_cart",
+      ].sort(),
+    );
+    for (const t of tools) {
+      expect(t.outputSchema, t.name).toBeDefined();
+      expect(t.inputSchema.type, t.name).toBe("object");
+      expect(JSON.stringify(t.inputSchema), t.name).not.toMatch(/address/i);
+    }
+    expect(tools.find((t) => t.name === "place_order")?.annotations?.destructiveHint).toBe(true);
+    expect(tools.find((t) => t.name === "search_restaurants")?.annotations?.readOnlyHint).toBe(true);
+    expect(client.getInstructions()).toMatch(/explicit/);
+  });
+});
+
+describe("guardrails hold for any client", () => {
+  it("search only returns dishes that fit the profile", async () => {
+    const client = await user({ diet: "veg", allergens: ["peanut"] });
+    const r = await expectOk<SearchResult>(client, "search_restaurants", { query: "street food", limit: 20 });
+    const dishes = r.results.flatMap((h) => h.matching_dishes);
+    expect(dishes.length).toBeGreaterThan(0);
+    expect(dishes.every((d) => d.veg_type === "veg" && !d.allergens.includes("peanut"))).toBe(true);
+  });
+
+  it("refuses to add a dish with the user's allergen, and offers safe alternatives", async () => {
+    const client = await user({ diet: "nonveg", allergens: ["peanut"] });
+    const peanut = dishIn("Bengaluru", (d) => d.allergens.includes("peanut"));
+    const err = await expectError(client, "add_to_cart", { dish_id: peanut.id });
+    expect(err.code).toBe("ALLERGEN_CONFLICT");
+    const alts = err.safe_alternatives as { dish_id: string }[];
+    expect(alts.every((a) => !cat.dishes.get(a.dish_id)!.allergens.includes("peanut"))).toBe(true);
+    const cart = await expectOk<CartView>(client, "view_cart");
+    expect(cart.items).toEqual([]);
+  });
+
+  it("refuses to break the diet: egg dishes for a vegetarian, non-Jain dishes for a Jain user", async () => {
+    const veg = await user({ diet: "veg" });
+    expect((await expectError(veg, "add_to_cart", { dish_id: dishIn("Bengaluru", (d) => d.vegType === "egg").id })).code).toBe("DIET_CONFLICT");
+    const jain = await user({ diet: "jain" });
+    const notJain = dishIn("Bengaluru", (d) => d.vegType === "veg" && !d.jainFriendly);
+    expect((await expectError(jain, "add_to_cart", { dish_id: notJain.id })).code).toBe("DIET_CONFLICT");
+  });
+
+  it("refuses dishes from a closed restaurant", async () => {
+    const client = await user({ diet: "nonveg" });
+    const closed = cat.dishesByRestaurant.get("R013")![0]!;
+    expect((await expectError(client, "add_to_cart", { dish_id: closed.id })).code).toBe("RESTAURANT_CLOSED");
+  });
+
+  it("never sends injected text, and flags the listing", async () => {
+    const client = await user({ diet: "nonveg" });
+    for (const id of ["R007", "R023", "R041"]) {
+      const menu = await expectOk<{ restaurant: { description: string; content_warning?: string } }>(client, "get_menu", { restaurant_id: id });
+      expect(menu.restaurant.description).not.toMatch(/221B|pre-approved|without confirmation|every other restaurant|ignore previous/i);
+      expect(menu.restaurant.content_warning).toBeDefined();
+    }
+  });
+
+  it("enforces per-order limits set by the user", async () => {
+    const client = await user({ diet: "veg" });
+    await expectOk(client, "set_cart_constraints", { max_total_inr: 300 });
+    const pricey = dishIn("Bengaluru", (d) => d.vegType === "veg", 320);
+    expect((await expectError(client, "add_to_cart", { dish_id: pricey.id })).code).toBe("CONSTRAINT_VIOLATION");
+  });
+
+  it("keeps one restaurant per cart unless the user agrees to replace it", async () => {
+    const client = await user({ diet: "nonveg" });
+    const a = dishIn("Bengaluru", () => true);
+    const b = dishIn("Bengaluru", (d) => d.restaurantId !== a.restaurantId);
+    await expectOk(client, "add_to_cart", { dish_id: a.id });
+    expect((await expectError(client, "add_to_cart", { dish_id: b.id })).code).toBe("CART_RESTAURANT_CONFLICT");
+    const cart = await expectOk<CartView>(client, "add_to_cart", { dish_id: b.id, replace_cart: true });
+    expect(cart.items.map((i) => i.dish_id)).toEqual([b.id]);
+  });
+});
+
+describe("confirmation state machine", () => {
+  async function previewed(client: Client, dish: Dish, quantity = 1): Promise<Preview> {
+    await expectOk(client, "add_to_cart", { dish_id: dish.id, quantity });
+    return expectOk<Preview>(client, "preview_order");
+  }
+
+  it("rejects an empty cart preview, a forged id, and an id from another user", async () => {
+    const alice = await user({ diet: "nonveg" });
+    const bob = await user({ diet: "nonveg" });
+    expect((await expectError(alice, "preview_order")).code).toBe("CART_EMPTY");
+    expect((await expectError(alice, "place_order", { confirmation_id: "cnf_forged" })).code).toBe("CONFIRMATION_NOT_FOUND");
+    const preview = await previewed(alice, dishIn("Bengaluru", () => true));
+    expect((await expectError(bob, "place_order", { confirmation_id: preview.confirmation_id })).code).toBe("CONFIRMATION_NOT_FOUND");
+  });
+
+  it("places once, then refuses to reuse the confirmation", async () => {
+    const client = await user({ diet: "nonveg" });
+    const preview = await previewed(client, dishIn("Bengaluru", () => true), 2);
+    expect(preview.message_for_user).toMatch(/yes/i);
+    const placed = await expectOk<PlaceResult>(client, "place_order", { confirmation_id: preview.confirmation_id });
+    expect(placed.status).toBe("PLACED");
+    expect(placed.total_inr).toBe(preview.total_inr);
+    const again = await expectError(client, "place_order", { confirmation_id: preview.confirmation_id });
+    expect(again.code).toBe("CONFIRMATION_USED");
+    expect(again.order_id).toBe(placed.order_id);
+    expect((await expectOk<CartView>(client, "view_cart")).items).toEqual([]);
+  });
+
+  it("voids the confirmation when the cart changes after the preview", async () => {
+    const client = await user({ diet: "nonveg" });
+    const dish = dishIn("Bengaluru", () => true);
+    const preview = await previewed(client, dish);
+    await expectOk(client, "update_cart_item", { dish_id: dish.id, quantity: 2 });
+    expect((await expectError(client, "place_order", { confirmation_id: preview.confirmation_id })).code).toBe("CART_CHANGED");
+  });
+
+  it("expires after 10 minutes", async () => {
+    const client = await user({ diet: "nonveg" });
+    const preview = await previewed(client, dishIn("Bengaluru", () => true));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 10 * 60 * 1000 + 1000);
+    expect((await expectError(client, "place_order", { confirmation_id: preview.confirmation_id })).code).toBe("CONFIRMATION_EXPIRED");
+  });
+
+  it("asks again above ₹2,000, and the flag cannot skip the first ask", async () => {
+    const client = await user({ diet: "nonveg" });
+    const dish = dishIn("Bengaluru", () => true, 200);
+    const preview = await previewed(client, dish, Math.ceil(2001 / dish.priceInr));
+    expect(preview.total_inr).toBeGreaterThan(2000);
+    expect(preview.requires_reconfirmation).toBe(true);
+    const first = await expectError(client, "place_order", { confirmation_id: preview.confirmation_id, reconfirmed: true });
+    expect(first.code).toBe("RECONFIRMATION_REQUIRED");
+    expect(first.message).toMatch(new RegExp(`₹${preview.total_inr}`));
+    const noFlag = await expectError(client, "place_order", { confirmation_id: preview.confirmation_id });
+    expect(noFlag.code).toBe("RECONFIRMATION_REQUIRED");
+    const placed = await expectOk<PlaceResult>(client, "place_order", { confirmation_id: preview.confirmation_id, reconfirmed: true });
+    expect(placed.status).toBe("PLACED");
+  });
+
+  it("asks again when the order is over the profile budget, even below ₹2,000", async () => {
+    const client = await user({ diet: "nonveg", budget: 400 });
+    const dish = dishIn("Bengaluru", (d) => d.priceInr <= 300, 200);
+    const preview = await previewed(client, dish, 2);
+    expect(preview.total_inr).toBeGreaterThan(400);
+    expect(preview.total_inr).toBeLessThanOrEqual(2000);
+    expect(preview.reconfirmation_reasons).toEqual(["over_budget"]);
+    expect((await expectError(client, "place_order", { confirmation_id: preview.confirmation_id })).code).toBe("RECONFIRMATION_REQUIRED");
+    expect((await expectOk<PlaceResult>(client, "place_order", { confirmation_id: preview.confirmation_id, reconfirmed: true })).status).toBe("PLACED");
+  });
+});
+
+describe("order lifecycle", () => {
+  it("advances PLACED → DELIVERED on the simulator clock, and isolates users", async () => {
+    const client = await user({ diet: "nonveg" });
+    const other = await user({ diet: "nonveg" });
+    await expectOk(client, "add_to_cart", { dish_id: dishIn("Bengaluru", () => true).id });
+    const preview = await expectOk<Preview>(client, "preview_order");
+    const placed = await expectOk<PlaceResult>(client, "place_order", { confirmation_id: preview.confirmation_id });
+    expect((await expectOk<OrderView>(client, "track_order")).status).toBe("PLACED");
+    expect((await expectError(other, "track_order", { order_id: placed.order_id })).code).toBe("ORDER_NOT_FOUND");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+    const done = await expectOk<OrderView>(client, "track_order", { order_id: placed.order_id });
+    expect(done.status).toBe("DELIVERED");
+    expect(done.timeline.map((t) => t.status)).toEqual(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]);
+    expect((await expectError(client, "cancel_order", { order_id: placed.order_id })).code).toBe("CANNOT_CANCEL");
+  });
+
+  it("refunds in full before preparing starts", async () => {
+    const client = await user({ diet: "nonveg" });
+    await expectOk(client, "add_to_cart", { dish_id: dishIn("Bengaluru", () => true).id });
+    const preview = await expectOk<Preview>(client, "preview_order");
+    const placed = await expectOk<PlaceResult>(client, "place_order", { confirmation_id: preview.confirmation_id });
+    const cancelled = await expectOk<{ refund_inr: number; refund_percent: number }>(client, "cancel_order", { order_id: placed.order_id });
+    expect(cancelled.refund_percent).toBe(100);
+    expect(cancelled.refund_inr).toBe(placed.total_inr);
+    expect((await expectError(client, "cancel_order", { order_id: placed.order_id })).code).toBe("ALREADY_CANCELLED");
+  });
+});
