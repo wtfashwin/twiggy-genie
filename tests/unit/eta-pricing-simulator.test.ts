@@ -60,11 +60,11 @@ describe("simulator", () => {
   const schedule = buildSchedule(placed, 20, 10, 6); // 6 real seconds per simulated minute
   const at = (seconds: number) => new Date(placed.getTime() + seconds * 1000);
 
-  it("lays out the lifecycle in simulated minutes", () => {
+  it("lays out the lifecycle in simulated minutes and delivers at the quoted ETA (prep + travel)", () => {
     expect(schedule.acceptedAt).toBe("2026-12-21T12:00:06.000Z");
     expect(schedule.preparingAt).toBe("2026-12-21T12:00:12.000Z");
-    expect(schedule.outForDeliveryAt).toBe("2026-12-21T12:02:12.000Z");
-    expect(schedule.deliveredAt).toBe("2026-12-21T12:03:12.000Z");
+    expect(schedule.outForDeliveryAt).toBe("2026-12-21T12:02:00.000Z"); // 20 prep minutes
+    expect(schedule.deliveredAt).toBe("2026-12-21T12:03:00.000Z"); // + 10 travel minutes = ETA 30
   });
 
   it.each([
@@ -81,7 +81,7 @@ describe("simulator", () => {
   });
 
   it("counts down the remaining simulated minutes", () => {
-    expect(deriveStatus(schedule, at(0)).etaRemainingMinutes).toBe(32);
+    expect(deriveStatus(schedule, at(0)).etaRemainingMinutes).toBe(30);
     expect(deriveStatus(schedule, at(500)).etaRemainingMinutes).toBe(0);
   });
 

@@ -329,9 +329,9 @@ describe("order lifecycle", () => {
     const placedAt = Date.now();
     const minute = getConfig().simSecondsPerMinute * 1000;
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(placedAt + 3 * minute); // PREPARING runs from minute 2 to 2 + prep
+    vi.setSystemTime(placedAt + 3 * minute); // PREPARING runs from minute 2 until the prep time
     expect(await expectOk<{ refund_percent: number }>(client, "cancel_order", { order_id: first.order_id })).toMatchObject({ refund_percent: 50 });
-    vi.setSystemTime(placedAt + (3 + dish.prepMinutes) * minute); // OUT_FOR_DELIVERY, travel still under way
+    vi.setSystemTime(placedAt + (dish.prepMinutes + 1) * minute); // OUT_FOR_DELIVERY: travel takes at least 5 minutes
     expect(await expectOk<OrderView>(client, "track_order", { order_id: second.order_id })).toMatchObject({ status: "OUT_FOR_DELIVERY", can_cancel: false });
     expect((await expectError(client, "cancel_order", { order_id: second.order_id })).code).toBe("CANNOT_CANCEL");
   });

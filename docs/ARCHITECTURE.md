@@ -62,14 +62,14 @@ stateDiagram-v2
   [*] --> PLACED
   PLACED --> ACCEPTED: +1 simulated minute
   ACCEPTED --> PREPARING: +2
-  PREPARING --> OUT_FOR_DELIVERY: +2 + longest prep time
+  PREPARING --> OUT_FOR_DELIVERY: +longest prep time
   OUT_FOR_DELIVERY --> DELIVERED: + travel time
   PLACED --> CANCELLED: full refund
   ACCEPTED --> CANCELLED: full refund
   PREPARING --> CANCELLED: 50% refund
 ```
 
-Status is a pure function of the schedule and the clock (`src/core/simulator.ts`). No worker or cron job advances orders, so the simulator survives cold starts and is tested with a fake clock. `SIM_SECONDS_PER_MINUTE` sets the speed.
+Times are simulated minutes after placement, so the order arrives exactly at the ETA quoted by search and preview: longest prep time plus travel. Status is a pure function of the schedule and the clock (`src/core/simulator.ts`). No worker or cron job advances orders, so the simulator survives cold starts and is tested with a fake clock. `SIM_SECONDS_PER_MINUTE` sets the speed.
 
 ETA everywhere is the longest prep time in the cart plus `ceil(distance_km × TRAVEL_MINUTES_PER_KM)`, from one function in `src/core/eta.ts`.
 

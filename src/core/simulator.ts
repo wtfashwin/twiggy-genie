@@ -20,15 +20,20 @@ export interface Schedule {
   deliveredAt: string;
 }
 
+/**
+ * Acceptance and the kitchen start fall inside the prep time, so the order arrives exactly at the ETA quoted
+ * before placement (prep + travel). Food leaves no earlier than minute 2, which keeps the steps in order.
+ */
 export function buildSchedule(placedAt: Date, prepMinutes: number, travelMinutes: number, secondsPerSimMinute: number): Schedule {
   const at = (simMinutes: number) => new Date(placedAt.getTime() + simMinutes * secondsPerSimMinute * 1000).toISOString();
+  const ready = Math.max(prepMinutes, 2);
   return {
     secondsPerSimMinute,
     placedAt: placedAt.toISOString(),
     acceptedAt: at(1),
     preparingAt: at(2),
-    outForDeliveryAt: at(2 + prepMinutes),
-    deliveredAt: at(2 + prepMinutes + travelMinutes),
+    outForDeliveryAt: at(ready),
+    deliveredAt: at(ready + travelMinutes),
   };
 }
 

@@ -96,8 +96,11 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
   const parsed = parseQuery(input.query ?? "");
   // Caps stated only in the free text ("under ₹300 in 30 minutes") apply when the fields are unset.
   const f: SearchFilters = { ...input };
-  if (f.max_price === undefined && parsed.maxPrice !== undefined) f.max_price = parsed.maxPrice;
-  if (f.max_eta_minutes === undefined && parsed.maxEtaMinutes !== undefined) f.max_eta_minutes = parsed.maxEtaMinutes;
+  const notes: string[] = [];
+  const read: string[] = [];
+  if (f.max_price === undefined && parsed.maxPrice !== undefined) read.push(`a ₹${(f.max_price = parsed.maxPrice)} price cap`);
+  if (f.max_eta_minutes === undefined && parsed.maxEtaMinutes !== undefined) read.push(`a ${(f.max_eta_minutes = parsed.maxEtaMinutes)}-minute delivery cap`);
+  if (read.length > 0) notes.push(`Applied ${read.join(" and ")} read from the query text; set max_price or max_eta_minutes to change it.`);
   const extra = normalizeAllergens(f.exclude_allergens ?? []);
   const allergens = [...new Set([...user.allergens, ...extra.known, ...parsed.excludeAllergens])];
   const safety: SafetyProfile = { diet: user.diet, allergens };
@@ -111,7 +114,6 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
   }
   const sort = f.sort && f.sort !== "relevance" ? f.sort : (parsed.sort ?? "relevance");
   const limit = Math.min(Math.max(f.limit ?? 8, 1), 20);
-  const notes: string[] = [];
   if (extra.unknown.length > 0 || parsed.excludeOther.length > 0) {
     notes.push(
       `Twiggy's data does not track ${[...extra.unknown, ...parsed.excludeOther].join(", ")}; check with the user before ordering.`,

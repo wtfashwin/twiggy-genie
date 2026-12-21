@@ -177,9 +177,29 @@ describe("caps written in the request text", () => {
     ["biryani within 10 km", undefined, undefined],
     ["thali for 12 people tak", undefined, undefined],
     ["max 20% oil, under 400", 400, undefined],
+    ["within 45", undefined, undefined],
+    ["Spice Kitchen 79, within 30", undefined, undefined],
+    ["under 100 calories", undefined, undefined],
+    ["biryani within 2500 km", undefined, undefined],
+    ["in 1.5 hours", undefined, 90],
+    ["1 hour 30 minutes", undefined, 90],
+    ["aadha ghanta mein", undefined, 30],
+    ["my budget is ₹1,500", 1500, undefined],
+    ["under 2k", 2000, undefined],
+    ["Rs. 300 max", 300, undefined],
+    ["under 300.", 300, undefined],
+    ["under 300, max 500", 300, undefined],
   ])("%s", (query, price, eta) => {
     const q = parseQuery(query);
     expect([q.maxPrice, q.maxEtaMinutes]).toEqual([price, eta]);
+  });
+
+  it("says which caps it read from the text, and a field the client set wins without a note", () => {
+    const read = search(user("Bengaluru", "veg"), { query: "dosa under 300 in 40 minutes" });
+    expect(read.notes).toContain("Applied a ₹300 price cap and a 40-minute delivery cap read from the query text; set max_price or max_eta_minutes to change it.");
+    const set = search(user("Bengaluru", "veg"), { query: "dosa under 300", max_price: 500 });
+    expect(set.notes.join(" ")).not.toMatch(/read from the query text/);
+    expect(Math.max(...dishesOf(set).map((d) => d.price_inr))).toBeGreaterThan(300);
   });
 
   it("applies them when the fields are unset: the brief's own example, as one sentence", () => {
