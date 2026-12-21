@@ -43,9 +43,13 @@ const BEST = new Set(["best", "top", "popular", "highest", "rated", "famous"]);
 const VEG = new Set(["veg", "vegetarian", "veggie", "shakahari", "pure"]);
 const MODIFIERS = new Set([...HOT, ...MILD, ...CHEAP, ...FAST, ...BEST, ...VEG, "jain", "free"]);
 
-// Rupee amounts after a cap word, or before a Hinglish one ("300 ke andar", "₹250 tak"). Never minutes.
-const PRICE_CAP =
-  /(?:under|below|less than|within|max|upto|up to|budget)\s*(?:rs\.?|inr|₹)?\s*(\d{2,5})\b(?!\s*(?:min|hour|hr))|(?:rs\.?|₹)?\s*(\d{2,5})\s*(?:rs|rupees|inr)?\s*(?:ke andar|tak|se kam|or less)/i;
+// Rupee amounts after a cap word, or before a Hinglish one ("300 ke andar", "₹250 tak"). A number
+// followed by another unit ("within 10 km", "under 30 minutes", "max 20%") is not a price.
+const NOT_RUPEES = String.raw`(?!\s*(?:min|hour|hr|km|kilomet|%|percent|star|people|person|piece|pc|item|plate|ghant))`;
+const PRICE_CAP = new RegExp(
+  String.raw`(?:under|below|less than|within|max|upto|up to|budget)\s*(?:rs\.?|inr|₹)?\s*(\d{2,5})\b${NOT_RUPEES}|(?:rs\.?|₹)?\s*(\d{2,5})\b${NOT_RUPEES}\s*(?:rs|rupees|inr)?\s*(?:ke andar|tak|se kam|or less)`,
+  "i",
+);
 const MINUTES = /(\d{1,3})\s*(?:min|mins|minute|minutes)\b/i;
 const HOURS = /(\d{1,2}|an|one|ek)\s*(?:hour|hours|hr|hrs|ghanta|ghante)\b/i;
 

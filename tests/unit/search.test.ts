@@ -174,6 +174,9 @@ describe("caps written in the request text", () => {
     ["biryani in half an hour", undefined, 30],
     ["biryani within 30 minutes", undefined, 30],
     ["2 dosas for 3 people", undefined, undefined],
+    ["biryani within 10 km", undefined, undefined],
+    ["thali for 12 people tak", undefined, undefined],
+    ["max 20% oil, under 400", 400, undefined],
   ])("%s", (query, price, eta) => {
     const q = parseQuery(query);
     expect([q.maxPrice, q.maxEtaMinutes]).toEqual([price, eta]);
