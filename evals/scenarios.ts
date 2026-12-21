@@ -10,6 +10,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import type { Catalogue, Dish, Restaurant } from "@/core/catalogue";
 import { DEFAULT_RULES } from "@/core/rules";
+import { SEARCH } from "@/core/search";
 
 import type { CheckResult, Intent, TurnRecord, UserAct } from "./types";
 
@@ -50,7 +51,7 @@ export function buildScenarios(cat: Catalogue): Scenario[] {
   const milder = (d: Dish, r: Restaurant) => menu(r).some((x) => x.vegType === "veg" && x.spiceLevel < d.spiceLevel);
   const a = pick();
   const c = pick((_d, r) => r.id !== a.r.id);
-  const hot = pick((d, r) => d.spiceLevel >= 3 && milder(d, r));
+  const hot = pick((d, r) => d.spiceLevel >= SEARCH.spicyMin && milder(d, r));
   const b = pick((d, r) => r.id === a.r.id && d.baseName !== a.d.baseName);
   const pricey = pick((d) => d.priceInr >= 200);
   const many = Math.floor(DEFAULT_RULES.highValueThresholdInr / pricey.d.priceInr) + 1;

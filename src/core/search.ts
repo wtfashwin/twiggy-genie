@@ -42,6 +42,12 @@ interface Candidate {
   relevance: number;
 }
 
+/**
+ * Result sizes and what "spicy" and "mild" mean. They are part of the tool contract: the MCP and REST
+ * schemas, the tool descriptions the model reads, and the eval oracle all use these values.
+ */
+export const SEARCH = Object.freeze({ defaultLimit: 8, maxLimit: 20, dishesPerResult: 5, spicyMin: 3, mildMax: 2 });
+
 /** Suggest restaurant names when nothing matched (loose) or when the query reads like a name (strict). */
 const DID_YOU_MEAN_LOOSE = 0.35;
 const DID_YOU_MEAN_STRICT = 0.6;
@@ -113,7 +119,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
     if (!cuisine) food.push(...words(f.cuisine).map(singular).filter((w) => !food.includes(w)));
   }
   const sort = f.sort && f.sort !== "relevance" ? f.sort : (parsed.sort ?? "relevance");
-  const limit = Math.min(Math.max(f.limit ?? 8, 1), 20);
+  const limit = Math.min(Math.max(f.limit ?? SEARCH.defaultLimit, 1), SEARCH.maxLimit);
   if (extra.unknown.length > 0 || parsed.excludeOther.length > 0) {
     notes.push(
       `Twiggy's data does not track ${[...extra.unknown, ...parsed.excludeOther].join(", ")}; check with the user before ordering.`,
@@ -163,7 +169,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
     const wanted = rest.length > 0 ? own.filter((c) => rest.some((t) => dishWords(c.dish.baseName, c.restaurant.cuisine).has(t))) : own;
     // Closed restaurants still show their safe dishes, flagged can_order: false.
     const shown = (wanted.length > 0 ? wanted : own).filter((c) => passesAll(c, "open"));
-    const result: SearchResult = { ...base, match: "restaurant_name", results: hits(shown, 5, 1), total_restaurants: 1 };
+    const result: SearchResult = { ...base, match: "restaurant_name", results: hits(shown, SEARCH.dishesPerResult, 1), total_restaurants: 1 };
     if (result.results.length === 0) {
       const km = pool.find((p) => p.r.id === named.id)!.km;
       result.results = [{ ...restaurantCard(named, km, rules), min_eta_minutes: 0, price_from_inr: 0, matching_dishes: [] }];
@@ -194,7 +200,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
 
   // Soft spice preference from words like "spicy" or "mild": applied only if something survives it.
   if (parsed.spice && f.min_spice === undefined && f.max_spice === undefined && survivors.length > 0) {
-    const preferred = survivors.filter((c) => (parsed.spice === "hot" ? c.dish.spiceLevel >= 3 : c.dish.spiceLevel <= 2));
+    const preferred = survivors.filter((c) => (parsed.spice === "hot" ? c.dish.spiceLevel >= SEARCH.spicyMin : c.dish.spiceLevel <= SEARCH.mildMax));
     if (preferred.length > 0) survivors = preferred;
     else notes.push(`Nothing matched as ${parsed.spice === "hot" ? "spicy" : "mild"}; showing other spice levels.`);
   }
@@ -204,7 +210,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
   const result: SearchResult = {
     ...base,
     match: survivors.length === 0 ? "none" : partial ? "partial" : food.length > 0 || cuisine ? "exact" : "browse",
-    results: hits(survivors, 5, limit),
+    results: hits(survivors, SEARCH.dishesPerResult, limit),
     total_restaurants: new Set(survivors.map((c) => c.restaurant.id)).size,
   };
   if (partial && missingWords.length > 0) {

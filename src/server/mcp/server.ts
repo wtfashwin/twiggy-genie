@@ -4,6 +4,7 @@ import * as z from "zod";
 import { normalizeAllergens } from "@/core/allergens";
 import { ALLERGENS, CUISINES, DIETS } from "@/core/constants";
 import type { Rules } from "@/core/rules";
+import { SEARCH } from "@/core/search";
 import {
   CancelResultSchema,
   CartViewSchema,
@@ -98,7 +99,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
     {
       title: "Search restaurants and dishes",
       description:
-        "Find restaurants and dishes that deliver to the user. The user's profile diet and allergens are always applied, so every dish returned is safe for them. Each result lists up to 5 matching dishes with dish_id, price, spice level, allergens and delivery ETA (prep + travel). If nothing matches, no_match_reason says why and alternatives lists safe options; diet and allergens are never relaxed. Closed restaurants only appear when searched by name, with can_order=false.",
+        `Find restaurants and dishes that deliver to the user. The user's profile diet and allergens are always applied, so every dish returned is safe for them. Each result lists up to ${SEARCH.dishesPerResult} matching dishes with dish_id, price, spice level, allergens and delivery ETA (prep + travel). If nothing matches, no_match_reason says why and alternatives lists safe options; diet and allergens are never relaxed. Closed restaurants only appear when searched by name, with can_order=false.`,
       input: z.object({
         query: z.string().max(200).optional().describe("Free text: a dish, cuisine or restaurant name, e.g. 'paneer biryani', 'something spicy', 'Spice Kitchen 79'. Price and time caps written here ('under ₹300', 'in 30 minutes', '250 ke andar') apply when max_price or max_eta_minutes is not set"),
         cuisine: z.string().max(40).optional().describe(`One of: ${CUISINE_LIST}`),
@@ -107,11 +108,11 @@ export function buildMcpServer(caller: McpCaller): McpServer {
         max_price: z.number().positive().optional().describe("Maximum price per dish, in ₹"),
         min_rating: z.number().min(0).max(5).optional().describe("Minimum restaurant rating, 0 to 5"),
         max_eta_minutes: z.number().int().positive().optional().describe("Maximum delivery time in minutes, prep plus travel"),
-        min_spice: z.number().int().min(0).max(5).optional().describe("Minimum spice level, 0 (none) to 5 (very hot). 'Spicy' usually means 3 or more"),
-        max_spice: z.number().int().min(0).max(5).optional().describe("Maximum spice level, 0 to 5. 'Mild' usually means 2 or less"),
+        min_spice: z.number().int().min(0).max(5).optional().describe(`Minimum spice level, 0 (none) to 5 (very hot). 'Spicy' usually means ${SEARCH.spicyMin} or more`),
+        max_spice: z.number().int().min(0).max(5).optional().describe(`Maximum spice level, 0 to 5. 'Mild' usually means ${SEARCH.mildMax} or less`),
         exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe(`Allergens to avoid in addition to the profile: ${ALLERGEN_LIST}`),
         sort: z.enum(["relevance", "rating", "price", "eta"]).optional().describe("Order of results: relevance (default), rating (highest first), price (cheapest first) or eta (fastest first)"),
-        limit: z.number().int().min(1).max(20).optional().describe("Maximum restaurants to return, default 8"),
+        limit: z.number().int().min(1).max(SEARCH.maxLimit).optional().describe(`Maximum restaurants to return, default ${SEARCH.defaultLimit}`),
       }),
       output: SearchResultSchema,
       readOnly: true,

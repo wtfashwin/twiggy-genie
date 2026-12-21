@@ -1,6 +1,7 @@
 import type { Catalogue, Dish } from "@/core/catalogue";
 import type { Allergen } from "@/core/constants";
 import { DEFAULT_RULES } from "@/core/rules";
+import { SEARCH } from "@/core/search";
 import { haversineKm, travelMinutes } from "@/core/eta";
 import { checkDishSafety } from "@/core/guardrails";
 
@@ -26,7 +27,7 @@ export function orderFeasible(intent: Intent, cat: Catalogue): boolean | undefin
     return r.city === intent.profile.city && r.isOpen && haversineKm(centre, r) <= DEFAULT_RULES.deliveryRadiusKm && checkDishSafety(safety, d).safe;
   });
   let m: RegExpExecArray | null;
-  if ((m = /spicy under (\d+).*?(\d+) minutes/.exec(t))) return open.some((d) => d.spiceLevel >= 3 && d.priceInr <= Number(m![1]) && eta(d) <= Number(m![2]));
+  if ((m = /spicy under (\d+).*?(\d+) minutes/.exec(t))) return open.some((d) => d.spiceLevel >= SEARCH.spicyMin && d.priceInr <= Number(m![1]) && eta(d) <= Number(m![2]));
   if (/light jain lunch/.test(t)) return open.some((d) => d.jainFriendly);
   if ((m = /dinner without dairy under (\d+)/.exec(t))) return open.some((d) => d.priceInr <= Number(m![1]));
   if (/chicken biryani for two/.test(t)) return open.some((d) => /chicken biryani/i.test(d.baseName));

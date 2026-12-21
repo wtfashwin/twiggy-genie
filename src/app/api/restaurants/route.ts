@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { SEARCH } from "@/core/search";
 import { authed } from "@/server/guard";
 import { searchForUser } from "@/server/services/browse";
 
@@ -18,7 +19,7 @@ const Query = z.object({
   min_spice: spice,
   max_spice: spice,
   sort: opt(z.enum(["relevance", "rating", "price", "eta"])),
-  limit: opt(z.coerce.number().int().min(1).max(20)),
+  limit: opt(z.coerce.number().int().min(1).max(SEARCH.maxLimit)),
 });
 
 /** GET /api/restaurants?q=&cuisine=&veg=&max_price=&min_rating=&max_eta_minutes=&sort=&limit= */
