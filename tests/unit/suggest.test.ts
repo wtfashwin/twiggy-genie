@@ -37,7 +37,7 @@ describe("suggestions by time of day", () => {
   });
 
   it("offers safe breakfast dishes in the morning: diet, allergens, budget, open, one per restaurant and per dish", () => {
-    const s = suggestDishes(cat, user("Bengaluru", "veg", ["peanut", "dairy"]), 8, DEFAULT_RULES, 300);
+    const s = suggestDishes(cat, user("Bengaluru", "veg", ["peanut", "dairy"]), 8, DEFAULT_RULES, { maxPriceInr: 300 });
     expect(s.meal).toBe("breakfast");
     expect(s.dishes.length).toBeGreaterThan(0);
     for (const d of s.dishes) {
@@ -49,7 +49,7 @@ describe("suggestions by time of day", () => {
     expect(new Set(s.dishes.map((d) => d.restaurant_id)).size).toBe(s.dishes.length);
     expect(new Set(s.dishes.map((d) => facts(d.dish_id).dish.baseName)).size).toBe(s.dishes.length);
     // The cheapest breakfast in Bengaluru costs ₹228, so a ₹200 budget leaves nothing to suggest.
-    expect(suggestDishes(cat, user("Bengaluru", "veg"), 8, DEFAULT_RULES, 200).dishes).toEqual([]);
+    expect(suggestDishes(cat, user("Bengaluru", "veg"), 8, DEFAULT_RULES, { maxPriceInr: 200 }).dishes).toEqual([]);
   });
 
   it("offers mains at dinner and snacks in the evening", () => {
@@ -61,5 +61,13 @@ describe("suggestions by time of day", () => {
     }
     const snack = suggestDishes(cat, user("Mumbai", "nonveg"), 17, DEFAULT_RULES);
     expect(snack.dishes.every((d) => facts(d.dish_id).tags.has("snack"))).toBe(true);
+  });
+
+  it("respects a delivery-time limit for this cart", () => {
+    const all = suggestDishes(cat, user("Mumbai", "nonveg"), 21, DEFAULT_RULES, {}, 50).dishes;
+    const cap = Math.min(...all.map((d) => d.eta_minutes)) + 5;
+    const fast = suggestDishes(cat, user("Mumbai", "nonveg"), 21, DEFAULT_RULES, { maxEtaMinutes: cap }).dishes;
+    expect(fast.length).toBeGreaterThan(0);
+    expect(fast.every((d) => d.eta_minutes <= cap)).toBe(true);
   });
 });

@@ -37,7 +37,7 @@ function chips(me: Me, ideas?: Suggestions): Chip[] {
     ...(usual ? [plain(`My usual ${usual.name} from ${usual.restaurant_name}`)] : []),
     ...(ideas?.dishes ?? []).map((d) => ({
       label: `${meal} idea: ${d.name} from ${d.restaurant_name} · ${inr(d.price_inr)} · ${d.eta_minutes} min`,
-      text: `Order one ${d.name} from ${d.restaurant_name}`,
+      text: `Order one ${d.name} (${d.dish_id}) from ${d.restaurant_name} (${d.restaurant_id})`, // ids: names can be near-duplicates
     })),
     plain("Something spicy under ₹300 that arrives in 30 minutes"),
     plain("Kuch halka sa khana chahiye, no dairy"),
@@ -114,7 +114,7 @@ function Chat({ me }: { me: Me }) {
               </p>
               <div className="mt-6 grid gap-2">
                 {chips(me, ideas).map((c) => (
-                  <button key={c.label} onClick={() => send(c.text)} className="rounded-lg border border-stone-200 px-3 py-2 text-left text-sm text-stone-700 transition-colors hover:bg-stone-50">
+                  <button key={c.text} onClick={() => send(c.text)} className="rounded-lg border border-stone-200 px-3 py-2 text-left text-sm text-stone-700 transition-colors hover:bg-stone-50">
                     {c.label}
                   </button>
                 ))}

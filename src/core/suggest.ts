@@ -8,6 +8,11 @@ import { dishWords } from "./tags";
 
 export type Meal = "breakfast" | "lunch" | "snack" | "dinner";
 export type SuggestedDish = DishCard & { restaurant_id: string; restaurant_name: string };
+/** Caps from the user's budget and their limits for this cart. */
+export interface SuggestionLimits {
+  maxPriceInr?: number;
+  maxEtaMinutes?: number;
+}
 export interface Suggestions {
   meal: Meal;
   dishes: SuggestedDish[];
@@ -23,10 +28,10 @@ export function mealAt(hour: number): Meal {
 
 /**
  * Dishes for the time of day: the best rated safe dish, at most one per restaurant and one per base dish,
- * from open restaurants that deliver to the user and within their budget. Breakfast and snack dishes carry
+ * from open restaurants that deliver to the user and within their limits. Breakfast and snack dishes carry
  * those tags; lunch and dinner are the mains (not breakfast, snack or dessert). One pass over the city.
  */
-export function suggestDishes(cat: Catalogue, user: SearchUser, hour: number, rules: Rules, budgetInr?: number, limit = 3): Suggestions {
+export function suggestDishes(cat: Catalogue, user: SearchUser, hour: number, rules: Rules, limits: SuggestionLimits = {}, limit = 3): Suggestions {
   const meal = mealAt(hour);
   const picks: (SuggestedDish & { base: string })[] = [];
   for (const r of cat.restaurantsByCity.get(user.city) ?? []) {
@@ -34,9 +39,11 @@ export function suggestDishes(cat: Catalogue, user: SearchUser, hour: number, ru
     const km = haversineKm(user.location, r);
     for (const d of cat.dishesByRestaurant.get(r.id) ?? []) {
       const tags = dishWords(d.baseName, r.cuisine);
-      const fits = meal === "breakfast" || meal === "snack" ? tags.has(meal) : !tags.has("breakfast") && !tags.has("snack") && r.cuisine !== "Desserts";
-      if (!fits || (budgetInr !== undefined && d.priceInr > budgetInr) || !checkDishSafety(user, d).safe) continue;
-      picks.push({ ...dishCard(d, km, rules), restaurant_id: r.id, restaurant_name: r.name, base: d.baseName });
+      const fits = meal === "breakfast" || meal === "snack" ? tags.has(meal) : !tags.has("breakfast") && !tags.has("snack") && !tags.has("dessert");
+      if (!fits || d.priceInr > (limits.maxPriceInr ?? Infinity) || !checkDishSafety(user, d).safe) continue;
+      const card = dishCard(d, km, rules);
+      if (card.eta_minutes > (limits.maxEtaMinutes ?? Infinity)) continue;
+      picks.push({ ...card, restaurant_id: r.id, restaurant_name: r.name, base: d.baseName });
     }
   }
   picks.sort((a, b) => b.rating - a.rating || a.eta_minutes - b.eta_minutes);

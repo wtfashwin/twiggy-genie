@@ -16,10 +16,14 @@ export async function searchForUser(userId: string, filters: SearchFilters): Pro
   return searchCatalogue(cat, ctx.searchUser, filters, getConfig().rules);
 }
 
-/** Dishes for the user's local hour, within their budget (see suggestDishes). */
+/** Dishes for the user's local hour, within their budget and this cart's limits (see suggestDishes). */
 export async function suggestForUser(userId: string, hour: number): Promise<Suggestions> {
   const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(await getDb(), userId)]);
-  return suggestDishes(cat, ctx.searchUser, hour, getConfig().rules, ctx.profile.budgetInr ?? undefined);
+  const caps = [ctx.profile.budgetInr ?? undefined, ctx.constraints.maxTotalInr].filter((n) => n !== undefined);
+  return suggestDishes(cat, ctx.searchUser, hour, getConfig().rules, {
+    maxPriceInr: caps.length > 0 ? Math.min(...caps) : undefined,
+    maxEtaMinutes: ctx.constraints.maxEtaMinutes,
+  });
 }
 
 /** A restaurant's menu for this user, by id (R001) or by a name that resolves unambiguously. */
