@@ -1,5 +1,7 @@
 # Twiggy Genie: build plan (solo, 6 days)
 
+> The plan as approved on 2026-12-21, before the build. [REFERENCE.md](REFERENCE.md) and [ARCHITECTURE.md](ARCHITECTURE.md) describe what was built; where they differ, they win.
+
 ## Context
 
 This is the India AI Open Round 2 build brief. We must ship three pieces:
