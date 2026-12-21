@@ -87,6 +87,15 @@ Settings go in `.env.local`. [`.env.example`](../.env.example) lists every one w
 
 `GET /api/health` checks the database and the catalogue. `vercel.json` runs `GET /api/cron/cleanup` daily; it deletes expired sessions, confirmations, rate-limit windows, old tool logs and old test users in bounded batches.
 
+## Deploy (Vercel and Neon)
+
+1. Import the GitHub repo in Vercel. The defaults for Next.js are right.
+2. Add Neon to the project from the Vercel Marketplace (Storage). It adds `DATABASE_URL`, the pooled connection string the app uses, and an unpooled one. Put the database and the Vercel functions (Project Settings, Functions) in the same region, near your users: every statement is a round trip.
+3. Add the production variables in Vercel: one model key and `MODEL_ID`, plus `EVAL_RUNNER_KEY` and `CRON_SECRET` (for example `openssl rand -hex 24` each). Vercel sends `CRON_SECRET` with the daily cleanup call.
+4. Set up the database once from your machine, as the database owner: `DATABASE_URL=<unpooled URL> pnpm db:setup`. It migrates, seeds the catalogue and sets the statement timeout. Run it again after a schema change.
+5. Deploy (push to `main`), then check it: `pnpm smoke https://<domain>` prints 11 PASS lines and `GET /api/health` answers `"status":"ok"`.
+6. Give graders the production domain. Vercel's deployment protection covers the generated deployment URLs.
+
 ## Commands
 
 ```bash
