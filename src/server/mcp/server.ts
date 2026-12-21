@@ -3,8 +3,6 @@ import * as z from "zod";
 
 import { normalizeAllergens } from "@/core/allergens";
 import { DIETS } from "@/core/constants";
-import { resolveName } from "@/core/fuzzy";
-import { buildMenu } from "@/core/menu";
 import {
   CancelResultSchema,
   CartViewSchema,
@@ -16,13 +14,10 @@ import {
   ProfileViewSchema,
   SearchResultSchema,
 } from "@/core/schemas";
-import { searchCatalogue } from "@/core/search";
-import { getDb } from "@/server/db/client";
 import { DomainError } from "@/server/errors";
 import { addToCart, clearCart, setCartConstraints, updateCartItem, viewCart } from "@/server/services/cart";
-import { getCatalogue } from "@/server/services/catalogue";
+import { menuForUser, searchForUser } from "@/server/services/browse";
 import { placeOrder, previewOrder } from "@/server/services/checkout";
-import { loadUserContext } from "@/server/services/context";
 import { cancelOrder, getProfileView, trackOrder } from "@/server/services/orders";
 import { logToolCall } from "@/server/services/telemetry";
 
@@ -90,10 +85,6 @@ export function buildMcpServer(caller: McpCaller): McpServer {
     );
   }
 
-  async function context() {
-    return loadUserContext(await getDb(), caller.userId);
-  }
-
   tool(
     "search_restaurants",
     {
@@ -117,10 +108,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
       output: SearchResultSchema,
       readOnly: true,
     },
-    async (args) => {
-      const [cat, ctx] = await Promise.all([getCatalogue(), context()]);
-      return searchCatalogue(cat, ctx.searchUser, args);
-    },
+    async (args) => searchForUser(caller.userId, args),
   );
 
   tool(
@@ -135,24 +123,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
       output: MenuResultSchema,
       readOnly: true,
     },
-    async ({ restaurant_id }) => {
-      const [cat, ctx] = await Promise.all([getCatalogue(), context()]);
-      const byId = cat.restaurants.get(restaurant_id.trim().toUpperCase());
-      const restaurant =
-        byId ??
-        resolveName(restaurant_id, cat.restaurantsByCity.get(ctx.city) ?? [], (r) => r.name).match ??
-        resolveName(restaurant_id, [...cat.restaurants.values()], (r) => r.name).match;
-      if (!restaurant) {
-        const suggestions = resolveName(restaurant_id, cat.restaurantsByCity.get(ctx.city) ?? [], (r) => r.name)
-          .ranked.slice(0, 3)
-          .map(({ item }) => ({ restaurant_id: item.id, name: item.name }));
-        throw new DomainError("RESTAURANT_NOT_FOUND", `No restaurant matches "${restaurant_id}".`, {
-          hint: "Use a restaurant_id from search_restaurants, or ask the user which of the suggestions they mean.",
-          details: { did_you_mean: suggestions },
-        });
-      }
-      return buildMenu(cat, ctx.searchUser, restaurant);
-    },
+    async ({ restaurant_id }) => menuForUser(caller.userId, restaurant_id),
   );
 
   tool(

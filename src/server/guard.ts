@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 
-import { json } from "./http";
+import { errorResponse, json } from "./http";
 import { authenticateRequest, type Principal } from "./services/auth";
 
 export function unauthorized(message = "Sign in first."): Response {
@@ -25,4 +25,21 @@ export function evalRunnerAllowed(request: Request): boolean {
   const a = Buffer.from(given);
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Wraps a REST handler: authenticates the caller, turns DomainErrors into JSON errors, and
+ * serialises plain return values as 200 JSON. The user id always comes from authentication.
+ */
+export function authed<C = unknown>(fn: (principal: Principal, request: Request, ctx: C) => Promise<unknown>) {
+  return async (request: Request, ctx: C): Promise<Response> => {
+    try {
+      const principal = await authenticateRequest(request);
+      if (!principal) return unauthorized();
+      const out = await fn(principal, request, ctx);
+      return out instanceof Response ? out : json(out);
+    } catch (error) {
+      return errorResponse(error);
+    }
+  };
 }
