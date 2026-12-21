@@ -12,7 +12,7 @@ This is the India AI Open Round 2 build brief. We must ship three pieces:
 
 Three things grade the work: a 100-point checklist plus 30 bonus points, a **hidden suite of 15 tasks** that drives *our* MCP server with *their* agent (allergen, budget and injection traps), and a live walkthrough.
 
-Constraints: today is 2026-12-21 and submission is 2026-12-27. One builder. LLM access is through Groq and/or OpenRouter. `/Users/prathmesh.patil/Documents/twiggy` is empty and has no git repo, so nothing local can be reused. Docker is installed, but its daemon is not running.
+Constraints: today is 2026-12-21 and submission is 2026-12-27. One builder. LLM access is through Groq and/or OpenRouter. The project folder is empty and has no git repo, so nothing local can be reused. Docker is installed, but its daemon is not running.
 
 Outcome: a public repo and a production URL. The `/mcp` endpoint must pass the hidden tests. Genie must take orders live. The eval numbers must be honest and reproducible.
 
