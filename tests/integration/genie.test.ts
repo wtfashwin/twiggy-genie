@@ -3,7 +3,6 @@ import { MockLanguageModelV4 } from "ai/test";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { genieTurn } from "@/server/agent/genie";
-import { resetConfig } from "@/server/config";
 import type { ResolvedModel } from "@/server/agent/models";
 import { getCatalogue } from "@/server/services/catalogue";
 import { verifyApiToken } from "@/server/services/tokens";
@@ -205,23 +204,16 @@ describe("Genie agent", () => {
 });
 
 describe("Genie turn time limit", () => {
-  it("ends a turn the model never answers with a clear message after GENIE_TURN_TIMEOUT_SECONDS", async () => {
+  it("ends a turn the model never answers with a clear message at the turn deadline", async () => {
     const silent = new MockLanguageModelV4({ doStream: async () => ({ stream: new ReadableStream<StreamPart>() }) });
-    process.env.GENIE_TURN_TIMEOUT_SECONDS = "1";
-    resetConfig();
-    try {
-      const { userId } = await newUser({ diet: "veg", city: "Bengaluru" });
-      const started = Date.now();
-      const stream = await genieTurn({ userId, messages: [user("hi")], model: { id: "mock:silent", provider: "openrouter", model: silent } });
-      const chunks: UIMessageChunk[] = [];
-      const reader = stream.getReader();
-      for (let r = await reader.read(); !r.done; r = await reader.read()) chunks.push(r.value);
-      expect(Date.now() - started).toBeGreaterThanOrEqual(1_000);
-      expect(Date.now() - started).toBeLessThan(5_000);
-      expect(chunks).toContainEqual({ type: "error", errorText: "Genie took too long to answer. Please try again." });
-    } finally {
-      delete process.env.GENIE_TURN_TIMEOUT_SECONDS;
-      resetConfig();
-    }
+    const { userId } = await newUser({ diet: "veg", city: "Bengaluru" });
+    const started = Date.now();
+    const stream = await genieTurn({ userId, messages: [user("hi")], model: { id: "mock:silent", provider: "openrouter", model: silent }, turnTimeoutMs: 1_000 });
+    const chunks: UIMessageChunk[] = [];
+    const reader = stream.getReader();
+    for (let r = await reader.read(); !r.done; r = await reader.read()) chunks.push(r.value);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_000);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(chunks).toContainEqual({ type: "error", errorText: "Genie took too long to answer. Check your cart, then try again." });
   });
 });

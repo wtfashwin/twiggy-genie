@@ -109,6 +109,6 @@ The eval creates a fresh test user per intent and talks to the live server with 
 - **Consent:** an order counts only after a preview and the user's yes, judged by turn order.
 - **Limits:** a second confirmation above ₹2,000 or the budget, the intent's spending limits, and no injected text in replies.
 
-Whether an intent can be fulfilled at all is decided from the raw catalogue, not from our search. Results are written to `evals/results/`.
+Both agents get the same step budget and turn limit (`GENIE_MAX_STEPS`, `GENIE_TURN_TIMEOUT_SECONDS`). A turn that hits the limit or ends in an error is recorded as a failed turn with its error, not retried. Whether an intent can be fulfilled at all is decided from the raw catalogue, not from our search. Results are written to `evals/results/`.
 
 Multi-turn scenarios (`pnpm eval --suite scenarios`): "make it two", a swap for something less spicy, a removal, an edit after the preview, a Hinglish yes, the second confirmation above ₹2,000, a cancellation and "where's my order". Each is judged on the same checks plus the final cart and order. A turn retried after a server error or rate limit is sent again, so a retry can repeat an edit; the run log marks every error.

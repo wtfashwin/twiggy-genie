@@ -11,6 +11,7 @@ describe("config", () => {
     expect(config.rules).toEqual(DEFAULT_RULES);
     expect(config.simSecondsPerMinute).toBe(6);
     expect(config.rateLimits.chatUser).toEqual({ limit: 40, windowMs: 600_000 });
+    expect(config.genie.turnTimeoutMs).toBe(90_000);
   });
 
   it("reads overrides", () => {
@@ -24,6 +25,9 @@ describe("config", () => {
     expect(() => loadConfig({ HIGH_VALUE_THRESHOLD_INR: "-5", RATE_LIMIT_CHAT_USER: "lots", EVAL_RUNNER_KEY: "short" })).toThrow(
       /HIGH_VALUE_THRESHOLD_INR[\s\S]*RATE_LIMIT_CHAT_USER[\s\S]*EVAL_RUNNER_KEY/,
     );
+    // A turn limit under 10 s would cut off ordinary turns, and over 110 s the chat route's 120 s limit would cut it off first.
+    expect(() => loadConfig({ GENIE_TURN_TIMEOUT_SECONDS: "5" })).toThrow(/GENIE_TURN_TIMEOUT_SECONDS/);
+    expect(() => loadConfig({ GENIE_TURN_TIMEOUT_SECONDS: "115" })).toThrow(/GENIE_TURN_TIMEOUT_SECONDS/);
   });
 
   it.each([

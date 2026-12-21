@@ -76,9 +76,11 @@ export function genieSession(base: string, token: string, opts: { model?: string
         abortSignal: AbortSignal.timeout(getConfig().genie.turnTimeoutMs + 30_000),
       });
       let assistant: UIMessage | undefined;
-      for await (const m of readUIMessageStream({ stream })) assistant = m;
+      let error: string | undefined;
+      for await (const m of readUIMessageStream({ stream, onError: (e) => (error = e instanceof Error ? e.message : String(e)) })) assistant = m;
       const latencyMs = performance.now() - started;
-      if (!assistant) throw new Error("empty response");
+      if (!assistant && !error) throw new Error("empty response");
+      assistant ??= { id: randomUUID(), role: "assistant", parts: [] };
       messages.push(assistant);
       const tools: ToolRecord[] = [];
       let question: TurnRecord["question"];
@@ -106,6 +108,7 @@ export function genieSession(base: string, token: string, opts: { model?: string
         ...(meta?.outputTokens !== undefined ? { outputTokens: meta.outputTokens } : {}),
         ...(meta?.costUsd !== undefined ? { costUsd: meta.costUsd } : {}),
         ...(meta?.path ? { path: meta.path } : {}),
+        ...(error ? { error } : {}),
       };
     },
     async close() {},
@@ -131,7 +134,15 @@ export async function bareSession(base: string, token: string, modelId: string):
       const started = performance.now();
       // The same step budget and time limit as Genie, so the two agents are compared on equal terms.
       const { maxSteps, turnTimeoutMs } = getConfig().genie;
-      const result = await generateText({ model: model.model, instructions, messages: history, tools, stopWhen: isStepCount(maxSteps), timeout: { totalMs: turnTimeoutMs } });
+      const deadline = AbortSignal.timeout(turnTimeoutMs);
+      let result: Awaited<ReturnType<typeof generateText<typeof tools>>>;
+      try {
+        result = await generateText({ model: model.model, instructions, messages: history, tools, stopWhen: isStepCount(maxSteps), abortSignal: deadline });
+      } catch (error) {
+        // A turn that hits the limit is a failed turn, as it is for Genie, not a transient error to retry.
+        if (!deadline.aborted) throw error;
+        return { user: text, act, text: "", tools: [], latencyMs: performance.now() - started, error: `no answer within ${turnTimeoutMs / 1000} s` };
+      }
       const latencyMs = performance.now() - started;
       history.push(...result.response.messages);
       const records = result.steps.flatMap((step) => step.toolResults.map((r) => record(r.toolName, r.input, r.output, false)));

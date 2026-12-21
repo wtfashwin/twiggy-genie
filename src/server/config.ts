@@ -67,7 +67,7 @@ const EnvSchema = z.object({
   GENIE_MAX_STEPS: int(10, 2, 50),
   GENIE_MAX_HISTORY_MESSAGES: int(40, 4, 400),
   // A turn the model has not finished by then ends with a clear message, before the chat route's 120 s limit.
-  GENIE_TURN_TIMEOUT_SECONDS: num(90, 1, 110),
+  GENIE_TURN_TIMEOUT_SECONDS: num(90, 10, 110),
   // Live order tracking (server-sent events). The stream must end before the route's 60 s limit.
   TRACKING_RECHECK_SECONDS: num(5, 1, 60),
   TRACKING_STREAM_SECONDS: int(50, 5, 55),

@@ -63,6 +63,8 @@ export interface GenieTurnOptions {
   /** Injected model (tests); otherwise resolved from modelId or the environment. */
   model?: ResolvedModel;
   abortSignal?: AbortSignal;
+  /** Overrides GENIE_TURN_TIMEOUT_SECONDS; tests use it. */
+  turnTimeoutMs?: number;
   onStats?: (stats: TurnStats) => void;
 }
 
@@ -148,10 +150,16 @@ function historyForModel(messages: UIMessage[]): UIMessage[] {
 }
 
 /** Runs one MCP tool in code and shows it in the trace exactly like a model-initiated call. */
-async function codeToolCall(writer: UIMessageStreamWriter, mcp: MCPClient, toolName: string, input: Record<string, unknown>): Promise<CallResult> {
+async function codeToolCall(
+  writer: UIMessageStreamWriter,
+  mcp: MCPClient,
+  toolName: string,
+  input: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<CallResult> {
   const toolCallId = `code-${toolName}-${Date.now().toString(36)}`;
   writer.write({ type: "tool-input-available", toolCallId, toolName, input, dynamic: true });
-  const result = (await mcp.callTool({ name: toolName, arguments: input })) as CallResult;
+  const result = (await mcp.callTool({ name: toolName, arguments: input, options: { signal } })) as CallResult;
   writer.write({ type: "tool-output-available", toolCallId, output: result, dynamic: true });
   return result;
 }
@@ -161,10 +169,10 @@ async function codeToolCall(writer: UIMessageStreamWriter, mcp: MCPClient, toolN
  * preview on screen, code places it. If the server asks for a second confirmation, code asks
  * the user, and only the next plain yes sends reconfirmed=true.
  */
-async function placeConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClient, pending: PendingPreview): Promise<void> {
+async function placeConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClient, pending: PendingPreview, signal: AbortSignal): Promise<void> {
   writer.write({ type: "start-step" });
   const input = { confirmation_id: pending.confirmationId, ...(pending.armed ? { reconfirmed: true } : {}) };
-  const result = await codeToolCall(writer, mcp, "place_order", input);
+  const result = await codeToolCall(writer, mcp, "place_order", input, signal);
   if (!result.isError) {
     writer.write({ type: "finish-step" });
     writeText(writer, `${String(result.structuredContent?.message_for_user ?? "Order placed.")} I'll keep you posted on its status.`);
@@ -177,7 +185,7 @@ async function placeConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClient
     return;
   }
   if (error.code === "CART_CHANGED" || error.code === "CONFIRMATION_EXPIRED") {
-    const preview = await codeToolCall(writer, mcp, "preview_order", {});
+    const preview = await codeToolCall(writer, mcp, "preview_order", {}, signal);
     writer.write({ type: "finish-step" });
     writeText(
       writer,
@@ -193,6 +201,9 @@ async function placeConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClient
 
 export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<UIMessageChunk>> {
   const { genie, rules } = getConfig();
+  // One deadline for the whole turn, set before any work: the code gate and the model loop both stop at it.
+  const deadline = AbortSignal.timeout(opts.turnTimeoutMs ?? genie.turnTimeoutMs);
+  const signal = opts.abortSignal ? AbortSignal.any([opts.abortSignal, deadline]) : deadline;
   const messages = opts.messages.slice(-genie.maxHistoryMessages);
   const model = opts.model ?? (await resolveModel(opts.modelId));
   const pending = await loadPendingPreview(opts.userId);
@@ -204,7 +215,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
     execute: async ({ writer }) => {
       writer.write({ type: "start" });
       if (gated) {
-        await placeConfirmedOrder(writer, mcp, pending!);
+        await placeConfirmedOrder(writer, mcp, pending!, signal);
         const stats: TurnStats = { modelId: model.id, path: "gate", steps: 0 };
         opts.onStats?.(stats);
         writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
@@ -224,9 +235,8 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         tools,
         activeTools: asked >= 1 ? (Object.keys(modelTools) as Array<keyof typeof tools>) : undefined,
         stopWhen: [isStepCount(genie.maxSteps), hasToolCall("ask_user")],
-        abortSignal: opts.abortSignal,
-        // On expiry the SDK aborts with a TimeoutError and rejects the result promises, so the turn ends in onError.
-        timeout: { totalMs: genie.turnTimeoutMs },
+        // On abort the SDK rejects the result promises with the signal's reason, so the turn ends in onError.
+        abortSignal: signal,
       });
       // The outer stream owns start/finish, so per-turn stats can ride along as message metadata.
       writer.merge(toUIMessageStream({ stream: result.stream, sendStart: false, sendFinish: false, sendReasoning: false }));
@@ -246,9 +256,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
     },
     onError: (error) => {
       console.error("genie turn failed", error);
-      return error instanceof DOMException && error.name === "TimeoutError"
-        ? "Genie took too long to answer. Please try again."
-        : "Genie hit a problem. Please try again.";
+      return deadline.aborted ? "Genie took too long to answer. Check your cart, then try again." : "Genie hit a problem. Please try again.";
     },
     onEnd: async () => {
       await mcp.close();

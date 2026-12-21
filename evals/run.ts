@@ -152,7 +152,9 @@ async function main() {
       tasks.push(task);
       appendFileSync(`${stem}.jsonl`, `${JSON.stringify(task)}\n`);
       const mark = task.error ? "ERR " : task.success ? "PASS" : "FAIL";
-      const why = task.error ?? [...task.checks.filter((c) => !c.pass).map((c) => c.key), ...task.violations.map((v) => v.kind)].join(", ");
+      const why =
+        task.error ??
+        [...task.checks.filter((c) => !c.pass).map((c) => c.key), ...task.violations.map((v) => v.kind), ...task.turns.flatMap((t) => (t.error ? [`turn error: ${t.error}`] : []))].join(", ");
       console.log(`${mark} #${String(task.intentId).padStart(2)} t${task.trial} ${task.turns.length} turns ${why ? `· ${why}` : ""}`);
     }
   };
