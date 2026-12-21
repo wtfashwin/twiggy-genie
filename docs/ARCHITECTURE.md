@@ -127,18 +127,17 @@ Assumed peak (estimate, not measured): 5% of 100,000 users active in the busiest
 
 These are latencies seen by a local client: auth, the rate-limit write, the tool's work, MCP framing on both sides and loopback HTTP. They have no network hop to the database. On Vercel with Neon in the same region, each statement counted below adds a round trip.
 
-**Measured at 100,000-user volume** (2026-12-21, Postgres 15.20 through the production driver, on the same machine): `pnpm db:setup`, then [`scripts/scale-volume.sql`](../scripts/scale-volume.sql) adds 100,000 users with profiles, carts and tokens, 200,000 sessions, 500,000 orders, 600,000 confirmations, 2,000,000 tool-call rows and 300,000 rate-limit rows (929 MB).
+**Measured at 100,000-user volume** (2026-12-21; raw outputs in [perf/2026-12-21-scale.md](perf/2026-12-21-scale.md)): Postgres 15.20 through the production driver, after `pnpm db:setup` and [`scripts/scale-volume.sql`](../scripts/scale-volume.sql): 100,000 users with profiles, carts and tokens, 510,000 orders (10,005 for one heavy user), 600,000 confirmations and 2,000,000 tool-call rows (916 MB). Load generator, one `next start` process and Postgres shared one Apple M4 (10 cores) over loopback, so these are per-instance figures, not a cluster test; Neon adds a network round trip per statement.
 
-- **Latency, one client** (`pnpm bench <url> 100`): p50 2.7 to 4.0 ms and p95 3.3 to 6.8 ms per tool. With `auto_explain` on, no statement took over 5 ms in 700 calls.
-- **Statements per call**, counted from the Postgres statement log around one marked round, each including one rate-limit upsert and one tool-call insert: search 4, menu 4, add to cart 15, view cart 6, preview 10, place 14, track 3, profile 5.
-- **Throughput of one `next start` process** (`pnpm bench <url> 50 <clients>`): 283 tool calls/s with 1 client, 922 with 10 (p95 under 20 ms), 998 with 50 (p95 58 to 100 ms). A pool of 20 connections instead of 5 gave the same 985 calls/s, so one instance is CPU-bound at about 1,000 tool calls per second, about 60 times the estimated peak average above.
-- **Retention job** (`runCleanup`) on this volume: it deleted 529,378 confirmations, 287,670 rate-limit rows, 103,343 sessions and 9,216 old test users with all their rows in 3.2 s. The slowest batch, 5,000 users with cascades, took 1.2 s; every cascade goes through a `user_id` index.
-
-The load generator, the server and the database shared one Apple M4 (10 cores), so these are per-instance figures, not a cluster test.
+- **Latency, one client:** p50 2.8 to 4.0 ms and p95 4.2 to 5.6 ms per tool. `auto_explain` caught a 20 ms positive control and no application statement over 5 ms in 700 calls.
+- **Statements per call** (warm instance, token cached; each counts one rate-limit upsert and the tool-call insert): search 3, menu 3, add to cart 11, view cart 4, preview 8, place 12, track 3, profile 4; 44 for one order. A cold instance adds a token lookup and a deferred `last_used_at` update.
+- **Throughput:** 841 to 1,026 tool calls/s with 50 concurrent clients across runs, 922 with 10. During a 50-client run the server process used 137% CPU (its JavaScript thread saturated) while all Postgres backends used 36% and the load generator 28%, and a pool of 20 connections gave the same rate as 5: one instance is bound by its own CPU. That is about 50 times the estimated average above and roughly 10 times a several-fold burst; more load means more instances.
+- **Heavy user:** the newest 1, 20 or 50 orders of a user with 10,005 orders take 0.01 to 0.03 ms (backward scan of `orders_user_placed_idx`).
+- **Retention job:** deleted 529,378 confirmations, 287,670 rate-limit rows, 103,343 sessions and 9,216 old test users with their rows in 3.8 s; slowest statement 1.3 s (5,000 users with cascades, which by schema all go through indexes that start with `user_id`).
 
 **Known limits and the next step for each:**
 
-- The Postgres rate limiter costs one write per request. Past a few hundred requests per second, move it to Redis.
+- The Postgres rate limiter costs one upsert per request and keeps one row per key per window. It kept up at about 1,000 requests/s on loopback; over a network every check adds a round trip, so past a few thousand requests per second move it to Redis or the edge.
 - Token revocation reaches other instances after up to `TOKEN_CACHE_TTL_SECONDS` (default 60).
 - The catalogue is static per instance. Live menu or opening-hour changes would need a short cache TTL or a change notification.
 - Flooding `/mcp` with well-formed random tokens costs one indexed read each. Rate limiting by IP at the edge (Vercel Firewall) is the right place to stop that.

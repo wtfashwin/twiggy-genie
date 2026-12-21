@@ -5,6 +5,10 @@
 --   psql "$SCRATCH_DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/scale-volume.sql
 --
 -- Then point a server at it and run `pnpm bench <url> 100` or `pnpm bench <url> 50 <clients>`.
+-- User u1 is a heavy user with 10,000 extra orders, for checking per-user queries.
+do $$ begin
+  if exists (select 1 from users) then raise exception 'scale-volume.sql: users exist; run it only on a scratch database'; end if;
+end $$;
 set synchronous_commit = off;
 insert into users (id, email, display_name, is_eval, created_at)
   select 'u' || g, case when g % 5 = 0 then null else 'user' || g || '@scale.test' end, 'User ' || g, g % 5 = 0, now() - (g % 43200) * interval '1 minute'
@@ -35,6 +39,9 @@ insert into orders (id, user_id, restaurant_id, restaurant_name, items, total_in
          200, '{"label":"centre","city":"Bengaluru","lat":12.97,"lng":77.59}'::jsonb, 35, '{}'::jsonb, 'cnf_s' || g,
          now() - (g % 86400) * interval '1 minute'
   from generate_series(1, 500000) g;
+insert into orders (id, user_id, restaurant_id, restaurant_name, items, total_inr, address, eta_minutes, schedule, confirmation_id, placed_at)
+  select 'heavy' || g, 'u1', 'R001', 'Restaurant', '[]'::jsonb, 200, '{}'::jsonb, 35, '{}'::jsonb, 'cnf_heavy' || g, now() - g * interval '1 hour'
+  from generate_series(1, 10000) g;
 insert into tool_calls (user_id, tool, args, ok, ms, client, created_at)
   select 'u' || (1 + g % 100000), (array['search_restaurants','get_menu','add_to_cart','view_cart','preview_order','place_order','track_order'])[1 + g % 7],
          '{}'::jsonb, g % 20 <> 0, 3 + g % 40, 'scale', now() - (g % 43200) * interval '1 minute'
@@ -43,4 +50,4 @@ insert into rate_limits (key, window_start, count)
   select 'mcp:t' || g, date_trunc('minute', now()) - (g % 1440) * interval '1 minute', 1 from generate_series(1, 300000) g;
 analyze;
 select relname, n_live_tup from pg_stat_user_tables order by n_live_tup desc;
-select pg_size_pretty(pg_database_size('twiggy_scale')) as db_size;
+select pg_size_pretty(pg_database_size(current_database())) as db_size;

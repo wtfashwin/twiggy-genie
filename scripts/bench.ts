@@ -16,6 +16,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 const base = (process.argv[2] ?? "http://localhost:3000").replace(/\/$/, "");
 const rounds = Number(process.argv[3] ?? 50);
 const clients = Number(process.argv[4] ?? 1);
+if (!(Number.isInteger(rounds) && rounds > 0 && Number.isInteger(clients) && clients > 0)) throw new Error("rounds and clients must be positive integers");
 /** Seven calls per round; a fresh test user every 25 rounds stays under the default 240/min token limit. */
 const ROUNDS_PER_USER = 25;
 const WARMUP_ROUNDS = 2;
@@ -40,7 +41,10 @@ async function timed<T>(client: Client, record: boolean, name: string, args: Rec
   const res = await client.callTool({ name, arguments: args });
   const ms = performance.now() - started;
   if (res.isError) throw new Error(`${name} failed: ${JSON.stringify(res.content)}`);
-  if (record) samples.set(name, [...(samples.get(name) ?? []), ms]);
+  if (record) {
+    if (!samples.has(name)) samples.set(name, []);
+    samples.get(name)!.push(ms);
+  }
   return res.structuredContent as T;
 }
 
