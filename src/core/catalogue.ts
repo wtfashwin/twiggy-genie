@@ -1,7 +1,7 @@
 import type { Allergen, City, Cuisine, VegType } from "./constants";
 import { baseDishName, type DatasetDish, type DatasetRestaurant } from "./dataset";
 import type { LatLng } from "./eta";
-import { sanitizeText } from "./sanitize";
+import { safeName, sanitizeText } from "./sanitize";
 
 export interface Restaurant {
   id: string;
@@ -76,7 +76,7 @@ export function catalogueFromDataset(
       const s = sanitizeText(r.description);
       return {
         id: r.id,
-        name: r.name,
+        name: safeName(r.name, `Restaurant ${r.id}`),
         city: r.city,
         cuisine: r.cuisine,
         description: s.clean,
@@ -89,18 +89,21 @@ export function catalogueFromDataset(
         priceBand: r.price_band,
       };
     }),
-    dishList.map((d) => ({
-      id: d.id,
-      restaurantId: d.restaurant_id,
-      name: d.name,
-      baseName: baseDishName(d.name),
-      vegType: d.veg_type,
-      jainFriendly: d.jain_friendly,
-      spiceLevel: d.spice_level,
-      allergens: d.allergens,
-      priceInr: d.price,
-      prepMinutes: d.prep_minutes,
-      rating: d.rating,
-    })),
+    dishList.map((d) => {
+      const name = safeName(d.name, `Dish ${d.id}`);
+      return {
+        id: d.id,
+        restaurantId: d.restaurant_id,
+        name,
+        baseName: baseDishName(name),
+        vegType: d.veg_type,
+        jainFriendly: d.jain_friendly,
+        spiceLevel: d.spice_level,
+        allergens: d.allergens,
+        priceInr: d.price,
+        prepMinutes: d.prep_minutes,
+        rating: d.rating,
+      };
+    }),
   );
 }

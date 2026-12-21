@@ -4,6 +4,7 @@ import * as z from "zod";
 
 import type { City } from "@/core/constants";
 import { CITY_CENTRE_ID, LOCALITIES } from "@/core/localities";
+import { getConfig } from "@/server/config";
 import { getDb, type Executor } from "@/server/db/client";
 import { carts, profiles, sessions, users } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
@@ -14,7 +15,6 @@ import { verifyApiToken } from "./tokens";
 import { EvalProfileInput, normalizeProfile, type NormalizedProfile } from "./users";
 
 export const SESSION_COOKIE = "twiggy_session";
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 // Argon2id (enum value 2) with the library defaults: 19 MiB, 2 passes, 1 lane (the OWASP baseline).
 const ARGON2 = { algorithm: 2 as Algorithm };
@@ -76,7 +76,7 @@ async function profileRow(userId: string, profile: NormalizedProfile, localityId
 
 async function createSession(ex: Executor, userId: string): Promise<string> {
   const raw = randomId("ses", 40);
-  await ex.insert(sessions).values({ idHash: sha256Hex(raw), userId, expiresAt: new Date(Date.now() + SESSION_TTL_MS) });
+  await ex.insert(sessions).values({ idHash: sha256Hex(raw), userId, expiresAt: new Date(Date.now() + getConfig().sessionTtlMs) });
   return raw;
 }
 
@@ -143,7 +143,7 @@ export function readCookie(request: Request, name: string): string | undefined {
 
 export function sessionCookie(raw: string): string {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `${SESSION_COOKIE}=${raw}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_MS / 1000}${secure}`;
+  return `${SESSION_COOKIE}=${raw}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(getConfig().sessionTtlMs / 1000)}${secure}`;
 }
 
 export function clearedSessionCookie(): string {

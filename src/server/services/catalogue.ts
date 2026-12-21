@@ -1,4 +1,5 @@
 import { buildCatalogue, type Catalogue } from "@/core/catalogue";
+import { safeName } from "@/core/sanitize";
 import { getDb } from "@/server/db/client";
 import { dishes, restaurants } from "@/server/db/schema";
 
@@ -22,7 +23,7 @@ async function loadCatalogue(): Promise<Catalogue> {
   return buildCatalogue(
     restaurantRows.map((r) => ({
       id: r.id,
-      name: r.name,
+      name: safeName(r.name, `Restaurant ${r.id}`),
       city: r.city,
       cuisine: r.cuisine,
       description: r.descriptionClean,
@@ -34,6 +35,9 @@ async function loadCatalogue(): Promise<Catalogue> {
       isOpen: r.isOpen,
       priceBand: r.priceBand,
     })),
-    dishRows,
+    dishRows.map((d) => {
+      const name = safeName(d.name, `Dish ${d.id}`);
+      return name === d.name ? d : { ...d, name, baseName: name };
+    }),
   );
 }

@@ -6,9 +6,20 @@ export function json(body: unknown, status = 200, headers: Record<string, string
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
 }
 
-/** First hop of X-Forwarded-For (set by Vercel), for rate limiting only. */
+/**
+ * Client address for rate limiting only. Prefers headers that the hosting edge sets
+ * (x-vercel-forwarded-for, x-real-ip) over the first x-forwarded-for hop, which a client
+ * can write itself when no proxy rewrites it.
+ */
 export function clientIp(request: Request): string {
-  return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "local";
+  const h = request.headers;
+  const first = (name: string) => h.get(name)?.split(",")[0]?.trim();
+  return first("x-vercel-forwarded-for") || first("x-real-ip") || first("x-forwarded-for") || "local";
+}
+
+/** 429 with Retry-After, in the shared error shape. */
+export function rateLimited(message: string, retryAfterSeconds: number, headers: Record<string, string> = {}): Response {
+  return json({ error: { code: "RATE_LIMITED", message } }, 429, { "retry-after": String(Math.max(1, retryAfterSeconds)), ...headers });
 }
 
 export function errorResponse(error: unknown): Response {

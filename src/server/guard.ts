@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 
+import { getConfig } from "./config";
 import { errorResponse, json } from "./http";
 import { authenticateRequest, type Principal } from "./services/auth";
 
@@ -19,9 +20,13 @@ export async function withPrincipal(request: Request, handler: (principal: Princ
  * only when the eval runner presents EVAL_RUNNER_KEY. Without a key set, only local development allows it.
  */
 export function evalRunnerAllowed(request: Request): boolean {
-  const expected = process.env.EVAL_RUNNER_KEY;
+  const expected = getConfig().secrets.evalRunnerKey;
   if (!expected) return process.env.NODE_ENV !== "production";
-  const given = request.headers.get("x-eval-key") ?? "";
+  return safeEqual(request.headers.get("x-eval-key") ?? "", expected);
+}
+
+/** Constant-time string comparison for secrets. */
+export function safeEqual(given: string, expected: string): boolean {
   const a = Buffer.from(given);
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);

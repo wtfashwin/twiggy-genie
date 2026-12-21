@@ -1,5 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { resetConfig } from "@/server/config";
+
 import { mintToken, setupDb } from "./helpers";
 
 const BASE = "http://twiggy.test";
@@ -50,6 +52,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   delete process.env.EVAL_RUNNER_KEY;
+  resetConfig();
 });
 
 describe("web auth", () => {
@@ -129,6 +132,7 @@ describe("chat access", () => {
     const body = { messages: [{ id: "u1", role: "user", parts: [{ type: "text", text: "hi" }] }] };
     expect((await r.chat.POST(req("/api/chat", { method: "POST", body }))).status).toBe(401);
     process.env.EVAL_RUNNER_KEY = "k".repeat(32);
+    resetConfig();
     const token = await mintToken({ diet: "veg", city: "Pune" });
     const denied = await r.chat.POST(req("/api/chat", { method: "POST", body, headers: { authorization: `Bearer ${token}` } }));
     expect(denied.status).toBe(403);

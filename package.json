@@ -14,7 +14,8 @@
     "db:generate": "drizzle-kit generate",
     "db:setup": "tsx scripts/db-setup.ts",
     "smoke": "tsx scripts/smoke.ts",
-    "eval": "tsx evals/run.ts"
+    "eval": "tsx evals/run.ts",
+    "check": "pnpm typecheck && pnpm lint && pnpm test"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",

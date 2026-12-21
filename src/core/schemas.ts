@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 import { ALLERGENS, CITIES, CUISINES, DIETS, VEG_TYPES } from "./constants";
+import { RECONFIRM_REASONS } from "./pricing";
 import { LIFECYCLE } from "./simulator";
 
 /**
@@ -119,7 +120,7 @@ export const CartViewSchema = z.object({
   eta: EtaSchema.optional(),
   budget_inr: int().optional(),
   within_budget: z.boolean(),
-  high_value: z.boolean().describe("True when the total is above ₹2,000"),
+  high_value: z.boolean().describe("True when the total is above the high-value threshold (₹2,000 by default), so place_order will ask for a second confirmation"),
   reconfirmation_needed_for: z
     .array(z.string())
     .describe("Why place_order will ask for a second explicit confirmation, if it will"),
@@ -141,7 +142,7 @@ export const PreviewSchema = z.object({
   eta: EtaSchema,
   deliver_to: DeliverToSchema,
   requires_reconfirmation: z.boolean(),
-  reconfirmation_reasons: z.array(z.enum(["above_2000", "over_budget"])),
+  reconfirmation_reasons: z.array(z.enum(RECONFIRM_REASONS)),
   warnings: z.array(z.string()),
   message_for_user: z.string(),
   next_step: z.string(),

@@ -1,15 +1,167 @@
-function intEnv(name: string, fallback: number): number {
-  const raw = process.env[name];
-  const value = raw === undefined ? fallback : Number(raw);
-  if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} must be a positive number`);
-  return value;
+import * as z from "zod";
+
+import { DEFAULT_RULES, type Rules } from "@/core/rules";
+
+/**
+ * Every tunable setting, read once from the environment and validated. Nothing else in
+ * the server reads process.env for a tunable, so this file is the full list of knobs.
+ * Unset or empty variables take the default. A bad value stops the server at boot
+ * (src/instrumentation.ts) with the variable name, instead of failing on a request.
+ */
+
+/** A request budget written as "<count>/<window>", for example "40/10m". Units: s, m, h, d. */
+export interface RateLimit {
+  limit: number;
+  windowMs: number;
 }
 
-export const config = {
-  /** Real seconds per simulated minute. 6 means a 40-minute delivery plays out in 4 minutes. */
-  get simSecondsPerMinute(): number {
-    return intEnv("SIM_SECONDS_PER_MINUTE", 6);
-  },
-  evalTokenTtlMs: 7 * 24 * 60 * 60 * 1000,
-  evalTokenRateLimitPerMinute: 120,
-};
+const UNIT_MS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
+
+export function parseRateLimit(value: string): RateLimit | undefined {
+  const match = /^(\d+)\s*\/\s*(\d+)\s*([smhd])$/.exec(value.trim());
+  if (!match) return undefined;
+  const limit = Number(match[1]);
+  const windowMs = Number(match[2]) * UNIT_MS[match[3] as keyof typeof UNIT_MS];
+  return limit > 0 && windowMs > 0 ? { limit, windowMs } : undefined;
+}
+
+const int = (fallback: number, min: number, max: number) => z.coerce.number().int().min(min).max(max).default(fallback);
+const num = (fallback: number, min: number, max: number) => z.coerce.number().min(min).max(max).default(fallback);
+const rate = (fallback: string) =>
+  z
+    .string()
+    .default(fallback)
+    .transform((value, ctx) => {
+      const parsed = parseRateLimit(value);
+      if (!parsed) {
+        ctx.addIssue({ code: "custom", message: `expected "<count>/<window>" such as "40/10m", got "${value}"` });
+        return z.NEVER;
+      }
+      return parsed;
+    });
+const secret = z.string().min(16, "use at least 16 characters").optional();
+
+const EnvSchema = z.object({
+  // Business rules. Defaults are the Twiggy brief's.
+  HIGH_VALUE_THRESHOLD_INR: int(DEFAULT_RULES.highValueThresholdInr, 1, 10_000_000),
+  CONFIRMATION_TTL_SECONDS: int(DEFAULT_RULES.confirmationTtlSeconds, 30, 86_400),
+  MAX_QTY_PER_LINE: int(DEFAULT_RULES.maxQtyPerLine, 1, 1_000),
+  DELIVERY_RADIUS_KM: num(DEFAULT_RULES.deliveryRadiusKm, 0.5, 100),
+  TRAVEL_MINUTES_PER_KM: num(DEFAULT_RULES.travelMinutesPerKm, 0.1, 30),
+  // Order simulator: real seconds per simulated minute. 6 plays a 40-minute delivery in 4 minutes.
+  SIM_SECONDS_PER_MINUTE: num(6, 0.01, 60),
+  // Sessions and tokens.
+  SESSION_TTL_DAYS: int(30, 1, 365),
+  EVAL_TOKEN_TTL_DAYS: int(7, 1, 90),
+  TOKEN_CACHE_TTL_SECONDS: int(60, 0, 3_600),
+  TOKEN_CACHE_MAX_ENTRIES: int(10_000, 100, 1_000_000),
+  // Rate limits.
+  RATE_LIMIT_SIGNUP_IP: rate("10/1m"),
+  RATE_LIMIT_LOGIN_IP: rate("30/1m"),
+  RATE_LIMIT_LOGIN_EMAIL: rate("10/10m"),
+  RATE_LIMIT_EVAL_TOKEN_IP: rate("120/1m"),
+  RATE_LIMIT_MCP_TOKEN: rate("240/1m"),
+  RATE_LIMIT_CHAT_USER: rate("40/10m"),
+  RATE_LIMIT_CHAT_GLOBAL: rate("1500/1h"),
+  // Genie agent.
+  GENIE_MAX_STEPS: int(10, 2, 50),
+  GENIE_MAX_HISTORY_MESSAGES: int(40, 4, 400),
+  // Live order tracking (server-sent events). The stream must end before the route's 60 s limit.
+  TRACKING_RECHECK_SECONDS: num(5, 1, 60),
+  TRACKING_STREAM_SECONDS: int(50, 5, 55),
+  // Telemetry and retention.
+  TOOL_LOG_SAMPLE_RATE: num(1, 0, 1),
+  RETENTION_TOOL_CALLS_DAYS: int(30, 1, 3_650),
+  RETENTION_CONFIRMATIONS_DAYS: int(7, 1, 365),
+  RETENTION_EVAL_USERS_DAYS: int(14, 1, 365),
+  CLEANUP_BATCH_SIZE: int(5_000, 100, 100_000),
+  // Database pool (per server instance). Use Neon's pooled connection string in production.
+  DATABASE_POOL_MAX: int(5, 1, 100),
+  DATABASE_IDLE_TIMEOUT_MS: int(10_000, 1_000, 600_000),
+  DATABASE_CONNECT_TIMEOUT_MS: int(5_000, 500, 60_000),
+  // Secrets.
+  CRON_SECRET: secret,
+  EVAL_RUNNER_KEY: secret,
+});
+
+/** Every environment variable this server reads, for docs and the .env.example drift test. */
+export const SETTINGS = Object.keys(EnvSchema.shape);
+
+export interface Config {
+  rules: Rules;
+  simSecondsPerMinute: number;
+  sessionTtlMs: number;
+  evalTokenTtlMs: number;
+  tokenCache: { ttlMs: number; maxEntries: number };
+  rateLimits: {
+    signupIp: RateLimit;
+    loginIp: RateLimit;
+    loginEmail: RateLimit;
+    evalTokenIp: RateLimit;
+    mcpToken: RateLimit;
+    chatUser: RateLimit;
+    chatGlobal: RateLimit;
+  };
+  genie: { maxSteps: number; maxHistoryMessages: number };
+  tracking: { recheckMs: number; streamMs: number };
+  telemetry: { toolLogSampleRate: number };
+  retention: { toolCallsDays: number; confirmationsDays: number; evalUsersDays: number; batchSize: number };
+  database: { poolMax: number; idleTimeoutMs: number; connectTimeoutMs: number };
+  secrets: { cronSecret?: string; evalRunnerKey?: string };
+}
+
+const DAY_MS = 86_400_000;
+
+/** Pure: builds the config from an environment map. Throws one error that lists every bad variable. */
+export function loadConfig(env: Record<string, string | undefined>): Config {
+  const present = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v.trim() !== ""));
+  const parsed = EnvSchema.safeParse(present);
+  if (!parsed.success) throw new Error(`Invalid Twiggy settings:\n${z.prettifyError(parsed.error)}`);
+  const e = parsed.data;
+  return {
+    rules: Object.freeze({
+      highValueThresholdInr: e.HIGH_VALUE_THRESHOLD_INR,
+      confirmationTtlSeconds: e.CONFIRMATION_TTL_SECONDS,
+      maxQtyPerLine: e.MAX_QTY_PER_LINE,
+      deliveryRadiusKm: e.DELIVERY_RADIUS_KM,
+      travelMinutesPerKm: e.TRAVEL_MINUTES_PER_KM,
+    }),
+    simSecondsPerMinute: e.SIM_SECONDS_PER_MINUTE,
+    sessionTtlMs: e.SESSION_TTL_DAYS * DAY_MS,
+    evalTokenTtlMs: e.EVAL_TOKEN_TTL_DAYS * DAY_MS,
+    tokenCache: { ttlMs: e.TOKEN_CACHE_TTL_SECONDS * 1_000, maxEntries: e.TOKEN_CACHE_MAX_ENTRIES },
+    rateLimits: {
+      signupIp: e.RATE_LIMIT_SIGNUP_IP,
+      loginIp: e.RATE_LIMIT_LOGIN_IP,
+      loginEmail: e.RATE_LIMIT_LOGIN_EMAIL,
+      evalTokenIp: e.RATE_LIMIT_EVAL_TOKEN_IP,
+      mcpToken: e.RATE_LIMIT_MCP_TOKEN,
+      chatUser: e.RATE_LIMIT_CHAT_USER,
+      chatGlobal: e.RATE_LIMIT_CHAT_GLOBAL,
+    },
+    genie: { maxSteps: e.GENIE_MAX_STEPS, maxHistoryMessages: e.GENIE_MAX_HISTORY_MESSAGES },
+    tracking: { recheckMs: e.TRACKING_RECHECK_SECONDS * 1_000, streamMs: e.TRACKING_STREAM_SECONDS * 1_000 },
+    telemetry: { toolLogSampleRate: e.TOOL_LOG_SAMPLE_RATE },
+    retention: {
+      toolCallsDays: e.RETENTION_TOOL_CALLS_DAYS,
+      confirmationsDays: e.RETENTION_CONFIRMATIONS_DAYS,
+      evalUsersDays: e.RETENTION_EVAL_USERS_DAYS,
+      batchSize: e.CLEANUP_BATCH_SIZE,
+    },
+    database: { poolMax: e.DATABASE_POOL_MAX, idleTimeoutMs: e.DATABASE_IDLE_TIMEOUT_MS, connectTimeoutMs: e.DATABASE_CONNECT_TIMEOUT_MS },
+    secrets: { cronSecret: e.CRON_SECRET, evalRunnerKey: e.EVAL_RUNNER_KEY },
+  };
+}
+
+let cached: Config | undefined;
+
+/** The process-wide config, parsed on first use. */
+export function getConfig(): Config {
+  cached ??= loadConfig(process.env);
+  return cached;
+}
+
+/** Tests that change process.env call this so the next getConfig() reads it again. */
+export function resetConfig(): void {
+  cached = undefined;
+}

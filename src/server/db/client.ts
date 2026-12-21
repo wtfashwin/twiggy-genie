@@ -45,7 +45,10 @@ async function createDb(url: string | undefined): Promise<Db> {
   if (url && /^postgres(ql)?:\/\//.test(url)) {
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
-    const pool = new Pool({ connectionString: url, max: Number(process.env.DATABASE_POOL_MAX ?? 5) });
+    const { getConfig } = await import("../config");
+    const { poolMax, idleTimeoutMs, connectTimeoutMs } = getConfig().database;
+    // Small per-instance pool: serverless instances multiply it, so point DATABASE_URL at Neon's pooler.
+    const pool = new Pool({ connectionString: url, max: poolMax, idleTimeoutMillis: idleTimeoutMs, connectionTimeoutMillis: connectTimeoutMs });
     const db = drizzle({ client: pool, schema }) as unknown as Db;
     drivers.set(db, "pg");
     return db;

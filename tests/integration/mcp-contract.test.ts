@@ -3,7 +3,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Catalogue, Dish } from "@/core/catalogue";
 import type { CartView, OrderView, PlaceResult, Preview, SearchResult } from "@/core/schemas";
+import { eq } from "drizzle-orm";
+
+import { resetConfig } from "@/server/config";
+import { getDb } from "@/server/db/client";
+import { profiles } from "@/server/db/schema";
 import { getCatalogue } from "@/server/services/catalogue";
+import { verifyApiToken } from "@/server/services/tokens";
 
 import { connect, evalTokenResponse, expectError, expectOk, mintToken, setupDb } from "./helpers";
 
@@ -66,6 +72,26 @@ describe("MCP transport and auth", () => {
       expect(res.status).toBe(401);
       expect(res.headers.get("www-authenticate")).toMatch(/^Bearer/);
       expect(res.headers.get("www-authenticate")).not.toMatch(/resource_metadata/);
+    }
+  });
+
+  it("answers 429 with Retry-After once a token exceeds its request budget", async () => {
+    process.env.RATE_LIMIT_MCP_TOKEN = "2/1m";
+    resetConfig();
+    try {
+      const { POST } = await import("@/app/mcp/route");
+      const token = await mintToken({ diet: "veg", city: "Pune" });
+      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      const headers = { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
+      const send = () => POST(new Request("http://twiggy.test/mcp", { method: "POST", headers, body }));
+      expect((await send()).status).toBe(200);
+      expect((await send()).status).toBe(200);
+      const limited = await send();
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    } finally {
+      delete process.env.RATE_LIMIT_MCP_TOKEN;
+      resetConfig();
     }
   });
 
@@ -194,6 +220,17 @@ describe("confirmation state machine", () => {
     const preview = await previewed(client, dish);
     await expectOk(client, "update_cart_item", { dish_id: dish.id, quantity: 2 });
     expect((await expectError(client, "place_order", { confirmation_id: preview.confirmation_id })).code).toBe("CART_CHANGED");
+  });
+
+  it("voids the confirmation when the delivery address or budget changes after the preview", async () => {
+    const token = await mintToken({ diet: "nonveg", city: "Bengaluru", allergens: [] });
+    const client = await connect(token);
+    const preview = await previewed(client, dishIn("Bengaluru", () => true));
+    const { userId } = (await verifyApiToken(token))!;
+    await (await getDb()).update(profiles).set({ budgetInr: 1 }).where(eq(profiles.userId, userId));
+    expect((await expectError(client, "place_order", { confirmation_id: preview.confirmation_id })).code).toBe("CART_CHANGED");
+    const fresh = await expectOk<Preview>(client, "preview_order");
+    expect(fresh.requires_reconfirmation).toBe(true);
   });
 
   it("expires after 10 minutes", async () => {

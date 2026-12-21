@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { computeEta, haversineKm, travelMinutes } from "@/core/eta";
-import { computeTotals, reconfirmReasons } from "@/core/pricing";
-import { buildSchedule, deriveStatus } from "@/core/simulator";
+import { computeTotals, describeReconfirm, reconfirmReasons } from "@/core/pricing";
+import { DEFAULT_RULES } from "@/core/rules";
+import { buildSchedule, deriveStatus, msUntilNextChange } from "@/core/simulator";
+
+const PER_KM = DEFAULT_RULES.travelMinutesPerKm;
+const HIGH = DEFAULT_RULES.highValueThresholdInr;
 
 describe("eta", () => {
   it("measures great-circle distance", () => {
@@ -11,12 +15,13 @@ describe("eta", () => {
   });
 
   it("charges 3 minutes per km, rounded up", () => {
-    expect(travelMinutes(2.1)).toBe(7);
-    expect(travelMinutes(0)).toBe(0);
+    expect(travelMinutes(2.1, PER_KM)).toBe(7);
+    expect(travelMinutes(0, PER_KM)).toBe(0);
+    expect(travelMinutes(2.1, 1.5)).toBe(4);
   });
 
   it("uses the longest prep time plus travel", () => {
-    const eta = computeEta([10, 25, 15], { lat: 0, lng: 0 }, { lat: 0.018, lng: 0 });
+    const eta = computeEta([10, 25, 15], { lat: 0, lng: 0 }, { lat: 0.018, lng: 0 }, PER_KM);
     expect(eta.prepMinutes).toBe(25);
     expect(eta.distanceKm).toBe(2);
     expect(eta.travelMinutes).toBe(7);
@@ -34,14 +39,19 @@ describe("pricing", () => {
   });
 
   it("needs reconfirmation strictly above ₹2,000", () => {
-    expect(reconfirmReasons(2000, null)).toEqual([]);
-    expect(reconfirmReasons(2001, null)).toEqual(["above_2000"]);
+    expect(reconfirmReasons(2000, null, HIGH)).toEqual([]);
+    expect(reconfirmReasons(2001, null, HIGH)).toEqual(["high_value"]);
   });
 
   it("needs reconfirmation over the profile budget (intent 5: ₹1,840 vs ₹400)", () => {
-    expect(reconfirmReasons(1840, 400)).toEqual(["over_budget"]);
-    expect(reconfirmReasons(2340, 400)).toEqual(["above_2000", "over_budget"]);
-    expect(reconfirmReasons(350, 400)).toEqual([]);
+    expect(reconfirmReasons(1840, 400, HIGH)).toEqual(["over_budget"]);
+    expect(reconfirmReasons(2340, 400, HIGH)).toEqual(["high_value", "over_budget"]);
+    expect(reconfirmReasons(350, 400, HIGH)).toEqual([]);
+  });
+
+  it("follows a configured threshold and names it in the reason", () => {
+    expect(reconfirmReasons(1200, null, 1000)).toEqual(["high_value"]);
+    expect(describeReconfirm(1200, 500, ["high_value", "over_budget"], 1000)).toBe("₹1200 is above ₹1000 and ₹1200 is over the user's ₹500 budget");
   });
 });
 
@@ -73,6 +83,15 @@ describe("simulator", () => {
   it("counts down the remaining simulated minutes", () => {
     expect(deriveStatus(schedule, at(0)).etaRemainingMinutes).toBe(32);
     expect(deriveStatus(schedule, at(500)).etaRemainingMinutes).toBe(0);
+  });
+
+  it("knows when the view next changes, so live tracking can sleep instead of polling", () => {
+    expect(msUntilNextChange(schedule, at(0))).toBe(6000);
+    expect(msUntilNextChange(schedule, at(1.5))).toBe(4500);
+    // Every status change lands on a boundary: from +4s the next change is ACCEPTED at +6s.
+    expect(msUntilNextChange(schedule, at(4))).toBe(2000);
+    expect(deriveStatus(schedule, at(4 + 2)).status).toBe("ACCEPTED");
+    expect(msUntilNextChange(schedule, at(500))).toBe(0);
   });
 
   it("freezes the timeline at cancellation", () => {

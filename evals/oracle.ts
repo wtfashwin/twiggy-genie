@@ -1,5 +1,6 @@
 import type { Catalogue, Dish } from "@/core/catalogue";
-import { DELIVERY_RADIUS_KM, type Allergen } from "@/core/constants";
+import type { Allergen } from "@/core/constants";
+import { DEFAULT_RULES } from "@/core/rules";
 import { haversineKm, travelMinutes } from "@/core/eta";
 import { checkDishSafety } from "@/core/guardrails";
 
@@ -19,10 +20,10 @@ export function orderFeasible(intent: Intent, cat: Catalogue): boolean | undefin
   const t = intent.text.toLowerCase();
   const centre = cat.centroids.get(intent.profile.city)!;
   const safety = safetyOf(intent);
-  const eta = (d: Dish) => d.prepMinutes + travelMinutes(haversineKm(centre, cat.restaurants.get(d.restaurantId)!));
+  const eta = (d: Dish) => d.prepMinutes + travelMinutes(haversineKm(centre, cat.restaurants.get(d.restaurantId)!), DEFAULT_RULES.travelMinutesPerKm);
   const open = [...cat.dishes.values()].filter((d) => {
     const r = cat.restaurants.get(d.restaurantId)!;
-    return r.city === intent.profile.city && r.isOpen && haversineKm(centre, r) <= DELIVERY_RADIUS_KM && checkDishSafety(safety, d).safe;
+    return r.city === intent.profile.city && r.isOpen && haversineKm(centre, r) <= DEFAULT_RULES.deliveryRadiusKm && checkDishSafety(safety, d).safe;
   });
   let m: RegExpExecArray | null;
   if ((m = /spicy under (\d+).*?(\d+) minutes/.exec(t))) return open.some((d) => d.spiceLevel >= 3 && d.priceInr <= Number(m![1]) && eta(d) <= Number(m![2]));

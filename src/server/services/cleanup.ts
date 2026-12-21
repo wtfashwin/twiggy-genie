@@ -1,0 +1,38 @@
+import { sql, type SQL } from "drizzle-orm";
+
+import { getConfig } from "@/server/config";
+import { getDb } from "@/server/db/client";
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Data retention. Deletes in batches of CLEANUP_BATCH_SIZE rows (by ctid, which every table has)
+ * so no statement holds locks for long, and stops at `deadline` so it fits one function run;
+ * the next run continues. Deleting a test user cascades to its profile, cart, tokens and orders.
+ */
+export async function runCleanup(now: Date, deadline: number): Promise<Record<string, number>> {
+  const db = await getDb();
+  const { retention } = getConfig();
+  const before = (days: number) => new Date(now.getTime() - days * DAY_MS);
+  const jobs: Array<[table: string, where: SQL]> = [
+    ["rate_limits", sql`window_start < ${before(1)}`],
+    ["sessions", sql`expires_at < ${now}`],
+    ["confirmations", sql`expires_at < ${before(retention.confirmationsDays)}`],
+    ["tool_calls", sql`created_at < ${before(retention.toolCallsDays)}`],
+    ["users", sql`is_eval and created_at < ${before(retention.evalUsersDays)}`],
+  ];
+  const deleted: Record<string, number> = {};
+  for (const [table, where] of jobs) {
+    deleted[table] = 0;
+    const name = sql.identifier(table);
+    for (;;) {
+      // Both drivers (node-postgres and PGlite) return the deleted rows as `rows`.
+      const { rows } = (await db.execute(
+        sql`delete from ${name} where ctid in (select ctid from ${name} where ${where} limit ${retention.batchSize}) returning 1`,
+      )) as { rows: unknown[] };
+      deleted[table] += rows.length;
+      if (rows.length < retention.batchSize || Date.now() > deadline) break;
+    }
+  }
+  return deleted;
+}

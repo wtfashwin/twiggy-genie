@@ -1,12 +1,11 @@
 import * as z from "zod";
 
-import { MAX_QTY_PER_LINE } from "@/core/constants";
 import { authed } from "@/server/guard";
 import { readJson } from "@/server/http";
 import { updateCartItem } from "@/server/services/cart";
 
 type Ctx = { params: Promise<{ dishId: string }> };
-const SetQuantity = z.object({ quantity: z.number().int().min(0).max(MAX_QTY_PER_LINE) });
+const SetQuantity = z.object({ quantity: z.number().int().min(0) });
 
 export const PATCH = authed<Ctx>(async ({ userId }, request, ctx) => {
   const { quantity } = SetQuantity.parse(await readJson(request));

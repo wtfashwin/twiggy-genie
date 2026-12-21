@@ -14,6 +14,7 @@ import {
 } from "ai";
 import * as z from "zod";
 
+import { getConfig } from "@/server/config";
 import { serveMcp } from "@/server/mcp/handler";
 import { viewCart } from "@/server/services/cart";
 import { getProfileView } from "@/server/services/orders";
@@ -23,8 +24,6 @@ import { resolveModel, type ResolvedModel } from "./models";
 import { genieInstructions } from "./policy";
 import { awaitsYesFor, clarificationsUsed, lastUserText, loadPendingPreview, type PendingPreview } from "./state";
 
-const MAX_STEPS = 10;
-const MAX_HISTORY = 40;
 
 export interface TurnStats {
   modelId: string;
@@ -107,6 +106,7 @@ interface ToolError {
   message?: string;
   total_inr?: number;
   budget_inr?: number;
+  high_value_threshold_inr?: number;
   reasons?: string[];
 }
 
@@ -123,7 +123,7 @@ const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 function reconfirmQuestion(error: ToolError, fallbackTotal: number): string {
   const total = inr(error.total_inr ?? fallbackTotal);
   const why: string[] = [];
-  if (error.reasons?.includes("above_2000")) why.push(`${total} is above ₹2,000`);
+  if (error.reasons?.includes("high_value") && error.high_value_threshold_inr != null) why.push(`${total} is above ${inr(error.high_value_threshold_inr)}`);
   if (error.reasons?.includes("over_budget") && error.budget_inr != null) why.push(`${total} is over your ${inr(error.budget_inr)} budget`);
   return `One more check before I place it: ${why.join(" and ") || `the total is ${total}`}. Do you still want to place this order? Reply yes to confirm.`;
 }
@@ -192,7 +192,8 @@ async function placeConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClient
 }
 
 export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<UIMessageChunk>> {
-  const messages = opts.messages.slice(-MAX_HISTORY);
+  const { genie, rules } = getConfig();
+  const messages = opts.messages.slice(-genie.maxHistoryMessages);
   const model = opts.model ?? (await resolveModel(opts.modelId));
   const pending = await loadPendingPreview(opts.userId);
   const gated = Boolean(pending && isAffirmation(lastUserText(messages)) && awaitsYesFor(messages, pending.confirmationId));
@@ -218,11 +219,11 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
       const tools = { ...modelTools, ask_user: askUser };
       const result = streamText({
         model: model.model,
-        instructions: genieInstructions({ profile, cart, pending, clarificationsUsed: asked, now: new Date() }),
+        instructions: genieInstructions({ profile, cart, pending, clarificationsUsed: asked, now: new Date(), highValueThresholdInr: rules.highValueThresholdInr }),
         messages: await convertToModelMessages(historyForModel(messages), { tools, ignoreIncompleteToolCalls: true }),
         tools,
         activeTools: asked >= 1 ? (Object.keys(modelTools) as Array<keyof typeof tools>) : undefined,
-        stopWhen: [isStepCount(MAX_STEPS), hasToolCall("ask_user")],
+        stopWhen: [isStepCount(genie.maxSteps), hasToolCall("ask_user")],
         abortSignal: opts.abortSignal,
       });
       // The outer stream owns start/finish, so per-turn stats can ride along as message metadata.

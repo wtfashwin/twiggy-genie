@@ -44,6 +44,10 @@ describe("REST commerce API", () => {
     const dish = found.results[0]!.matching_dishes[0]!;
     expect(dish.price_inr).toBeLessThanOrEqual(300);
     expect(found.results.flatMap((r) => r.matching_dishes).every((d) => !d.allergens.includes("peanut"))).toBe(true);
+    // An empty filter means "not set" (it used to become max_price=0 and match nothing); a fractional spice is a 400.
+    const blank = (await (await restaurants.GET(req("/api/restaurants?q=dosa&max_price="), params({}))).json()) as { results: unknown[] };
+    expect(blank.results.length).toBeGreaterThan(0);
+    expect((await restaurants.GET(req("/api/restaurants?min_spice=2.5"), params({}))).status).toBe(400);
 
     const restaurantId = found.results[0]!.restaurant_id;
     const m = await menu.GET(req(`/api/restaurants/${restaurantId}/menu`), params({ id: restaurantId }));

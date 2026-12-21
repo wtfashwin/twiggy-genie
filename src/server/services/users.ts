@@ -4,7 +4,7 @@ import { normalizeAllergens } from "@/core/allergens";
 import { parseCity } from "@/core/cities";
 import { CITIES } from "@/core/constants";
 import { parseDiet } from "@/core/diet";
-import { config } from "@/server/config";
+import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { carts, profiles, users } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
@@ -72,7 +72,7 @@ export async function createEvalUser(profile: NormalizedProfile): Promise<{ user
       lng: centre.lng,
     });
     await tx.insert(carts).values({ userId });
-    return issueApiToken(tx, userId, "eval", config.evalTokenTtlMs);
+    return issueApiToken(tx, userId, "eval", getConfig().evalTokenTtlMs);
   });
   return { userId, token: token.token };
 }

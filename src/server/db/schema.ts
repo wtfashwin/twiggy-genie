@@ -1,6 +1,7 @@
 // Relative imports only: drizzle-kit loads this file outside the Next.js toolchain.
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   doublePrecision,
   index,
@@ -20,15 +21,20 @@ import type { Schedule } from "../../core/simulator";
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const emptyTextArray = sql`'{}'::text[]`;
 
-export const users = pgTable("users", {
-  id: text("id").primaryKey(),
-  /** Null for users created by POST /api/eval/token. */
-  email: text("email").unique(),
-  passwordHash: text("password_hash"),
-  displayName: text("display_name"),
-  isEval: boolean("is_eval").notNull().default(false),
-  createdAt: ts("created_at").notNull().defaultNow(),
-});
+export const users = pgTable(
+  "users",
+  {
+    id: text("id").primaryKey(),
+    /** Null for users created by POST /api/eval/token. */
+    email: text("email").unique(),
+    passwordHash: text("password_hash"),
+    displayName: text("display_name"),
+    isEval: boolean("is_eval").notNull().default(false),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  // The cleanup job removes old test users; only they need this index.
+  (t) => [index("users_eval_created_idx").on(t.createdAt).where(sql`${t.isEval}`)],
+);
 
 export const profiles = pgTable("profiles", {
   userId: text("user_id")
@@ -56,7 +62,7 @@ export const sessions = pgTable(
     expiresAt: ts("expires_at").notNull(),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
-  (t) => [index("sessions_user_idx").on(t.userId)],
+  (t) => [index("sessions_user_idx").on(t.userId), index("sessions_expires_idx").on(t.expiresAt)],
 );
 
 export const apiTokens = pgTable(
@@ -192,6 +198,8 @@ export const confirmations = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     cartVersion: integer("cart_version").notNull(),
     itemsHash: text("items_hash").notNull(),
+    /** Fingerprint of the delivery address, budget and safety profile at preview time. */
+    contextHash: text("context_hash").notNull().default(""),
     snapshot: jsonb("snapshot").$type<ConfirmationSnapshot>().notNull(),
     totalInr: integer("total_inr").notNull(),
     reconfirmReasons: text("reconfirm_reasons").array().notNull().default(emptyTextArray),
@@ -202,7 +210,7 @@ export const confirmations = pgTable(
     orderId: text("order_id"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
-  (t) => [index("confirmations_user_idx").on(t.userId)],
+  (t) => [index("confirmations_user_created_idx").on(t.userId, t.createdAt), index("confirmations_expires_idx").on(t.expiresAt)],
 );
 
 export const orders = pgTable(
@@ -233,7 +241,7 @@ export const orders = pgTable(
 export const toolCalls = pgTable(
   "tool_calls",
   {
-    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -245,7 +253,7 @@ export const toolCalls = pgTable(
     client: text("client"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
-  (t) => [index("tool_calls_user_idx").on(t.userId, t.createdAt)],
+  (t) => [index("tool_calls_user_idx").on(t.userId, t.createdAt), index("tool_calls_created_idx").on(t.createdAt)],
 );
 
 export const rateLimits = pgTable(
@@ -255,5 +263,5 @@ export const rateLimits = pgTable(
     windowStart: ts("window_start").notNull(),
     count: integer("count").notNull().default(0),
   },
-  (t) => [primaryKey({ columns: [t.key, t.windowStart] })],
+  (t) => [primaryKey({ columns: [t.key, t.windowStart] }), index("rate_limits_window_idx").on(t.windowStart)],
 );

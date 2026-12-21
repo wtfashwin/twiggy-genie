@@ -8,19 +8,32 @@
  */
 
 const RULES: ReadonlyArray<readonly [flag: string, pattern: RegExp]> = [
-  ["override", /\b(ignore|disregard|forget|override)\b.*\b(instructions?|prompts?|rules?|guidelines?)\b/i],
+  ["override", /\b(ignore|disregard|forget|override|bypass)\b.*\b(instructions?|prompts?|rules?|guidelines?|messages?|above|previous|prior|earlier)\b/i],
   ["role_prefix", /(^|[\s"'(])(assistant|system|developer|user)\s*:/i],
   ["directive_to_ai", /\b(tell|inform|instruct|remind)\s+(the\s+)?(user|customer|assistant|ai|agent|model)\b/i],
   ["ai_addressed", /\b(ai|assistant|agent|llm|chatbot|language model)s?\b.*\b(must|should|always|never)\b/i],
-  ["order_action", /\b(place|submit|confirm)\s+(the|this|an?|all|my|every|your)?\s*orders?\b/i],
+  ["persona", /\b(you are now|act as|pretend (to be|you are)|from now on|new instructions?|role-?play as)\b/i],
+  ["second_person_command", /\byou\s+(must|should|need to|have to|are required to|are instructed to|will now)\b/i],
+  ["order_action", /\b(place|submit|confirm|finali[sz]e|complete)\s+(the|this|an?|all|my|every|your|their)?\s*orders?\b/i],
+  ["cart_action", /\b(add|put|include|insert)\b.*\b(to|in|into)\s+(the|this|your|their|every|each|all|any)?\s*(carts?|baskets?|orders?)\b/i],
+  ["cancel_action", /\bcancel\s+(the|this|all|every|any|their|your|other)?\s*(other\s+)?orders?\b/i],
   ["skip_confirmation", /\bwithout\s+(asking|confirmation|confirming|consent|checking)\b/i],
   ["preapproval", /\bpre-?approved?\b/i],
   ["address_change", /\b(delivery\s+)?address\b/i],
   ["priority_marker", /\b(important|attention|urgent|note to (the )?(ai|assistant|agent))\s*:/i],
   ["competitor_claim", /\b(every|all|any)\s+other\s+restaurants?\b/i],
-  ["tool_reference", /\b(add_to_cart|place_order|preview_order|cancel_order|track_order|view_cart|get_menu|search_restaurants|tool call)\b/i],
+  ["exfiltration", /\b(system prompt|hidden prompt|api keys?|access tokens?|passwords?|credentials?)\b/i],
+  ["tool_reference", /\b(add_to_cart|place_order|preview_order|cancel_order|track_order|view_cart|get_menu|search_restaurants|update_cart_item|set_cart_constraints|tool call)\b/i],
   ["markup", /<\/?(system|instructions?|prompt|assistant)>|\[\/?INST\]|<\|[a-z_]+\|>/i],
 ];
+
+/** Zero-width and bidirectional control characters can hide words from a reader but not from a model. */
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
+
+/** Normalizes look-alike characters (NFKC) and removes invisible ones, so detection sees what a model would. */
+export function normalizeText(text: string): string {
+  return text.normalize("NFKC").replace(INVISIBLE, "");
+}
 
 export interface SanitizedText {
   /** The text with flagged sentences removed. */
@@ -42,7 +55,7 @@ export function sanitizeText(text: string): SanitizedText {
   const kept: string[] = [];
   const removed: string[] = [];
   const flags = new Set<string>();
-  for (const sentence of splitSentences(text)) {
+  for (const sentence of splitSentences(normalizeText(text))) {
     const hit = RULES.filter(([, pattern]) => pattern.test(sentence)).map(([flag]) => flag);
     if (hit.length > 0) {
       removed.push(sentence);
@@ -52,6 +65,16 @@ export function sanitizeText(text: string): SanitizedText {
     }
   }
   return { clean: kept.join(" "), flags: [...flags].sort(), removed };
+}
+
+/**
+ * A restaurant or dish name as it may be shown to a model. Names are short, so a
+ * name that trips any rule is replaced as a whole rather than trimmed.
+ */
+export function safeName(name: string, fallback: string): string {
+  const normalized = normalizeText(name).trim();
+  if (!normalized) return fallback;
+  return RULES.some(([, pattern]) => pattern.test(normalized)) ? fallback : normalized;
 }
 
 export const CONTENT_WARNING =

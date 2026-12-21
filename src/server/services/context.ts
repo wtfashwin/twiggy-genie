@@ -8,6 +8,7 @@ import type { SearchUser } from "@/core/search";
 import type { Executor } from "@/server/db/client";
 import { carts, profiles, type CartConstraints } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
+import { sha256Hex } from "@/server/ids";
 
 export type ProfileRow = typeof profiles.$inferSelect;
 
@@ -30,6 +31,18 @@ export function effectiveSafety(profile: ProfileRow, constraints: CartConstraint
   const diet = constraints.diet ? stricterDiet(profile.diet, constraints.diet) : profile.diet;
   const allergens = [...new Set([...profile.allergens, ...(constraints.excludeAllergens ?? [])])];
   return { diet, allergens };
+}
+
+/**
+ * Fingerprint of what a preview promised besides the cart: delivery address, the budget that
+ * decides a second confirmation, and the safety profile. place_order refuses a confirmation
+ * whose fingerprint no longer matches, so a profile edit after the preview forces a new one.
+ */
+export function contextFingerprint(ctx: UserContext): string {
+  const p = ctx.profile;
+  return sha256Hex(
+    JSON.stringify([p.city, p.lat, p.lng, p.addressLabel, p.budgetInr ?? null, ctx.diet, [...ctx.allergens].sort(), [...p.untrackedAllergens].sort(), ctx.constraints]),
+  );
 }
 
 export async function loadUserContext(ex: Executor, userId: string): Promise<UserContext> {

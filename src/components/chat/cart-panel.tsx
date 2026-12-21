@@ -7,11 +7,12 @@ import type { CartView } from "@/core/schemas";
 import { api } from "../api";
 import { Badge, Button, Card, inr } from "../ui";
 
-const POLL_MS = 5_000;
+// Inlined at build time. Default 5 seconds.
+const POLL_MS = Math.max(1, Number(process.env.NEXT_PUBLIC_CART_POLL_SECONDS) || 5) * 1000;
 
 /**
- * The live cart. Refreshes after every Genie turn and polls every 5 seconds, so changes made
- * from another client (Claude Desktop, Cursor) show up here too.
+ * The live cart. Refreshes after every Genie turn and polls while the tab is visible, so changes
+ * made from another client (Claude Desktop, Cursor) show up here too.
  */
 export function CartPanel({ refreshKey }: { refreshKey: string }) {
   const [cart, setCart] = useState<CartView>();
@@ -24,7 +25,7 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
     };
   }, [refreshKey, tick]);
   useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), POLL_MS);
+    const id = setInterval(() => document.visibilityState === "visible" && setTick((t) => t + 1), POLL_MS);
     return () => clearInterval(id);
   }, []);
 
@@ -83,7 +84,7 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
             )}
             <div className="mt-1 flex flex-wrap gap-1.5">
               {cart.budget_inr !== undefined && <Badge tone={cart.within_budget ? "green" : "amber"}>{cart.within_budget ? "within" : "over"} {inr(cart.budget_inr)} budget</Badge>}
-              {cart.high_value && <Badge tone="amber">above ₹2,000</Badge>}
+              {cart.high_value && <Badge tone="amber">needs a 2nd yes</Badge>}
               {cart.constraints.max_total_inr !== undefined && <Badge tone="blue">limit {inr(cart.constraints.max_total_inr)}</Badge>}
               {cart.constraints.max_eta_minutes !== undefined && <Badge tone="blue">≤ {cart.constraints.max_eta_minutes} min</Badge>}
             </div>

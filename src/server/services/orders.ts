@@ -37,13 +37,18 @@ function notFound(orderId?: string): DomainError {
     : new DomainError("ORDER_NOT_FOUND", "This user has not placed any orders yet.");
 }
 
-export async function trackOrder(userId: string, orderId?: string): Promise<OrderView> {
+/** This user's order by id, or their latest order. Another user's order is "not found". */
+export async function findOrder(userId: string, orderId?: string): Promise<OrderRow> {
   const db = await getDb();
   const [order] = orderId
     ? await db.select().from(orders).where(and(eq(orders.id, orderId.trim()), eq(orders.userId, userId)))
     : await db.select().from(orders).where(eq(orders.userId, userId)).orderBy(desc(orders.placedAt)).limit(1);
   if (!order) throw notFound(orderId);
-  return orderView(order);
+  return order;
+}
+
+export async function trackOrder(userId: string, orderId?: string): Promise<OrderView> {
+  return orderView(await findOrder(userId, orderId));
 }
 
 export async function listOrders(userId: string, limit = 20): Promise<OrderView[]> {

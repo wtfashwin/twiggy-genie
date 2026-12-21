@@ -1,11 +1,12 @@
 import { and, eq, isNull } from "drizzle-orm";
 
+import { runAfterResponse } from "@/server/background";
+import { getConfig } from "@/server/config";
 import { getDb, type Executor } from "@/server/db/client";
 import { apiTokens } from "@/server/db/schema";
 import { newApiToken, randomId, sha256Hex } from "@/server/ids";
 
-const CACHE_TTL_MS = 60_000;
-const CACHE_MAX = 5_000;
+/** Verified tokens per server instance, oldest first (Map keeps insertion order), so eviction drops the oldest. */
 const cache = new Map<string, { userId: string; tokenId: string; until: number }>();
 
 export async function issueApiToken(ex: Executor, userId: string, label: string, ttlMs?: number): Promise<{ id: string; token: string }> {
@@ -24,7 +25,8 @@ export async function issueApiToken(ex: Executor, userId: string, label: string,
 
 /**
  * Resolves a raw bearer token to its user. Only the SHA-256 hash is stored and compared.
- * Results are cached for a minute, so a revoked token stops working within 60 seconds.
+ * Results are cached per instance for TOKEN_CACHE_TTL_SECONDS (default 60), so a token revoked
+ * on another instance stops working within that time. Revoking on this instance takes effect at once.
  */
 export async function verifyApiToken(raw: string): Promise<{ userId: string; tokenId: string } | undefined> {
   if (!raw.startsWith("twg_") || raw.length > 128) return undefined;
@@ -40,9 +42,14 @@ export async function verifyApiToken(raw: string): Promise<{ userId: string; tok
     cache.delete(hash);
     return undefined;
   }
-  if (cache.size >= CACHE_MAX) cache.clear();
-  cache.set(hash, { userId: row.userId, tokenId: row.id, until: Date.now() + CACHE_TTL_MS });
-  await db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, row.id));
+  const { ttlMs, maxEntries } = getConfig().tokenCache;
+  if (ttlMs > 0) {
+    cache.delete(hash);
+    while (cache.size >= maxEntries) cache.delete(cache.keys().next().value!);
+    cache.set(hash, { userId: row.userId, tokenId: row.id, until: Date.now() + ttlMs });
+  }
+  // At most one write per token per cache period, and off the request path.
+  runAfterResponse("token last_used_at", () => db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, row.id)));
   return { userId: row.userId, tokenId: row.id };
 }
 

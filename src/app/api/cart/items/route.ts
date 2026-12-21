@@ -1,13 +1,12 @@
 import * as z from "zod";
 
-import { MAX_QTY_PER_LINE } from "@/core/constants";
 import { authed } from "@/server/guard";
 import { readJson } from "@/server/http";
 import { addToCart } from "@/server/services/cart";
 
 const AddItem = z.object({
   dish_id: z.string().min(1).max(20),
-  quantity: z.number().int().min(1).max(MAX_QTY_PER_LINE).default(1),
+  quantity: z.number().int().min(1).default(1),
   replace_cart: z.boolean().optional(),
 });
 

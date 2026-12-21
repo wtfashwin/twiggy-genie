@@ -1,5 +1,3 @@
-import { TRAVEL_MINUTES_PER_KM } from "./constants";
-
 export interface LatLng {
   lat: number;
   lng: number;
@@ -16,8 +14,8 @@ export function haversineKm(a: LatLng, b: LatLng): number {
   return EARTH_DIAMETER_KM * Math.asin(Math.sqrt(h));
 }
 
-export function travelMinutes(distanceKm: number): number {
-  return Math.ceil(distanceKm * TRAVEL_MINUTES_PER_KM);
+export function travelMinutes(distanceKm: number, minutesPerKm: number): number {
+  return Math.ceil(distanceKm * minutesPerKm);
 }
 
 export interface EtaBreakdown {
@@ -29,10 +27,10 @@ export interface EtaBreakdown {
 }
 
 /** Delivery ETA = prep time + distance-based travel time. One function for search, preview and tracking. */
-export function computeEta(prepMinutes: readonly number[], from: LatLng, to: LatLng): EtaBreakdown {
+export function computeEta(prepMinutes: readonly number[], from: LatLng, to: LatLng, minutesPerKm: number): EtaBreakdown {
   const prep = prepMinutes.length > 0 ? Math.max(...prepMinutes) : 0;
   const distance = haversineKm(from, to);
-  const travel = travelMinutes(distance);
+  const travel = travelMinutes(distance, minutesPerKm);
   return {
     prepMinutes: prep,
     travelMinutes: travel,

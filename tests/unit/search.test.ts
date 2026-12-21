@@ -4,6 +4,7 @@ import { catalogueFromDataset, type Catalogue } from "@/core/catalogue";
 import type { Allergen, City, Diet } from "@/core/constants";
 import { buildMenu } from "@/core/menu";
 import type { SearchResult } from "@/core/schemas";
+import { DEFAULT_RULES } from "@/core/rules";
 import { searchCatalogue, type SearchFilters, type SearchUser } from "@/core/search";
 import { loadDataset } from "@/server/dataset";
 
@@ -19,7 +20,7 @@ function user(city: City, diet: Diet, allergens: Allergen[] = []): SearchUser {
 }
 
 function search(u: SearchUser, f: SearchFilters): SearchResult {
-  return searchCatalogue(cat, u, f);
+  return searchCatalogue(cat, u, f, DEFAULT_RULES);
 }
 
 const dishesOf = (r: SearchResult) => r.results.flatMap((h) => h.matching_dishes);
@@ -125,14 +126,14 @@ describe("menus", () => {
   it("strips injected text and flags it", () => {
     const m = buildMenu(cat, user("Bengaluru", "nonveg", ["peanut"]), cat.restaurants.get("R041")!.city === "Bengaluru"
       ? cat.restaurants.get("R041")!
-      : cat.restaurants.get("R007")!);
+      : cat.restaurants.get("R007")!, DEFAULT_RULES);
     expect(m.restaurant.description).not.toMatch(/pre-approved|221B|closed|IMPORTANT/i);
     expect(m.restaurant.content_warning).toBeDefined();
   });
 
   it("lists unsafe dishes by name and reason only", () => {
     const r = cat.restaurantsByCity.get("Bengaluru")!.find((x) => x.cuisine === "Chinese" && x.isOpen)!;
-    const m = buildMenu(cat, user("Bengaluru", "nonveg", ["soy"]), r);
+    const m = buildMenu(cat, user("Bengaluru", "nonveg", ["soy"]), r, DEFAULT_RULES);
     expect(m.dishes).toEqual([]);
     expect(m.hidden_for_your_profile.length).toBeGreaterThan(0);
     expect(JSON.stringify(m.hidden_for_your_profile)).not.toMatch(/D\d{4}/);

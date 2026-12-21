@@ -2,6 +2,7 @@ import { resolveName } from "@/core/fuzzy";
 import { buildMenu } from "@/core/menu";
 import type { MenuResult, SearchResult } from "@/core/schemas";
 import { searchCatalogue, type SearchFilters } from "@/core/search";
+import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { DomainError } from "@/server/errors";
 
@@ -11,7 +12,7 @@ import { loadUserContext } from "./context";
 /** Search in the user's city, with their diet and allergens always applied. */
 export async function searchForUser(userId: string, filters: SearchFilters): Promise<SearchResult> {
   const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(await getDb(), userId)]);
-  return searchCatalogue(cat, ctx.searchUser, filters);
+  return searchCatalogue(cat, ctx.searchUser, filters, getConfig().rules);
 }
 
 /** A restaurant's menu for this user, by id (R001) or by a name that resolves unambiguously. */
@@ -31,5 +32,5 @@ export async function menuForUser(userId: string, restaurantIdOrName: string): P
       details: { did_you_mean: suggestions },
     });
   }
-  return buildMenu(cat, ctx.searchUser, restaurant);
+  return buildMenu(cat, ctx.searchUser, restaurant, getConfig().rules);
 }

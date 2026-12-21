@@ -1,12 +1,13 @@
 import { asc, eq, sql } from "drizzle-orm";
 
 import type { Catalogue, Dish, Restaurant } from "@/core/catalogue";
-import { DELIVERY_RADIUS_KM, MAX_QTY_PER_LINE, type Allergen, type Diet } from "@/core/constants";
+import type { Allergen, Diet } from "@/core/constants";
 import { isAtLeastAsStrict } from "@/core/diet";
 import { computeEta, haversineKm } from "@/core/eta";
 import { checkDishSafety, describeBlocks } from "@/core/guardrails";
 import { computeTotals, describeReconfirm, reconfirmReasons } from "@/core/pricing";
 import type { CartLine, CartView, ConstraintsResult, ConstraintsView } from "@/core/schemas";
+import { getConfig } from "@/server/config";
 import { getDb, type Executor, type Tx } from "@/server/db/client";
 import { cartItems, carts, type CartConstraints } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
@@ -67,8 +68,9 @@ export interface CartProblem {
 export function cartProblems(cat: Catalogue, ctx: UserContext, restaurant: Restaurant | undefined, items: readonly CartItemRow[]): CartProblem[] {
   const problems: CartProblem[] = [];
   if (!restaurant || items.length === 0) return problems;
+  const { rules } = getConfig();
   if (!restaurant.isOpen) problems.push({ code: "RESTAURANT_CLOSED", message: `${restaurant.name} is closed right now.` });
-  if (restaurant.city !== ctx.city || haversineKm(ctx.location, restaurant) > DELIVERY_RADIUS_KM) {
+  if (restaurant.city !== ctx.city || haversineKm(ctx.location, restaurant) > rules.deliveryRadiusKm) {
     problems.push({ code: "OUT_OF_DELIVERY_AREA", message: `${restaurant.name} does not deliver to the user's address.` });
   }
   for (const item of items) {
@@ -82,7 +84,7 @@ export function cartProblems(cat: Catalogue, ctx: UserContext, restaurant: Resta
     problems.push({ code: "CONSTRAINT_VIOLATION", message: `Total ₹${total} is above the user's limit of ₹${ctx.constraints.maxTotalInr} for this order.` });
   }
   if (ctx.constraints.maxEtaMinutes !== undefined) {
-    const eta = computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location).totalMinutes;
+    const eta = computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location, rules.travelMinutesPerKm).totalMinutes;
     if (eta > ctx.constraints.maxEtaMinutes) {
       problems.push({ code: "CONSTRAINT_VIOLATION", message: `ETA ${eta} minutes is above the user's limit of ${ctx.constraints.maxEtaMinutes} minutes.` });
     }
@@ -94,12 +96,13 @@ export function buildCartView(cat: Catalogue, ctx: UserContext, cart: CartRow | 
   const restaurant = cart?.restaurantId && items.length > 0 ? cat.restaurants.get(cart.restaurantId) : undefined;
   const lines = items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty));
   const { totalInr } = computeTotals(lines.map((l) => ({ priceInr: l.price_inr, qty: l.qty })));
+  const { rules } = getConfig();
   const budget = ctx.profile.budgetInr ?? undefined;
-  const reasons = reconfirmReasons(totalInr, budget);
+  const reasons = reconfirmReasons(totalInr, budget, rules.highValueThresholdInr);
   const problems = cartProblems(cat, ctx, restaurant, items);
   const notes = problems.map((p) => `${p.message} Fix this before preview_order.`);
-  if (reasons.length > 0) notes.push(`place_order will ask for a second confirmation: ${describeReconfirm(totalInr, budget, reasons)}.`);
-  const eta = restaurant ? computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location) : undefined;
+  if (reasons.length > 0) notes.push(`place_order will ask for a second confirmation: ${describeReconfirm(totalInr, budget, reasons, rules.highValueThresholdInr)}.`);
+  const eta = restaurant ? computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location, rules.travelMinutesPerKm) : undefined;
   return {
     ...(restaurant
       ? {
@@ -119,8 +122,8 @@ export function buildCartView(cat: Catalogue, ctx: UserContext, cart: CartRow | 
       : {}),
     ...(budget !== undefined ? { budget_inr: budget } : {}),
     within_budget: budget === undefined || totalInr <= budget,
-    high_value: reasons.includes("above_2000"),
-    reconfirmation_needed_for: reasons.map((r) => describeReconfirm(totalInr, budget, [r])),
+    high_value: reasons.includes("high_value"),
+    reconfirmation_needed_for: reasons.map((r) => describeReconfirm(totalInr, budget, [r], rules.highValueThresholdInr)),
     constraints: constraintsView(ctx.constraints),
     version: cart?.version ?? 0,
     notes,
@@ -162,7 +165,7 @@ export function assertCanAdd(cat: Catalogue, ctx: UserContext, dish: Dish): Rest
       details: { restaurant_id: restaurant.id },
     });
   }
-  if (restaurant.city !== ctx.city || haversineKm(ctx.location, restaurant) > DELIVERY_RADIUS_KM) {
+  if (restaurant.city !== ctx.city || haversineKm(ctx.location, restaurant) > getConfig().rules.deliveryRadiusKm) {
     throw new DomainError("OUT_OF_DELIVERY_AREA", `${restaurant.name} does not deliver to the user's address in ${ctx.city}.`, {
       hint: "Search again: search_restaurants only returns restaurants that deliver to the user.",
       details: { restaurant_id: restaurant.id },
@@ -183,7 +186,7 @@ function assertWithinConstraints(cat: Catalogue, ctx: UserContext, restaurant: R
   }
   const etaLimit = ctx.constraints.maxEtaMinutes;
   if (etaLimit !== undefined) {
-    const eta = computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location).totalMinutes;
+    const eta = computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location, getConfig().rules.travelMinutesPerKm).totalMinutes;
     if (eta > etaLimit) {
       throw new DomainError("CONSTRAINT_VIOLATION", `That would make the ETA ${eta} minutes, above the user's limit of ${etaLimit} minutes.`, {
         hint: "Pick a dish with a shorter prep time or a closer restaurant, or ask the user whether to relax the limit.",
@@ -234,8 +237,9 @@ export async function addToCart(userId: string, input: { dishId: string; quantit
     }
     const existing = items.find((i) => i.dishId === dish.id);
     const qty = (existing?.qty ?? 0) + input.quantity;
-    if (qty > MAX_QTY_PER_LINE) {
-      throw new DomainError("QUANTITY_LIMIT", `At most ${MAX_QTY_PER_LINE} of one dish per order.`, { details: { dish_id: dish.id, quantity_in_cart: existing?.qty ?? 0 } });
+    const { maxQtyPerLine } = getConfig().rules;
+    if (qty > maxQtyPerLine) {
+      throw new DomainError("QUANTITY_LIMIT", `At most ${maxQtyPerLine} of one dish per order.`, { details: { dish_id: dish.id, quantity_in_cart: existing?.qty ?? 0 } });
     }
     const next = [...items.filter((i) => i.dishId !== dish.id), { dishId: dish.id, qty }];
     assertWithinConstraints(cat, ctx, restaurant, next);
@@ -262,8 +266,9 @@ export async function updateCartItem(userId: string, input: { dishId: string; qu
         hint: "Call view_cart to see the dish_ids in the cart, or add_to_cart to add a new dish.",
       });
     }
-    if (input.quantity > MAX_QTY_PER_LINE) {
-      throw new DomainError("QUANTITY_LIMIT", `At most ${MAX_QTY_PER_LINE} of one dish per order.`);
+    const { maxQtyPerLine } = getConfig().rules;
+    if (input.quantity > maxQtyPerLine) {
+      throw new DomainError("QUANTITY_LIMIT", `At most ${maxQtyPerLine} of one dish per order.`);
     }
     if (input.quantity === 0) {
       await tx.delete(cartItems).where(sql`${cartItems.userId} = ${userId} and ${cartItems.dishId} = ${id}`);

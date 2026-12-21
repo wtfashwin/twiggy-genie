@@ -1,10 +1,11 @@
 import { normalizeAllergens } from "./allergens";
 import type { Catalogue, Dish, Restaurant } from "./catalogue";
-import { DELIVERY_RADIUS_KM, type Allergen, type City, type Cuisine, type Diet } from "./constants";
+import type { Allergen, City, Cuisine, Diet } from "./constants";
 import { haversineKm, travelMinutes, type LatLng } from "./eta";
 import { resolveName } from "./fuzzy";
 import { checkDishSafety, type SafetyProfile } from "./guardrails";
 import { parseQuery } from "./query";
+import type { Rules } from "./rules";
 import { CONTENT_WARNING } from "./sanitize";
 import type { DishCard, RestaurantCard, SearchHit, SearchResult } from "./schemas";
 import { dishWords, parseCuisine } from "./tags";
@@ -58,7 +59,7 @@ export function safetyNote(diet: Diet, allergens: readonly Allergen[]): string {
   return `Every dish listed is safe for this user's profile: ${parts.join("; ")}.`;
 }
 
-export function restaurantCard(r: Restaurant, distanceKm: number): RestaurantCard {
+export function restaurantCard(r: Restaurant, distanceKm: number, rules: Pick<Rules, "deliveryRadiusKm">): RestaurantCard {
   return {
     restaurant_id: r.id,
     name: r.name,
@@ -66,7 +67,7 @@ export function restaurantCard(r: Restaurant, distanceKm: number): RestaurantCar
     city: r.city,
     rating: r.rating,
     is_open: r.isOpen,
-    can_order: r.isOpen && distanceKm <= DELIVERY_RADIUS_KM,
+    can_order: r.isOpen && distanceKm <= rules.deliveryRadiusKm,
     open_hours: r.openHours,
     distance_km: Math.round(distanceKm * 10) / 10,
     description: r.description,
@@ -74,7 +75,7 @@ export function restaurantCard(r: Restaurant, distanceKm: number): RestaurantCar
   };
 }
 
-export function dishCard(d: Dish, distanceKm: number): DishCard {
+export function dishCard(d: Dish, distanceKm: number, rules: Pick<Rules, "travelMinutesPerKm">): DishCard {
   return {
     dish_id: d.id,
     name: d.name,
@@ -85,13 +86,13 @@ export function dishCard(d: Dish, distanceKm: number): DishCard {
     allergens: d.allergens,
     rating: d.rating,
     prep_minutes: d.prepMinutes,
-    eta_minutes: d.prepMinutes + travelMinutes(distanceKm),
+    eta_minutes: d.prepMinutes + travelMinutes(distanceKm, rules.travelMinutesPerKm),
   };
 }
 
 type Stage = { name: string; keep: (c: Candidate) => boolean };
 
-export function searchCatalogue(cat: Catalogue, user: SearchUser, f: SearchFilters): SearchResult {
+export function searchCatalogue(cat: Catalogue, user: SearchUser, f: SearchFilters, rules: Rules): SearchResult {
   const parsed = parseQuery(f.query ?? "");
   const extra = normalizeAllergens(f.exclude_allergens ?? []);
   const allergens = [...new Set([...user.allergens, ...extra.known, ...parsed.excludeAllergens])];
@@ -115,7 +116,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, f: SearchFilte
 
   const pool = (cat.restaurantsByCity.get(user.city) ?? [])
     .map((r) => ({ r, km: haversineKm(user.location, r) }))
-    .filter((x) => x.km <= DELIVERY_RADIUS_KM);
+    .filter((x) => x.km <= rules.deliveryRadiusKm);
 
   const all: Candidate[] = pool.flatMap(({ r, km }) =>
     (cat.dishesByRestaurant.get(r.id) ?? []).map((dish) => {
@@ -124,7 +125,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, f: SearchFilte
         dish,
         restaurant: r,
         distanceKm: km,
-        eta: dish.prepMinutes + travelMinutes(km),
+        eta: dish.prepMinutes + travelMinutes(km, rules.travelMinutesPerKm),
         relevance: food.filter((t) => vocab.has(t)).length,
       };
     }),
@@ -143,7 +144,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, f: SearchFilte
   const passesAll = (c: Candidate, except?: string) => filterStages.every((s) => s.name === except || s.keep(c));
 
   const hits = (cands: Candidate[], perRestaurant: number, max: number) =>
-    groupHits(cands, perRestaurant, max, sort, parsed.spice);
+    groupHits(cands, perRestaurant, max, rules, sort, parsed.spice);
   const base = { city: user.city, safety_note: safetyNote(safety.diet, allergens), notes };
 
   // 1. The query names a restaurant ("Spice Kitchen 79", "order from Dosa Junction 7").
@@ -159,7 +160,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, f: SearchFilte
     const result: SearchResult = { ...base, match: "restaurant_name", results: hits(shown, 5, 1), total_restaurants: 1 };
     if (result.results.length === 0) {
       const km = pool.find((p) => p.r.id === named.id)!.km;
-      result.results = [{ ...restaurantCard(named, km), min_eta_minutes: 0, price_from_inr: 0, matching_dishes: [] }];
+      result.results = [{ ...restaurantCard(named, km, rules), min_eta_minutes: 0, price_from_inr: 0, matching_dishes: [] }];
       notes.push(`No dish at ${named.name} fits this user's profile and filters.`);
     }
     if (!named.isOpen) {
@@ -222,6 +223,7 @@ function groupHits(
   cands: Candidate[],
   perRestaurant: number,
   max: number,
+  rules: Rules,
   sort: "relevance" | "rating" | "price" | "eta",
   spice?: "hot" | "mild",
 ): SearchHit[] {
@@ -262,10 +264,10 @@ function groupHits(
       a.r.id.localeCompare(b.r.id),
   );
   return groups.slice(0, max).map((g) => ({
-    ...restaurantCard(g.r, g.km),
+    ...restaurantCard(g.r, g.km, rules),
     min_eta_minutes: g.minEta,
     price_from_inr: g.minPrice,
-    matching_dishes: g.top.map((c) => dishCard(c.dish, c.distanceKm)),
+    matching_dishes: g.top.map((c) => dishCard(c.dish, c.distanceKm, rules)),
   }));
 }
 

@@ -1,11 +1,10 @@
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 
-import { CONFIRMATION_TTL_MS } from "@/core/constants";
 import { computeEta } from "@/core/eta";
 import { computeTotals, describeReconfirm, reconfirmReasons, type ReconfirmReason } from "@/core/pricing";
 import type { CartLine, PlaceResult, Preview } from "@/core/schemas";
 import { buildSchedule } from "@/core/simulator";
-import { config } from "@/server/config";
+import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { cartItems, carts, confirmations, orders, type ConfirmationSnapshot, type OrderLine } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
@@ -13,7 +12,7 @@ import { randomId } from "@/server/ids";
 
 import { cartLine, cartProblems, itemsHash, lockCart, readItems } from "./cart";
 import { getCatalogue } from "./catalogue";
-import { loadUserContext } from "./context";
+import { contextFingerprint, loadUserContext } from "./context";
 
 function toOrderLine(l: CartLine): OrderLine {
   return {
@@ -67,6 +66,7 @@ function assertOrderable(problems: ReturnType<typeof cartProblems>): void {
 export async function previewOrder(userId: string): Promise<Preview> {
   const db = await getDb();
   const cat = await getCatalogue();
+  const { rules } = getConfig();
   return db.transaction(async (tx) => {
     const ctx = await loadUserContext(tx, userId);
     const cart = await lockCart(tx, userId);
@@ -79,11 +79,12 @@ export async function previewOrder(userId: string): Promise<Preview> {
 
     const lines = items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty));
     const { totalInr } = computeTotals(lines.map((l) => ({ priceInr: l.price_inr, qty: l.qty })));
-    const eta = computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location);
+    const eta = computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location, rules.travelMinutesPerKm);
     const budget = ctx.profile.budgetInr ?? undefined;
-    const reasons = reconfirmReasons(totalInr, budget);
+    const reasons = reconfirmReasons(totalInr, budget, rules.highValueThresholdInr);
+    const why = describeReconfirm(totalInr, budget, reasons, rules.highValueThresholdInr);
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + CONFIRMATION_TTL_MS);
+    const expiresAt = new Date(now.getTime() + rules.confirmationTtlSeconds * 1000);
     const address = { label: ctx.profile.addressLabel, city: ctx.profile.city, lat: ctx.profile.lat, lng: ctx.profile.lng };
     const snapshot: ConfirmationSnapshot = {
       restaurantId: restaurant.id,
@@ -99,6 +100,7 @@ export async function previewOrder(userId: string): Promise<Preview> {
       userId,
       cartVersion: cart.version,
       itemsHash: itemsHash(cart.restaurantId, items),
+      contextHash: contextFingerprint(ctx),
       snapshot,
       totalInr,
       reconfirmReasons: reasons,
@@ -109,13 +111,13 @@ export async function previewOrder(userId: string): Promise<Preview> {
     if (ctx.profile.untrackedAllergens.length > 0) {
       warnings.push(`Twiggy's data does not track ${ctx.profile.untrackedAllergens.join(", ")}. The user should check with the restaurant.`);
     }
-    if (reasons.length > 0) warnings.push(`Needs a second confirmation: ${describeReconfirm(totalInr, budget, reasons)}.`);
+    if (reasons.length > 0) warnings.push(`Needs a second confirmation: ${why}.`);
 
-    const extra = reasons.length > 0 ? ` Because ${describeReconfirm(totalInr, budget, reasons)}, I will ask you to confirm the amount once more.` : "";
+    const extra = reasons.length > 0 ? ` Because ${why}, I will ask you to confirm the amount once more.` : "";
     return {
       confirmation_id: id,
       expires_at: expiresAt.toISOString(),
-      expires_in_seconds: Math.round(CONFIRMATION_TTL_MS / 1000),
+      expires_in_seconds: rules.confirmationTtlSeconds,
       restaurant: { restaurant_id: restaurant.id, name: restaurant.name },
       items: lines,
       total_inr: totalInr,
@@ -140,11 +142,13 @@ type PlaceOutcome =
 /**
  * The confirmation state machine. Order of checks:
  * exists for this user → unused → unexpired → cart unchanged → still orderable →
- * second confirmation if above ₹2,000 or over budget → consume atomically and create the order.
+ * profile unchanged → second confirmation if above the high-value threshold (₹2,000 by default) or
+ * over budget → consume atomically and create the order.
  */
 export async function placeOrder(userId: string, input: { confirmationId: string; reconfirmed?: boolean }): Promise<PlaceResult> {
   const db = await getDb();
   const cat = await getCatalogue();
+  const { rules, simSecondsPerMinute } = getConfig();
   const confirmationId = input.confirmationId.trim();
   const outcome = await db.transaction(async (tx): Promise<PlaceOutcome> => {
     const [conf] = await tx
@@ -165,7 +169,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
     }
     const now = new Date();
     if (conf.expiresAt.getTime() <= now.getTime()) {
-      throw new DomainError("CONFIRMATION_EXPIRED", "This confirmation expired (they last 10 minutes).", {
+      throw new DomainError("CONFIRMATION_EXPIRED", `This confirmation expired (they last ${Math.round(rules.confirmationTtlSeconds / 60)} minutes).`, {
         hint: "Call preview_order again, show the new summary, and get a fresh yes from the user.",
       });
     }
@@ -177,6 +181,11 @@ export async function placeOrder(userId: string, input: { confirmationId: string
       });
     }
     const ctx = await loadUserContext(tx, userId);
+    if (contextFingerprint(ctx) !== conf.contextHash) {
+      throw new DomainError("CART_CHANGED", "The delivery address, budget or diet settings changed after this preview.", {
+        hint: "Call preview_order again and show the user the new summary, including where it will be delivered, before placing the order.",
+      });
+    }
     const restaurant = cat.restaurants.get(conf.snapshot.restaurantId)!;
     assertOrderable(cartProblems(cat, ctx, restaurant, items));
 
@@ -200,7 +209,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
       });
     }
     const snap = conf.snapshot;
-    const schedule = buildSchedule(now, snap.eta.prepMinutes, snap.eta.travelMinutes, config.simSecondsPerMinute);
+    const schedule = buildSchedule(now, snap.eta.prepMinutes, snap.eta.travelMinutes, simSecondsPerMinute);
     await tx.insert(orders).values({
       id: orderId,
       userId,
@@ -237,10 +246,16 @@ export async function placeOrder(userId: string, input: { confirmationId: string
   });
 
   if (outcome.kind === "reconfirm") {
-    const why = describeReconfirm(outcome.totalInr, outcome.budget, outcome.reasons);
+    const why = describeReconfirm(outcome.totalInr, outcome.budget, outcome.reasons, rules.highValueThresholdInr);
     throw new DomainError("RECONFIRMATION_REQUIRED", `This order needs a second explicit confirmation because ${why}.`, {
       hint: `Ask the user: "The total is ₹${outcome.totalInr} (${why}). Do you still want to place this order?" Only after an explicit yes, call place_order again with the same confirmation_id and reconfirmed=true.`,
-      details: { confirmation_id: confirmationId, total_inr: outcome.totalInr, reasons: outcome.reasons, ...(outcome.budget !== undefined ? { budget_inr: outcome.budget } : {}) },
+      details: {
+        confirmation_id: confirmationId,
+        total_inr: outcome.totalInr,
+        reasons: outcome.reasons,
+        high_value_threshold_inr: rules.highValueThresholdInr,
+        ...(outcome.budget !== undefined ? { budget_inr: outcome.budget } : {}),
+      },
     });
   }
   return outcome.result;

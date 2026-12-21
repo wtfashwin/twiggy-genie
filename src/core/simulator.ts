@@ -64,6 +64,18 @@ export function refundShare(status: OrderStatus): 0 | 0.5 | 1 {
   return 0;
 }
 
+/**
+ * Milliseconds until the derived view can next change: the next simulated-minute boundary
+ * before delivery. Every status time is a whole number of simulated minutes after placement,
+ * so status changes land on these boundaries too. 0 once delivered.
+ */
+export function msUntilNextChange(schedule: Schedule, now: Date): number {
+  const minuteMs = schedule.secondsPerSimMinute * 1000;
+  const msLeft = new Date(schedule.deliveredAt).getTime() - now.getTime();
+  if (msLeft <= 0) return 0;
+  return msLeft % minuteMs || minuteMs;
+}
+
 export function deriveStatus(schedule: Schedule, now: Date, cancelledAt?: Date | null): DerivedStatus {
   const effectiveNow = cancelledAt && cancelledAt.getTime() < now.getTime() ? cancelledAt : now;
   const reached = lifecycleAt(schedule, effectiveNow);
