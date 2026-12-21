@@ -225,6 +225,8 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         activeTools: asked >= 1 ? (Object.keys(modelTools) as Array<keyof typeof tools>) : undefined,
         stopWhen: [isStepCount(genie.maxSteps), hasToolCall("ask_user")],
         abortSignal: opts.abortSignal,
+        // On expiry the SDK aborts with a TimeoutError and rejects the result promises, so the turn ends in onError.
+        timeout: { totalMs: genie.turnTimeoutMs },
       });
       // The outer stream owns start/finish, so per-turn stats can ride along as message metadata.
       writer.merge(toUIMessageStream({ stream: result.stream, sendStart: false, sendFinish: false, sendReasoning: false }));
@@ -244,7 +246,9 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
     },
     onError: (error) => {
       console.error("genie turn failed", error);
-      return "Genie hit a problem. Please try again.";
+      return error instanceof DOMException && error.name === "TimeoutError"
+        ? "Genie took too long to answer. Please try again."
+        : "Genie hit a problem. Please try again.";
     },
     onEnd: async () => {
       await mcp.close();

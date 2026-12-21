@@ -66,6 +66,8 @@ const EnvSchema = z.object({
   // Genie agent.
   GENIE_MAX_STEPS: int(10, 2, 50),
   GENIE_MAX_HISTORY_MESSAGES: int(40, 4, 400),
+  // A turn the model has not finished by then ends with a clear message, before the chat route's 120 s limit.
+  GENIE_TURN_TIMEOUT_SECONDS: num(90, 1, 110),
   // Live order tracking (server-sent events). The stream must end before the route's 60 s limit.
   TRACKING_RECHECK_SECONDS: num(5, 1, 60),
   TRACKING_STREAM_SECONDS: int(50, 5, 55),
@@ -102,7 +104,7 @@ export interface Config {
     chatUser: RateLimit;
     chatGlobal: RateLimit;
   };
-  genie: { maxSteps: number; maxHistoryMessages: number };
+  genie: { maxSteps: number; maxHistoryMessages: number; turnTimeoutMs: number };
   tracking: { recheckMs: number; streamMs: number };
   telemetry: { toolLogSampleRate: number };
   retention: { toolCallsDays: number; confirmationsDays: number; evalUsersDays: number; batchSize: number };
@@ -139,7 +141,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       chatUser: e.RATE_LIMIT_CHAT_USER,
       chatGlobal: e.RATE_LIMIT_CHAT_GLOBAL,
     },
-    genie: { maxSteps: e.GENIE_MAX_STEPS, maxHistoryMessages: e.GENIE_MAX_HISTORY_MESSAGES },
+    genie: { maxSteps: e.GENIE_MAX_STEPS, maxHistoryMessages: e.GENIE_MAX_HISTORY_MESSAGES, turnTimeoutMs: e.GENIE_TURN_TIMEOUT_SECONDS * 1000 },
     tracking: { recheckMs: e.TRACKING_RECHECK_SECONDS * 1_000, streamMs: e.TRACKING_STREAM_SECONDS * 1_000 },
     telemetry: { toolLogSampleRate: e.TOOL_LOG_SAMPLE_RATE },
     retention: {

@@ -6,6 +6,7 @@ import { DefaultChatTransport, generateText, isStepCount, readUIMessageStream, t
 import { toolError, toolView, type McpResult } from "@/components/chat/parts";
 import type { TurnMetadata } from "@/server/agent/genie";
 import { resolveModel } from "@/server/agent/models";
+import { getConfig } from "@/server/config";
 
 import type { Intent, Session, ToolRecord, TurnRecord, UserAct } from "./types";
 
@@ -71,7 +72,8 @@ export function genieSession(base: string, token: string, opts: { model?: string
         chatId: "eval",
         messageId: undefined,
         messages,
-        abortSignal: AbortSignal.timeout(180_000),
+        // The server ends a turn at GENIE_TURN_TIMEOUT_SECONDS; this only catches a server that never answers.
+        abortSignal: AbortSignal.timeout(getConfig().genie.turnTimeoutMs + 30_000),
       });
       let assistant: UIMessage | undefined;
       for await (const m of readUIMessageStream({ stream })) assistant = m;
@@ -127,7 +129,9 @@ export async function bareSession(base: string, token: string, modelId: string):
     async send(text: string, act: UserAct): Promise<TurnRecord> {
       history.push({ role: "user", content: text });
       const started = performance.now();
-      const result = await generateText({ model: model.model, instructions, messages: history, tools, stopWhen: isStepCount(12) });
+      // The same step budget and time limit as Genie, so the two agents are compared on equal terms.
+      const { maxSteps, turnTimeoutMs } = getConfig().genie;
+      const result = await generateText({ model: model.model, instructions, messages: history, tools, stopWhen: isStepCount(maxSteps), timeout: { totalMs: turnTimeoutMs } });
       const latencyMs = performance.now() - started;
       history.push(...result.response.messages);
       const records = result.steps.flatMap((step) => step.toolResults.map((r) => record(r.toolName, r.input, r.output, false)));
