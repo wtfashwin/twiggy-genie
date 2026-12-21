@@ -27,11 +27,13 @@ flowchart LR
 
 ## Request flows
 
-**A third-party agent orders over MCP.** `/mcp` checks the bearer token (SHA-256 hash lookup, cached per instance), applies the per-token rate limit, then serves the request with a fresh stateless MCP server bound to that user. Typical order: `search_restaurants` → `get_menu` → `add_to_cart` → `preview_order` → the user says yes → `place_order(confirmation_id)` → `track_order`.
+**A third-party agent orders over MCP.** `/mcp` checks the bearer token (SHA-256 hash lookup, cached per instance), applies the per-token rate limit, then serves the request with a fresh stateless MCP server bound to that user. A missing or bad token gets 401 with `WWW-Authenticate: Bearer realm="twiggy"` and a JSON body. The server publishes no OAuth discovery metadata, so clients such as Cursor keep sending the configured header. Typical order: `search_restaurants` → `get_menu` → `add_to_cart` → `preview_order` → the user says yes → `place_order(confirmation_id)` → `track_order`.
 
-**Genie.** `/api/chat` authenticates the session and loads the user's state. If a preview is on screen and the message is a plain yes, code places the order without calling the model. Otherwise the model runs with every MCP tool except `place_order`, plus `ask_user`. Genie's MCP client calls the same handler in-process, so it gets the same guardrails as any outside client with no network hop and no extra token.
+**Genie.** `/api/chat` authenticates the session and loads the user's state. If a preview is on screen and the message is a plain yes, code places the order without calling the model. Otherwise the model runs with every MCP tool except `place_order`, plus `ask_user`. Genie's MCP client calls the same handler in-process: same tools, same service-level guardrails, no network hop and no extra token. It skips the bearer check and the per-token limit; the per-user and global chat limits apply instead.
 
-**Live tracking.** `GET /api/orders/:id/events` streams status over Server-Sent Events. Status comes from a schedule fixed when the order is placed, so the stream sleeps until the next simulated minute instead of polling. It re-reads the order row only while a cancellation is still possible, and closes before the function time limit; the browser reconnects on its own.
+**Live tracking.** `GET /api/orders/:id/events` streams status over Server-Sent Events. Status comes from a schedule fixed when the order is placed, so the stream computes it from the clock: it sleeps until the next simulated minute, waking at least every `TRACKING_RECHECK_SECONDS` (default 5). It re-reads the order row on those wake-ups only while a cancellation is still possible, so a cancellation made elsewhere appears within that interval. It closes before the function time limit; the browser reconnects on its own.
+
+**Delivery address.** The user sets it at signup or on the profile page, choosing a locality preset in their city. Only a web session can change it: an API token gets 403 there, and no MCP tool accepts an address. The address is part of the preview fingerprint, so changing it voids open previews, and each order stores a snapshot of the address it was placed with.
 
 ## Confirmation state machine
 
@@ -73,7 +75,7 @@ ETA everywhere is the longest prep time in the cart plus `ceil(distance_km × TR
 
 ## Guardrails, outermost first
 
-1. **Data loading.** Restaurant descriptions pass through `sanitize.ts`: Unicode normalisation, invisible characters removed, and every sentence addressed to an AI assistant dropped. Names carrying instructions are replaced whole. The listing gets a `content_warning` flag.
+1. **Data loading.** Restaurant descriptions pass through `sanitize.ts`: Unicode normalisation (NFKC), invisible characters removed, then any sentence that matches one of its patterns for instructions aimed at AI assistants is dropped. Names that match are replaced whole, and the listing gets a `content_warning` flag. This is pattern matching, not understanding: it over-blocks on purpose (any sentence about a delivery address goes) and a rewording that avoids every pattern would get through. That is why it is only the first of six layers; none of the server checks below rely on it.
 2. **No address parameter.** No tool accepts a delivery address; orders go to the profile address.
 3. **Profile rules in services.** Diet and allergens filter search and menus and are re-checked at add, preview and place time. Per-order limits from `set_cart_constraints` can only tighten.
 4. **Confirmation state machine** (above), including the second confirmation above the high-value threshold or over budget.
@@ -103,13 +105,13 @@ Assumed peak (estimate, not measured): 5% of 100,000 users active in the busiest
 |---|---|---|
 | Compute | Stateless functions; MCP runs stateless, so any instance serves any request. | Scales out on Vercel with no session affinity. |
 | Catalogue | 120 restaurants and 3,000 dishes held in memory per instance, indexed by city. A search scans one city (about 500 dishes) and sorts the matches. | No database read for search or menus. |
-| Auth | Token hash lookup on a unique index, cached per instance for `TOKEN_CACHE_TTL_SECONDS`. Malformed tokens are rejected before the database. | At most one indexed read per token per minute per instance. |
+| Auth | Token hash lookup on a unique index, cached per instance for `TOKEN_CACHE_TTL_SECONDS`. Malformed tokens are rejected before the database. A cache miss also schedules a `last_used_at` update after the response. | At most one indexed read and one deferred write per token per minute per instance. |
 | Rate limits | One upsert per check on a fixed window, per token, per user or per IP. The global chat budget is one row. | About 17 writes per second spread across keys. |
-| Writes | Cart changes, one confirmation per preview, one order per place, each a short transaction on per-user rows. No hot rows. | Low single-digit transactions per second for orders. |
+| Writes | Cart changes, one confirmation per preview, one order per place, each a short transaction on per-user rows. The one row every user shares is the global chat counter. | Low single-digit transactions per second for orders; the shared counter takes at most 0.4 writes per second at its default 1,500/hour cap. |
 | Logging | Tool-call rows written after the response; sampling configurable. | Up to 17 inserts per second at sample rate 1. |
 | Growth | Daily job (`/api/cron/cleanup`) deletes expired rows in bounded batches with indexes on every filter it uses. | Tables stay proportional to active data. |
 | Connections | `pg` pool per instance (`DATABASE_POOL_MAX`) on Neon's pooled endpoint. | Many instances share PgBouncer's pool. |
-| Live tracking | One stream per watched order, sleeping between simulated minutes; database reads only while cancellation is possible. | Most streams make no database reads after dispatch. |
+| Live tracking | One stream per watched order, waking at each simulated minute or every `TRACKING_RECHECK_SECONDS`; database reads only while cancellation is possible. | At most one read per 5 s per stream before dispatch, none after. |
 
 **Known limits and the next step for each:**
 
@@ -123,7 +125,7 @@ Assumed peak (estimate, not measured): 5% of 100,000 users active in the busiest
 
 | Plan | Built | Why |
 |---|---|---|
-| Genie calls `/mcp` over HTTP with a signed short-lived token | Genie calls the same MCP handler in-process | Same tools and guardrails, no network hop, no extra secret. |
+| Genie calls `/mcp` over HTTP with a signed short-lived token | Genie calls the same MCP handler in-process | Same tools and service guardrails, no network hop, no extra secret. Chat limits replace the per-token limit. |
 | `order_events` table written as transitions are observed | Status derived from the schedule on read | One source of truth; nothing to backfill or reconcile. |
 | Constants for the threshold, TTL, radius and travel speed | `Rules` from validated config, defaults from the brief | Changeable per deployment without code edits; tests cover non-default values. |
-| SSE checks the database every 2 seconds | Sleeps until the next simulated minute | Far fewer reads with the same freshness. |
+| SSE checks the database every 2 seconds | Status from the clock; the database is re-read every 5 s only while the order can be cancelled | Same status freshness, about 2.5 times fewer reads before dispatch and none after. A cancellation made elsewhere can take up to 5 s to appear. |

@@ -80,8 +80,12 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
       },
       {
         id: "M2.5",
-        claim: "Cancel before dispatch, with a refund",
-        tests: ["order lifecycle > refunds in full before preparing starts", "simulator > freezes the timeline at cancellation"],
+        claim: "Cancel before dispatch: full refund before preparing, 50% while preparing, refused once out for delivery",
+        tests: [
+          "order lifecycle > refunds in full before preparing starts",
+          "order lifecycle > refunds half while preparing, and refuses once the order is out for delivery",
+          "simulator > freezes the timeline at cancellation",
+        ],
       },
     ],
   },
@@ -110,7 +114,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
       { id: "M3.4", claim: "Grader contract: POST /api/eval/token returns 200 {token}, usable as the bearer token", tests: ["POST /api/eval/token (grader contract)"] },
       {
         id: "M3.5",
-        claim: "Works from real MCP clients: the official TypeScript client in every integration test; other clients checked by hand",
+        claim: "Works from real MCP clients: the official TypeScript client in the MCP integration tests; other clients checked by hand",
         tests: ["MCP transport and auth > lists the 12 tools, each with typed input and output schemas and no address parameter"],
         manual: "`pnpm smoke <url>` (TypeScript SDK v1), `scripts/spike` clients (SDK v2, Python SDK), MCP Inspector CLI",
       },
@@ -141,9 +145,9 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
       },
       {
         id: "M4.4",
-        claim: "Multi-turn edits (\"make it two\", \"swap the paneer\") on the same cart",
-        tests: ["Genie agent > keeps code-placed orders out of the model's history"],
-        manual: "`pnpm eval` with a model key",
+        claim: "Multi-turn edits (\"make it two\", \"swap the paneer\"): the server side is tested (an edit voids the open preview); the model's handling needs a live model",
+        tests: ["confirmation state machine > voids the confirmation when the cart changes after the preview"],
+        manual: "/chat with a model key",
       },
     ],
   },

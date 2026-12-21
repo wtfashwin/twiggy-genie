@@ -5,7 +5,7 @@ import type { Catalogue, Dish } from "@/core/catalogue";
 import type { CartView, OrderView, PlaceResult, Preview, SearchResult } from "@/core/schemas";
 import { eq } from "drizzle-orm";
 
-import { resetConfig } from "@/server/config";
+import { getConfig, resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { profiles } from "@/server/db/schema";
 import { getCatalogue } from "@/server/services/catalogue";
@@ -315,6 +315,22 @@ describe("order lifecycle", () => {
     const { userId } = (await verifyApiToken(token))!;
     await (await getDb()).update(profiles).set({ city: "Pune" }).where(eq(profiles.userId, userId));
     expect((await expectOk<Usuals>(client, "get_profile")).usuals[0]!.can_order).toBe(false);
+  });
+
+  it("refunds half while preparing, and refuses once the order is out for delivery", async () => {
+    const client = await user({ diet: "nonveg" });
+    const place = async () => {
+      const { confirmation_id } = await previewed(client, dishIn("Bengaluru", () => true));
+      return expectOk<PlaceResult>(client, "place_order", { confirmation_id });
+    };
+    const first = await place();
+    const second = await place();
+    const minute = getConfig().simSecondsPerMinute * 1000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 3 * minute); // PREPARING
+    expect(await expectOk<{ refund_percent: number }>(client, "cancel_order", { order_id: first.order_id })).toMatchObject({ refund_percent: 50 });
+    vi.setSystemTime(Date.now() + 60 * minute); // delivered
+    expect((await expectError(client, "cancel_order", { order_id: second.order_id })).code).toBe("CANNOT_CANCEL");
   });
 
   it("refunds in full before preparing starts", async () => {

@@ -16,7 +16,8 @@
     "smoke": "tsx scripts/smoke.ts",
     "eval": "tsx evals/run.ts",
     "check": "pnpm typecheck && pnpm lint && pnpm rubric",
-    "rubric": "vitest run --reporter=default --reporter=json --outputFile.json=.data/vitest.json && tsx scripts/rubric.ts .data/vitest.json"
+    "rubric": "vitest run --reporter=default --reporter=json --outputFile.json=.data/vitest.json && tsx scripts/rubric.ts .data/vitest.json",
+    "bench": "tsx scripts/bench.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",

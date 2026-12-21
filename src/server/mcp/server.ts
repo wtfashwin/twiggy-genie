@@ -110,7 +110,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
         min_spice: z.number().int().min(0).max(5).optional().describe("Minimum spice level, 0 (none) to 5 (very hot). 'Spicy' usually means 3 or more"),
         max_spice: z.number().int().min(0).max(5).optional().describe("Maximum spice level, 0 to 5. 'Mild' usually means 2 or less"),
         exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe(`Allergens to avoid in addition to the profile: ${ALLERGEN_LIST}`),
-        sort: z.enum(["relevance", "rating", "price", "eta"]).optional(),
+        sort: z.enum(["relevance", "rating", "price", "eta"]).optional().describe("Order of results: relevance (default), rating (highest first), price (cheapest first) or eta (fastest first)"),
         limit: z.number().int().min(1).max(20).optional().describe("Maximum restaurants to return, default 8"),
       }),
       output: SearchResultSchema,
@@ -269,7 +269,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
       description: "Cancel an order before it is out for delivery. Full refund before PREPARING, 50% during PREPARING. Confirm with the user before calling.",
       input: z.object({
         order_id: z.string().min(1).max(40).describe("Order id to cancel"),
-        reason: z.string().max(200).optional(),
+        reason: z.string().max(200).optional().describe("Why the user is cancelling, in their words"),
       }),
       output: CancelResultSchema,
       destructive: true,

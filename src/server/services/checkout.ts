@@ -141,9 +141,9 @@ type PlaceOutcome =
 
 /**
  * The confirmation state machine. Order of checks:
- * exists for this user → unused → unexpired → cart unchanged → still orderable →
- * profile unchanged → second confirmation if above the high-value threshold (₹2,000 by default) or
- * over budget → consume atomically and create the order.
+ * exists for this user → unused → unexpired → cart unchanged → address, budget and safety profile
+ * unchanged → still orderable (open, delivers, every item safe) → second confirmation if above the
+ * high-value threshold or over budget → consume atomically and create the order.
  */
 export async function placeOrder(userId: string, input: { confirmationId: string; reconfirmed?: boolean }): Promise<PlaceResult> {
   const db = await getDb();
