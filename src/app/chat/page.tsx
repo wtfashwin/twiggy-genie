@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { CartPanel } from "@/components/chat/cart-panel";
 import { Message } from "@/components/chat/message";
+import { textOf } from "@/components/chat/parts";
+import { useVoice, type VoiceLang } from "@/components/chat/use-voice";
 import { Nav } from "@/components/nav";
 import { Badge, Button, Card, ErrorNote, inr } from "@/components/ui";
 import { useMe, type Me } from "@/components/use-me";
@@ -42,6 +44,10 @@ function Chat({ me }: { me: Me }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const busy = status === "submitted" || status === "streaming";
+  const [lang, setLang] = useState<VoiceLang>("en-IN");
+  const [readAloud, setReadAloud] = useState(false);
+  const { speak, ...voice } = useVoice(lang);
+  const spoken = useRef<string | undefined>(undefined);
 
   // Keep the conversation across reloads, per user, in this browser only.
   useEffect(() => {
@@ -54,6 +60,13 @@ function Chat({ me }: { me: Me }) {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [messages]);
+  // Read each finished reply aloud once, when the user has turned that on.
+  useEffect(() => {
+    const last = messages.at(-1);
+    if (!readAloud || status !== "ready" || last?.role !== "assistant" || spoken.current === last.id) return;
+    spoken.current = last.id;
+    speak(textOf(last));
+  }, [messages, status, readAloud, speak]);
 
   const send = (text: string) => {
     const trimmed = text.trim();
@@ -125,6 +138,16 @@ function Chat({ me }: { me: Me }) {
             placeholder="e.g. paneer biryani for two under ₹600"
             className="max-h-32 min-h-10 flex-1 resize-none rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
           />
+          {voice.canListen && (
+            <Button
+              type="button"
+              variant="secondary"
+              aria-pressed={voice.listening}
+              onClick={() => voice.listen((text) => (busy ? setInput(text) : send(text)))}
+            >
+              {voice.listening ? "Listening…" : "Speak"}
+            </Button>
+          )}
           {busy ? (
             <Button type="button" variant="secondary" onClick={() => void stop()}>
               Stop
@@ -135,6 +158,31 @@ function Chat({ me }: { me: Me }) {
             </Button>
           )}
         </form>
+        {(voice.canListen || voice.canSpeak) && (
+          <div className="flex flex-wrap items-center gap-3 px-3 pb-2 text-xs text-stone-500">
+            <label className="flex items-center gap-1">
+              Voice language
+              <select value={lang} onChange={(e) => setLang(e.target.value as VoiceLang)} className="rounded border border-stone-300 px-1 py-0.5">
+                <option value="en-IN">English (India)</option>
+                <option value="hi-IN">हिन्दी</option>
+              </select>
+            </label>
+            {voice.canSpeak && (
+              <label className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={readAloud}
+                  onChange={(e) => {
+                    setReadAloud(e.target.checked);
+                    if (!e.target.checked) speechSynthesis.cancel();
+                  }}
+                />
+                Read replies aloud
+              </label>
+            )}
+            {voice.error && <span className="text-red-700">{voice.error}</span>}
+          </div>
+        )}
       </section>
 
       <aside className="grid content-start gap-4">

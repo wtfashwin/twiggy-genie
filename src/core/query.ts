@@ -30,7 +30,8 @@ const STOP = new Set(
    restaurant restaurants option options quantity qty people person family friend friends myself home office else
    other another same usual again repeat what whats how any good nice tasty yummy delicious something
    kuch chahiye mujhe mera mere meri de do dena karo kar wala wali khana khaana aur ya se ke ka ki mein hai hain thoda
-   zyada bhi andar tak kam ghanta ghante aadha dedh half k`.split(/\s+/),
+   zyada bhi andar tak kam ghanta ghante aadha dedh half k hr hrs minimum each per away by pm km calories cal kcal
+   gram grams mg star stars`.split(/\s+/),
 );
 const NEGATORS = new Set(["no", "not", "without", "avoid", "dont", "nothing", "allergic", "allergy", "except", "exclude", "nahi", "bina", "skip"]);
 const CONNECTORS = new Set(["and", "or", "nor", "any", "to", "of", "the"]);
@@ -46,8 +47,8 @@ const MODIFIERS = new Set([...HOT, ...MILD, ...CHEAP, ...FAST, ...BEST, ...VEG, 
 // Caps a client wrote into the text instead of the fields. A wrong cap silently hides good dishes, so a
 // number is rupees only next to a cap word ("under", "budget is", "ke andar", "max") and only with a rupee
 // mark or at least 100 ("within 45" is no cap), and never when another unit follows ("10 km", "4 stars").
-const NUMBER = String.raw`(?<![\d.])(\d+(?:\.\d+)?)(?!\d|\.\d)`;
-const OTHER_UNIT = String.raw`(?!\s*(?:min|hour|hr|h\b|ghant|km|kilomet|met|m\b|%|percent|star|people|person|pax|piece|pc|item|plate|serving|portion|cal|kcal|g\b|gm|gram|kg|ml|lit|day|week|month|year|yr))`;
+const NUMBER = String.raw`(?<![\d.,])(\d+(?:\.\d+)?)(?!\d|\.\d)`;
+const OTHER_UNIT = String.raw`(?!\s*(?:min|hour|hr|h\b|ghant|km|kilomet|met|m\b|%|percent|star|people|person|pax|piece|pc|item|plate|serving|portion|cal|kcal|kj|g\b|gm|gram|kg|mg|mcg|ml|cc|lit|day|week|month|year|yr))`;
 const PRICE = new RegExp(
   String.raw`(\b(?:under|below|less than|within|max(?:imum)?|up\s?to|budget|at most|no more than|not more than)(?:\s+(?:is|of|around|about)\b|\s*[:=])*\s*)?` +
     String.raw`(₹|\brs\b\.?|\binr\b)?\s*${NUMBER}(\s*k\b)?${OTHER_UNIT}(\s*(?:rs\b|rupees?\b|inr\b|\/-))?(\s*(?:ke andar|tak|se kam|or less|max(?:imum)?\b|budget\b))?`,
@@ -65,7 +66,7 @@ function priceCap(text: string): number | undefined {
   let cap: number | undefined;
   for (const [, before, mark, n, k, suffix, after] of text.matchAll(PRICE)) {
     const value = Number(n) * (k ? 1000 : 1);
-    if ((before || after) && (mark || suffix || value >= 100)) cap = Math.min(cap ?? value, value);
+    if ((before || after) && value > 0 && (mark || suffix || value >= 100)) cap = Math.min(cap ?? value, value);
   }
   return cap;
 }
@@ -81,7 +82,7 @@ function etaCap(text: string): number | undefined {
 export function parseQuery(query: string): ParsedQuery {
   const tokens = words(query);
   const out: ParsedQuery = { food: [], excludeAllergens: [], excludeOther: [] };
-  const text = query.replace(/(?<=\d),(?=\d)/g, ""); // "₹1,500" → "₹1500"
+  const text = query.replace(/(?<=\d),(?=\d{2,3}(?!\d))/g, ""); // "₹1,500" and "1,50,000", not "1,5 hours"
   out.maxPrice = priceCap(text);
   out.maxEtaMinutes = etaCap(text) || undefined;
   const negated: string[] = [];

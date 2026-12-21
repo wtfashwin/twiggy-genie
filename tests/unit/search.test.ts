@@ -189,9 +189,16 @@ describe("caps written in the request text", () => {
     ["Rs. 300 max", 300, undefined],
     ["under 300.", 300, undefined],
     ["under 300, max 500", 300, undefined],
+    ["under 500 mg sodium", undefined, undefined],
+    ["under ₹0", undefined, undefined],
+    ["in 1,5 hours", undefined, undefined],
   ])("%s", (query, price, eta) => {
     const q = parseQuery(query);
     expect([q.maxPrice, q.maxEtaMinutes]).toEqual([price, eta]);
+  });
+
+  it("keeps time and unit words out of the food words", () => {
+    expect(parseQuery("within 1 hr, minimum 4 stars, under 300 each, by 8 pm").food).toEqual([]);
   });
 
   it("says which caps it read from the text, and a field the client set wins without a note", () => {

@@ -33,6 +33,8 @@ To turn Genie on, add one model key to `.env.local`. [`.env.example`](.env.examp
 
 ## Get a test token
 
+`$TWIGGY_URL` below means the address where the app runs, for example `http://localhost:3000`.
+
 Send a profile and get a token back:
 
 ```bash

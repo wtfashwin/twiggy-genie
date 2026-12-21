@@ -20,3 +20,13 @@ describe("isAffirmation", () => {
     expect(isAffirmation(text)).toBe(false);
   });
 });
+
+describe("isAffirmation in Devanagari (Hindi voice input)", () => {
+  it.each(["हाँ", "हाँ कर दो", "ठीक है", "जी हाँ", "हाँ, ऑर्डर कर दो।"])("accepts %j", (text) => {
+    expect(isAffirmation(text)).toBe(true);
+  });
+
+  it.each(["नहीं", "मत करो", "हाँ पर कम तीखा", "हाँ और एक पनीर", "क्या?", "पनीर बिरयानी"])("rejects %j", (text) => {
+    expect(isAffirmation(text)).toBe(false);
+  });
+});
