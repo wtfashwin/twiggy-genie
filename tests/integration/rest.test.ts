@@ -103,9 +103,20 @@ describe("suggestions over REST", () => {
 describe("cart on a cold server", () => {
   // A fresh process has no catalogue yet. Loading it inside a transaction would need a second
   // connection, and PGlite has one, so the request would wait forever.
-  it("serves and clears the cart before the catalogue is loaded", async () => {
-    const { GET, DELETE } = await import("@/app/api/cart/route");
-    for (const call of [() => GET(req("/api/cart"), params({})), () => DELETE(req("/api/cart", "DELETE"), params({}))]) {
+  it("serves the cart, a preview and a clear before the catalogue is loaded", async () => {
+    const cart = await import("@/app/api/cart/route");
+    const items = await import("@/app/api/cart/items/route");
+    const preview = await import("@/app/api/checkout/preview/route");
+    const { GET: suggest } = await import("@/app/api/suggestions/route");
+    const [dish] = ((await (await suggest(req("/api/suggestions?hour=13"), params({}))).json()) as { dishes: { dish_id: string }[] }).dishes;
+    const add = await items.POST(req("/api/cart/items", "POST", { dish_id: dish!.dish_id, replace_cart: true }), params({}));
+    expect(add.status).toBe(200);
+    const calls = [
+      () => cart.GET(req("/api/cart"), params({})),
+      () => preview.POST(req("/api/checkout/preview", "POST"), params({})),
+      () => cart.DELETE(req("/api/cart", "DELETE"), params({})),
+    ];
+    for (const call of calls) {
       globalThis.__twiggyCatalogue = undefined;
       expect((await call()).status).toBe(200);
     }

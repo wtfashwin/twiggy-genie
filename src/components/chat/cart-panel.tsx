@@ -19,11 +19,13 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     // One request at a time: the next poll starts after the last one ends, so a slow server
-    // never piles up requests. A Genie turn or Refresh restarts the loop.
+    // never piles up requests, and a request that hangs is cut off after three intervals so the
+    // loop keeps going. A Genie turn or Refresh restarts the loop.
     const ac = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async (first: boolean) => {
-      if (first || document.visibilityState === "visible") await api<CartView>("/api/cart", { signal: ac.signal }).then(setCart, () => undefined);
+      const signal = AbortSignal.any([ac.signal, AbortSignal.timeout(POLL_MS * 3)]);
+      if (first || document.visibilityState === "visible") await api<CartView>("/api/cart", { signal }).then(setCart, () => undefined);
       if (!ac.signal.aborted) timer = setTimeout(() => void poll(false), POLL_MS);
     };
     void poll(true);
