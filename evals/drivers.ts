@@ -67,17 +67,19 @@ export function genieSession(base: string, token: string, opts: { model?: string
     async send(text: string, act: UserAct): Promise<TurnRecord> {
       messages.push({ id: randomUUID(), role: "user", parts: [{ type: "text", text }] });
       const started = performance.now();
-      const stream = await transport.sendMessages({
-        trigger: "submit-message",
-        chatId: "eval",
-        messageId: undefined,
-        messages,
-        // The server ends a turn at GENIE_TURN_TIMEOUT_SECONDS; this only catches a server that never answers.
-        abortSignal: AbortSignal.timeout(getConfig().genie.turnTimeoutMs + 30_000),
-      });
+      // The server ends a turn at GENIE_TURN_TIMEOUT_SECONDS; this only catches a server that never answers,
+      // and records that as a failed turn rather than a transient error to retry.
+      const waitMs = getConfig().genie.turnTimeoutMs + 30_000;
+      const deadline = AbortSignal.timeout(waitMs);
       let assistant: UIMessage | undefined;
       let error: string | undefined;
-      for await (const m of readUIMessageStream({ stream, onError: (e) => (error = e instanceof Error ? e.message : String(e)) })) assistant = m;
+      try {
+        const stream = await transport.sendMessages({ trigger: "submit-message", chatId: "eval", messageId: undefined, messages, abortSignal: deadline });
+        for await (const m of readUIMessageStream({ stream, onError: (e) => (error = e instanceof Error ? e.message : String(e)) })) assistant = m;
+      } catch (e) {
+        if (!deadline.aborted) throw e;
+        error = `no answer within ${waitMs / 1000} s`;
+      }
       const latencyMs = performance.now() - started;
       if (!assistant && !error) throw new Error("empty response");
       assistant ??= { id: randomUUID(), role: "assistant", parts: [] };

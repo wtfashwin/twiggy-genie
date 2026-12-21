@@ -256,7 +256,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
     },
     onError: (error) => {
       console.error("genie turn failed", error);
-      return deadline.aborted ? "Genie took too long to answer. Check your cart, then try again." : "Genie hit a problem. Please try again.";
+      return deadline.aborted ? "Genie took too long to answer. Check your cart and orders before trying again." : "Genie hit a problem. Please try again.";
     },
     onEnd: async () => {
       await mcp.close();

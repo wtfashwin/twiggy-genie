@@ -106,6 +106,8 @@ async function runTask(intent: Intent, trial: number, cat: ReturnType<typeof cat
       result.checks.push(outcome);
       result.success &&= outcome.pass;
     }
+    // A turn that failed is not a clean success, even if the goals were met before it.
+    result.success &&= !turns.some((t) => t.error);
     return { intentId: intent.id, trial, text: intent.text, turns, ...result, feasible };
   } catch (error) {
     if (fatal(error)) throw error;

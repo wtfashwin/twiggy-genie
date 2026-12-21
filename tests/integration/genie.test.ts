@@ -214,6 +214,6 @@ describe("Genie turn time limit", () => {
     for (let r = await reader.read(); !r.done; r = await reader.read()) chunks.push(r.value);
     expect(Date.now() - started).toBeGreaterThanOrEqual(1_000);
     expect(Date.now() - started).toBeLessThan(5_000);
-    expect(chunks).toContainEqual({ type: "error", errorText: "Genie took too long to answer. Check your cart, then try again." });
+    expect(chunks).toContainEqual({ type: "error", errorText: "Genie took too long to answer. Check your cart and orders before trying again." });
   });
 });

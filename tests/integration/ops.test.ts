@@ -57,12 +57,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("database pool on Postgres", () 
   it("survives the database closing an idle connection", async () => {
     const { Client } = await import("pg");
     const db = await getDb();
+    const pool = (db as unknown as { $client: { totalCount: number } }).$client;
     const { rows } = (await db.execute(sql`select pg_backend_pid() as pid`)) as unknown as { rows: { pid: number }[] };
+    const before = pool.totalCount;
     const admin = new Client({ connectionString: process.env.TEST_DATABASE_URL });
     await admin.connect();
     await admin.query("select pg_terminate_backend($1)", [rows[0]!.pid]);
     await admin.end();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // The pool drops the dead client and emits "error" in the same step. The test adds no listener of its own,
+    // so without the app's listener that event is unhandled and the run fails.
+    const stop = Date.now() + 5_000;
+    while (pool.totalCount >= before && Date.now() < stop) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(pool.totalCount).toBeLessThan(before);
     const after = (await db.execute(sql`select 1 as ok`)) as unknown as { rows: { ok: number }[] };
     expect(after.rows).toEqual([{ ok: 1 }]);
   });
