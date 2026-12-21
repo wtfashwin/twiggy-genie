@@ -1,9 +1,10 @@
 /**
  * Warm, single-client latency of everything a running server exposes: each MCP tool, each REST endpoint,
  * the first live-tracking event and each page, called in the order a user would call them. Two warm-up
- * samples are not recorded. Prints p50, p95 and max per call in milliseconds.
+ * samples are not recorded. Prints p50, p95 and max per call in milliseconds; p95 needs about 100 samples
+ * to rest on more than one or two slow calls.
  *
- *   pnpm latency [url] [samples]      # defaults: http://localhost:3000, 30
+ *   pnpm latency [url] [samples]      # defaults: http://localhost:3000, 100
  *
  * Every sample signs up a user and places and cancels two orders, so run it on a local or scratch server
  * started with the per-IP and per-token limits raised, for example RATE_LIMIT_SIGNUP_IP, RATE_LIMIT_LOGIN_IP,
@@ -15,7 +16,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const base = (process.argv[2] ?? "http://localhost:3000").replace(/\/$/, "");
-const samples = Number(process.argv[3] ?? 30);
+const samples = Number(process.argv[3] ?? 100);
 if (!(Number.isInteger(samples) && samples > 0)) throw new Error("samples must be a positive integer");
 const WARMUP = 2;
 const PROFILE = { diet: "nonveg", allergens: [], city: "Bengaluru" };
@@ -52,19 +53,21 @@ function http<T = unknown>(method: string, path: string, body?: unknown): Promis
   });
 }
 
-/** Time to the first live-tracking event; the stream is then closed. */
-function firstEvent(orderId: string): Promise<void> {
-  return time("GET /api/orders/:id/events (first event)", async () => {
+/** From the request to the first live-tracking event. The stream is closed after the timed span; on an error the script exits. */
+async function firstEvent(orderId: string): Promise<void> {
+  const reader = await time("GET /api/orders/:id/events (first event)", async () => {
     const res = await fetch(`${base}/api/orders/${orderId}/events`, { headers: { cookie } });
-    const reader = res.body!.getReader();
+    if (!res.ok || !res.body) throw new Error(`tracking stream answered ${res.status}`);
+    const reader = res.body.getReader();
     const decoder = new TextDecoder();
     for (let seen = ""; !seen.includes("event:"); ) {
       const { value, done } = await reader.read();
       if (done) throw new Error("tracking stream ended before its first event");
       seen += decoder.decode(value, { stream: true });
     }
-    await reader.cancel();
+    return reader;
   });
+  await reader.cancel();
 }
 
 function tool<T>(client: Client, name: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -102,7 +105,13 @@ async function web(): Promise<void> {
   const { id } = await http<{ id: string }>("POST", "/api/tokens", { label: "latency" });
   await http("GET", "/api/tokens");
   await http("DELETE", `/api/tokens/${id}`);
-  for (const page of PAGES) await time(`page ${page}`, () => fetch(base + page, { headers: { cookie } }).then((r) => r.text()));
+  for (const page of PAGES) {
+    await time(`page ${page}`, async () => {
+      const res = await fetch(base + page, { headers: { cookie } });
+      if (!res.ok || res.redirected) throw new Error(`page ${page} answered ${res.status}${res.redirected ? ` via a redirect to ${res.url}` : ""}`);
+      return res.text();
+    });
+  }
   await http("POST", "/api/auth/logout");
   await http("GET", "/api/health");
 }
@@ -112,7 +121,8 @@ async function mcp(): Promise<void> {
   const { token } = await http<{ token: string }>("POST", "/api/eval/token", PROFILE);
   const client = new Client({ name: "twiggy-latency", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } });
-  await time("mcp initialize", () => client.connect(transport));
+  // The initialize request and the initialized notification: two HTTP exchanges.
+  await time("mcp connect (initialize)", () => client.connect(transport));
   const { results } = await tool<Hits>(client, "search_restaurants", { query: "paneer" });
   const dish = results[0]!.matching_dishes[0]!.dish_id;
   await tool(client, "get_menu", { restaurant_id: results[0]!.restaurant_id });
