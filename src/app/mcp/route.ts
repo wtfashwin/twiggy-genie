@@ -1,15 +1,7 @@
-import { createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
-
-import { buildMcpServer } from "@/server/mcp/server";
+import { serveMcp, type McpPrincipal } from "@/server/mcp/handler";
 import { verifyApiToken } from "@/server/services/tokens";
 
 export const maxDuration = 60;
-
-const handler = createMcpHandler(({ authInfo }) => {
-  const userId = authInfo?.extra?.userId;
-  if (typeof userId !== "string") throw new Error("MCP server built without an authenticated user");
-  return buildMcpServer({ userId, client: authInfo?.clientId ?? "api" });
-});
 
 // Bearer tokens are explicit (no cookies), so any origin may call /mcp: browser-based MCP clients need this.
 const CORS: Record<string, string> = {
@@ -35,18 +27,18 @@ function unauthorized(): Response {
   );
 }
 
-async function authenticate(request: Request): Promise<AuthInfo | undefined> {
+async function authenticate(request: Request): Promise<McpPrincipal | undefined> {
   const match = /^Bearer\s+(\S+)\s*$/i.exec(request.headers.get("authorization") ?? "");
   if (!match) return undefined;
   const verified = await verifyApiToken(match[1]!);
   if (!verified) return undefined;
-  return { token: match[1]!, clientId: verified.tokenId, scopes: ["twiggy"], extra: { userId: verified.userId } };
+  return { userId: verified.userId, client: verified.tokenId, token: match[1]! };
 }
 
 async function handle(request: Request): Promise<Response> {
-  const authInfo = await authenticate(request);
-  if (!authInfo) return withCors(unauthorized());
-  return withCors(await handler.fetch(request, { authInfo }));
+  const principal = await authenticate(request);
+  if (!principal) return withCors(unauthorized());
+  return withCors(await serveMcp(request, principal));
 }
 
 export function OPTIONS(): Response {

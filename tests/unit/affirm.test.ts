@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+
+import { isAffirmation } from "@/server/agent/affirm";
+
+describe("isAffirmation", () => {
+  it.each([
+    "yes", "Yes!", "YES PLEASE", "yep", "yeah go ahead", "ok", "okay, place it", "confirm", "Confirmed.", "sure",
+    "place the order", "go ahead", "yes place it now", "sounds good", "haan", "haan kar do", "theek hai", "ji haan",
+    "bilkul", "chalo order kar do", "👍", "yesss", "ok thanks",
+  ])("accepts %j", (text) => {
+    expect(isAffirmation(text)).toBe(true);
+  });
+
+  it.each([
+    "", "no", "nope", "not yet", "wait", "yes but make it two", "yes, and add a coke", "ok remove the paneer",
+    "change it to biryani", "yes?", "is it spicy?", "cancel", "haan par less spicy", "nahi", "mat karo",
+    "yes no", "something spicy under 300", "make it two", "swap the paneer", "what is the total", "👎",
+    "yes ".repeat(30),
+  ])("rejects %j", (text) => {
+    expect(isAffirmation(text)).toBe(false);
+  });
+});

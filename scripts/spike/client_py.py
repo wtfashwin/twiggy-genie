@@ -37,7 +37,7 @@ async def main(url: str, token: str) -> None:
             print("py instructions:", (init.instructions or "")[:50])
             tools = await session.list_tools()
             print("py tools:", [(t.name, getattr(t, "outputSchema", getattr(t, "output_schema", None)) is not None) for t in tools.tools])
-            result = await session.call_tool("ping", {"message": "hello from python"})
+            result = await session.call_tool("get_menu", {"restaurant_id": "R001"})
             structured = getattr(result, "structuredContent", getattr(result, "structured_content", None))
             print("py call:", structured, "isError:", getattr(result, "isError", getattr(result, "is_error", None)))
 
