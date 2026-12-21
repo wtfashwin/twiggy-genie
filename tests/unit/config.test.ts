@@ -12,6 +12,7 @@ describe("config", () => {
     expect(config.simSecondsPerMinute).toBe(6);
     expect(config.rateLimits.chatUser).toEqual({ limit: 40, windowMs: 600_000 });
     expect(config.genie.turnTimeoutMs).toBe(90_000);
+    expect(config.database.statementTimeoutMs).toBe(15_000);
   });
 
   it("reads overrides", () => {

@@ -10,6 +10,8 @@ do $$ begin
   if exists (select 1 from users) then raise exception 'scale-volume.sql: users exist; run it only on a scratch database'; end if;
 end $$;
 set synchronous_commit = off;
+-- pnpm db:setup gives the database a statement timeout; these bulk inserts may run longer.
+set statement_timeout = 0;
 insert into users (id, email, display_name, is_eval, created_at)
   select 'u' || g, case when g % 5 = 0 then null else 'user' || g || '@scale.test' end, 'User ' || g, g % 5 = 0, now() - (g % 43200) * interval '1 minute'
   from generate_series(1, 100000) g;

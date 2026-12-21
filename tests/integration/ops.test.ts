@@ -5,6 +5,7 @@ import { getConfig, resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { rateLimits, users } from "@/server/db/schema";
 import { verifyApiToken } from "@/server/services/tokens";
+import { migrateDb } from "@/server/db/migrate";
 
 import { mintToken, setupDb } from "./helpers";
 
@@ -74,5 +75,33 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("database pool on Postgres", () 
     expect(pool.totalCount).toBeLessThan(before);
     const after = (await db.execute(sql`select 1 as ok`)) as unknown as { rows: { ok: number }[] };
     expect(after.rows).toEqual([{ ok: 1 }]);
+  });
+
+  it("gives every new connection the configured statement timeout, and re-applies a changed one", async () => {
+    const { Client } = await import("pg");
+    const db = await getDb();
+    const { connectionString } = (db as unknown as { $client: { options: { connectionString: string } } }).$client.options;
+    const timeoutOfNewConnection = async () => {
+      const session = new Client({ connectionString });
+      await session.connect();
+      try {
+        const { rows } = await session.query<{ setting: string }>("select setting from pg_settings where name = 'statement_timeout'");
+        return Number(rows[0]!.setting);
+      } finally {
+        await session.end();
+      }
+    };
+    expect(await timeoutOfNewConnection()).toBe(getConfig().database.statementTimeoutMs);
+    process.env.DATABASE_STATEMENT_TIMEOUT_MS = "0";
+    resetConfig();
+    try {
+      await migrateDb(db);
+      expect(await timeoutOfNewConnection()).toBe(0);
+    } finally {
+      delete process.env.DATABASE_STATEMENT_TIMEOUT_MS;
+      resetConfig();
+      await migrateDb(db);
+    }
+    expect(await timeoutOfNewConnection()).toBe(15_000);
   });
 });
