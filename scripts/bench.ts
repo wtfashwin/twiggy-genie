@@ -21,6 +21,7 @@ async function connect(): Promise<Client> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ diet: "nonveg", allergens: [], city: "Bengaluru" }),
   });
+  if (!res.ok) throw new Error(`POST /api/eval/token answered ${res.status}: ${await res.text()}`);
   const { token } = (await res.json()) as { token: string };
   const client = new Client({ name: "twiggy-bench", version: "1.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
