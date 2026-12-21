@@ -246,6 +246,12 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
         tests: ["isAffirmation in Devanagari (Hindi voice input)", "isAffirmation with words it cannot read"],
         manual: "/chat in Chrome: the Speak button, the Voice language menu and Read replies aloud",
       },
+      {
+        id: "B.3",
+        claim: "Suggestions by time of day: up to three safe dishes for the user's local hour, within budget, from open restaurants that deliver",
+        tests: ["suggestions by time of day", "suggestions over REST"],
+        manual: "/chat: an empty chat offers the dish ideas as one-tap requests",
+      },
     ],
   },
 ];

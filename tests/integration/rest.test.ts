@@ -86,3 +86,16 @@ describe("REST commerce API", () => {
     cookie = saved;
   });
 });
+
+describe("suggestions over REST", () => {
+  it("suggests safe dishes for the hour the browser sends, and refuses a bad hour", async () => {
+    const { GET } = await import("@/app/api/suggestions/route");
+    const res = await GET(req("/api/suggestions?hour=8"), params({}));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { meal: string; dishes: { price_inr: number; allergens: string[]; veg_type: string }[] };
+    expect(body.meal).toBe("breakfast");
+    expect(body.dishes.length).toBeGreaterThan(0);
+    for (const d of body.dishes) expect([d.veg_type, d.allergens.includes("peanut"), d.price_inr <= 1000]).toEqual(["veg", false, true]);
+    for (const bad of ["?hour=24", "?hour=", ""]) expect((await GET(req(`/api/suggestions${bad}`), params({}))).status).toBe(400);
+  });
+});

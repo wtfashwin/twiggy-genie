@@ -2,6 +2,7 @@ import { resolveName } from "@/core/fuzzy";
 import { buildMenu } from "@/core/menu";
 import type { MenuResult, SearchResult } from "@/core/schemas";
 import { searchCatalogue, type SearchFilters } from "@/core/search";
+import { suggestDishes, type Suggestions } from "@/core/suggest";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { DomainError } from "@/server/errors";
@@ -13,6 +14,12 @@ import { loadUserContext } from "./context";
 export async function searchForUser(userId: string, filters: SearchFilters): Promise<SearchResult> {
   const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(await getDb(), userId)]);
   return searchCatalogue(cat, ctx.searchUser, filters, getConfig().rules);
+}
+
+/** Dishes for the user's local hour, within their budget (see suggestDishes). */
+export async function suggestForUser(userId: string, hour: number): Promise<Suggestions> {
+  const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(await getDb(), userId)]);
+  return suggestDishes(cat, ctx.searchUser, hour, getConfig().rules, ctx.profile.budgetInr ?? undefined);
 }
 
 /** A restaurant's menu for this user, by id (R001) or by a name that resolves unambiguously. */

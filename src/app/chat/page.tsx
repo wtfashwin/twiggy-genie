@@ -5,6 +5,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { api } from "@/components/api";
 import { CartPanel } from "@/components/chat/cart-panel";
 import { Message } from "@/components/chat/message";
 import { textOf } from "@/components/chat/parts";
@@ -12,6 +13,7 @@ import { speak, useVoice, type VoiceLang } from "@/components/chat/use-voice";
 import { Nav } from "@/components/nav";
 import { Badge, Button, Card, ErrorNote, inr } from "@/components/ui";
 import { useMe, type Me } from "@/components/use-me";
+import type { Suggestions } from "@/core/suggest";
 
 const DIET_LABEL: Record<string, string> = { veg: "Vegetarian", eggetarian: "Eggetarian", jain: "Jain", nonveg: "Non-veg" };
 
@@ -24,15 +26,21 @@ function errorText(error: Error): string {
   }
 }
 
-function suggestions(me: Me): string[] {
-  const hour = new Date().getHours();
-  const meal = hour < 11 ? "breakfast" : hour < 16 ? "lunch" : hour < 19 ? "a snack" : "dinner";
+type Chip = { label: string; text: string };
+
+/** Starters for an empty chat: the user's usual, dishes for this time of day, and two open requests. */
+function chips(me: Me, ideas?: Suggestions): Chip[] {
+  const plain = (text: string): Chip => ({ label: text, text });
   const usual = me.profile.usuals.find((u) => u.can_order);
+  const meal = ideas ? `${ideas.meal[0]!.toUpperCase()}${ideas.meal.slice(1)}` : "";
   return [
-    ...(usual ? [`My usual ${usual.name} from ${usual.restaurant_name}`] : []),
-    "Something spicy under ₹300 that arrives in 30 minutes",
-    `Suggest ${meal} for two under ₹600`,
-    "Kuch halka sa khana chahiye, no dairy",
+    ...(usual ? [plain(`My usual ${usual.name} from ${usual.restaurant_name}`)] : []),
+    ...(ideas?.dishes ?? []).map((d) => ({
+      label: `${meal} idea: ${d.name} from ${d.restaurant_name} · ${inr(d.price_inr)} · ${d.eta_minutes} min`,
+      text: `Order one ${d.name} from ${d.restaurant_name}`,
+    })),
+    plain("Something spicy under ₹300 that arrives in 30 minutes"),
+    plain("Kuch halka sa khana chahiye, no dairy"),
   ];
 }
 
@@ -44,6 +52,12 @@ function Chat({ me }: { me: Me }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const busy = status === "submitted" || status === "streaming";
+  const [ideas, setIdeas] = useState<Suggestions>();
+  useEffect(() => {
+    void api<Suggestions>(`/api/suggestions?hour=${new Date().getHours()}`)
+      .then(setIdeas)
+      .catch(() => undefined); // the chat works without ideas
+  }, []);
   const [lang, setLang] = useState<VoiceLang>("en-IN");
   const [readAloud, setReadAloud] = useState(false);
   const voice = useVoice(lang);
@@ -99,9 +113,9 @@ function Chat({ me }: { me: Me }) {
                 Genie only offers dishes that fit your profile, shows you a preview, and orders nothing until you say yes.
               </p>
               <div className="mt-6 grid gap-2">
-                {suggestions(me).map((s) => (
-                  <button key={s} onClick={() => send(s)} className="rounded-lg border border-stone-200 px-3 py-2 text-left text-sm text-stone-700 transition-colors hover:bg-stone-50">
-                    {s}
+                {chips(me, ideas).map((c) => (
+                  <button key={c.label} onClick={() => send(c.text)} className="rounded-lg border border-stone-200 px-3 py-2 text-left text-sm text-stone-700 transition-colors hover:bg-stone-50">
+                    {c.label}
                   </button>
                 ))}
               </div>

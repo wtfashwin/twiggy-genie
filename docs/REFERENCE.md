@@ -6,7 +6,7 @@ Detail moved out of the README. For the short version, see [README.md](../README
 
 - **Twiggy Commerce API**: 120 restaurants and 3,000 dishes in 6 cities, carts, orders and an order-status simulator (REST under `/api`).
 - **Twiggy MCP server**: remote Streamable HTTP at `/mcp`, one bearer token per user, 12 tools.
-- **Genie**: Twiggy's own web agent (`/chat`). It uses the same MCP tools, streams replies with a readable tool trace, keeps a live cart panel, and pushes order status into the chat.
+- **Genie**: Twiggy's own web agent (`/chat`). It uses the same MCP tools, streams replies with a readable tool trace, keeps a live cart panel, and pushes order status into the chat. An empty chat offers up to three safe dishes for the user's local time of day (`GET /api/suggestions?hour=0-23`), plus voice input and read-aloud in Chrome.
 
 Diet, allergens, budget and the order confirmation are enforced by the server, so they hold for Genie, Claude, Cursor or any other MCP client.
 

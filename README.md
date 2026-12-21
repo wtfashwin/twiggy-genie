@@ -6,7 +6,7 @@ Twiggy Genie has three parts, all in one Next.js app:
 
 1. **Twiggy Commerce API.** Restaurants, menus, carts and orders. A simulator moves each order through PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED.
 2. **Twiggy MCP server** at `/mcp`. MCP is a standard way for AI assistants to use outside tools. Claude Desktop, Cursor or MCP Inspector can order food through it.
-3. **Genie.** Our own chat page at `/chat`. It uses the same tools. You can also talk to Genie by voice in Chrome.
+3. **Genie.** Our own chat page at `/chat`. It uses the same tools. It suggests dishes for the time of day. You can also talk to Genie by voice in Chrome.
 
 ## Safety
 
