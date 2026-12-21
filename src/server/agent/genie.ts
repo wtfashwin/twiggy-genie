@@ -36,6 +36,27 @@ export interface TurnStats {
   costUsd?: number;
 }
 
+/** What the client (and the eval runner) learns about a turn: which path ran, tokens and cost. */
+export interface TurnMetadata {
+  modelId: string;
+  path: TurnStats["path"];
+  steps: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  costUsd?: number;
+}
+
+function metadataOf(stats: TurnStats): TurnMetadata {
+  return {
+    modelId: stats.modelId,
+    path: stats.path,
+    steps: stats.steps,
+    ...(stats.usage?.inputTokens !== undefined ? { inputTokens: stats.usage.inputTokens } : {}),
+    ...(stats.usage?.outputTokens !== undefined ? { outputTokens: stats.usage.outputTokens } : {}),
+    ...(stats.costUsd !== undefined ? { costUsd: stats.costUsd } : {}),
+  };
+}
+
 export interface GenieTurnOptions {
   userId: string;
   messages: UIMessage[];
@@ -183,8 +204,10 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
       writer.write({ type: "start" });
       if (gated) {
         await placeConfirmedOrder(writer, mcp, pending!);
+        const stats: TurnStats = { modelId: model.id, path: "gate", steps: 0 };
+        opts.onStats?.(stats);
+        writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
         writer.write({ type: "finish", finishReason: "stop" });
-        opts.onStats?.({ modelId: model.id, path: "gate", steps: 0 });
         return;
       }
 
@@ -201,19 +224,22 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         activeTools: asked >= 1 ? (Object.keys(modelTools) as Array<keyof typeof tools>) : undefined,
         stopWhen: [isStepCount(MAX_STEPS), hasToolCall("ask_user")],
         abortSignal: opts.abortSignal,
-        onEnd: ({ steps, totalUsage }) => {
-          const costs = steps.map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost);
-          const known = costs.filter((c): c is number => typeof c === "number");
-          opts.onStats?.({
-            modelId: model.id,
-            path: "model",
-            steps: steps.length,
-            usage: totalUsage,
-            ...(known.length > 0 ? { costUsd: known.reduce((a, b) => a + b, 0) } : {}),
-          });
-        },
       });
-      writer.merge(toUIMessageStream({ stream: result.stream, sendStart: false, sendReasoning: false }));
+      // The outer stream owns start/finish, so per-turn stats can ride along as message metadata.
+      writer.merge(toUIMessageStream({ stream: result.stream, sendStart: false, sendFinish: false, sendReasoning: false }));
+      const [steps, usage, finishReason] = await Promise.all([result.steps, result.totalUsage, result.finishReason]);
+      const costs = steps.map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost);
+      const known = costs.filter((c): c is number => typeof c === "number");
+      const stats: TurnStats = {
+        modelId: model.id,
+        path: "model",
+        steps: steps.length,
+        usage,
+        ...(known.length > 0 ? { costUsd: known.reduce((a, b) => a + b, 0) } : {}),
+      };
+      opts.onStats?.(stats);
+      writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
+      writer.write({ type: "finish", finishReason });
     },
     onError: (error) => {
       console.error("genie turn failed", error);

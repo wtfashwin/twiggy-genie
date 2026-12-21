@@ -1,5 +1,7 @@
 import type { LanguageModel } from "ai";
 
+import { DomainError } from "@/server/errors";
+
 export const PROVIDERS = ["openrouter", "groq", "anthropic", "openai", "google"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
@@ -31,7 +33,9 @@ export function defaultModelId(): string {
   if (process.env.MODEL_ID) return process.env.MODEL_ID;
   const provider = PROVIDERS.find((p) => process.env[KEY_ENV[p]]);
   if (!provider) {
-    throw new Error(`No LLM configured. Set one of ${Object.values(KEY_ENV).join(", ")} (and optionally MODEL_ID=provider:model).`);
+    throw new DomainError("LLM_UNAVAILABLE", "Genie's language model is not configured on this server.", {
+      hint: `Set one of ${Object.values(KEY_ENV).join(", ")} (and optionally MODEL_ID=provider:model).`,
+    });
   }
   return `${provider}:${DEFAULT_MODEL[provider]}`;
 }
@@ -48,7 +52,7 @@ export async function resolveModel(id: string = defaultModelId()): Promise<Resol
   const name = id.slice(sep + 1);
   if (sep < 1 || !PROVIDERS.includes(provider) || !name) throw new Error(`Model id must look like "provider:model", got "${id}"`);
   const apiKey = process.env[KEY_ENV[provider]];
-  if (!apiKey) throw new Error(`${KEY_ENV[provider]} is not set for model ${id}`);
+  if (!apiKey) throw new DomainError("LLM_UNAVAILABLE", `Genie's model ${id} is not available on this server.`, { hint: `Set ${KEY_ENV[provider]}.` });
   switch (provider) {
     case "openrouter": {
       const { createOpenRouter } = await import("@openrouter/ai-sdk-provider");

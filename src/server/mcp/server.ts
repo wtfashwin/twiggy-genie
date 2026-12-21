@@ -37,10 +37,14 @@ const NoInput = z.object({});
 
 const ALLERGEN_LIST = "peanut, tree_nut, dairy, gluten, soy, egg, shellfish";
 
-function errorResult(error: DomainError) {
+/** Server-side duration of a tool call, in ms, for readable traces (Genie shows it next to each call). */
+const timing = (started: number) => ({ "twiggy/ms": Math.round(performance.now() - started) });
+
+function errorResult(error: DomainError, started: number) {
   return {
     isError: true as const,
     content: [{ type: "text" as const, text: JSON.stringify({ error: error.toJSON() }) }],
+    _meta: timing(started),
   };
 }
 
@@ -73,13 +77,13 @@ export function buildMcpServer(caller: McpCaller): McpServer {
         try {
           const data = def.output.parse(await run(args)) as Record<string, unknown>;
           void logToolCall({ userId: caller.userId, tool: name, args, ok: true, ms: performance.now() - started, client: caller.client });
-          return { content: [{ type: "text" as const, text: JSON.stringify(data) }], structuredContent: data };
+          return { content: [{ type: "text" as const, text: JSON.stringify(data) }], structuredContent: data, _meta: timing(started) };
         } catch (error) {
           const domain =
             error instanceof DomainError ? error : new DomainError("INTERNAL", "Something went wrong on Twiggy's side. Try again.");
           if (!(error instanceof DomainError)) console.error(`tool ${name} failed`, error);
           void logToolCall({ userId: caller.userId, tool: name, args, ok: false, errorCode: domain.code, ms: performance.now() - started, client: caller.client });
-          return errorResult(domain);
+          return errorResult(domain, started);
         }
       }) as never,
     );

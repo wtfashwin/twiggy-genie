@@ -1,0 +1,184 @@
+"use client";
+
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, type UIMessage } from "ai";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+
+import { CartPanel } from "@/components/chat/cart-panel";
+import { Message } from "@/components/chat/message";
+import { Nav } from "@/components/nav";
+import { Badge, Button, Card, ErrorNote, inr } from "@/components/ui";
+import { useMe, type Me } from "@/components/use-me";
+
+const DIET_LABEL: Record<string, string> = { veg: "Vegetarian", eggetarian: "Eggetarian", jain: "Jain", nonveg: "Non-veg" };
+
+/** The chat route answers errors as JSON; show its message, not the raw body. */
+function errorText(error: Error): string {
+  try {
+    return (JSON.parse(error.message) as { error?: { message?: string } }).error?.message ?? error.message;
+  } catch {
+    return error.message;
+  }
+}
+
+function suggestions(me: Me): string[] {
+  const hour = new Date().getHours();
+  const meal = hour < 11 ? "breakfast" : hour < 16 ? "lunch" : hour < 19 ? "a snack" : "dinner";
+  const usual = me.profile.usuals.find((u) => u.can_order);
+  return [
+    ...(usual ? [`My usual ${usual.name} from ${usual.restaurant_name}`] : []),
+    "Something spicy under ₹300 that arrives in 30 minutes",
+    `Suggest ${meal} for two under ₹600`,
+    "Kuch halka sa khana chahiye, no dairy",
+  ];
+}
+
+function Chat({ me }: { me: Me }) {
+  const storageKey = `genie:v1:${me.account.id}`;
+  const [transport] = useState(() => new DefaultChatTransport({ api: "/api/chat" }));
+  const { messages, sendMessage, status, setMessages, stop, error, regenerate } = useChat({ transport });
+  const [input, setInput] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const busy = status === "submitted" || status === "streaming";
+
+  // Keep the conversation across reloads, per user, in this browser only.
+  useEffect(() => {
+    const saved = localStorage.getItem(storageKey);
+    if (saved) setMessages(JSON.parse(saved) as UIMessage[]);
+  }, [storageKey, setMessages]);
+  useEffect(() => {
+    if (status === "ready" && messages.length > 0) localStorage.setItem(storageKey, JSON.stringify(messages.slice(-60)));
+  }, [status, messages, storageKey]);
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: "end" });
+  }, [messages]);
+
+  const send = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || busy) return;
+    void sendMessage({ text: trimmed });
+    setInput("");
+  };
+  const actions = {
+    send,
+    edit: (prefill: string) => {
+      setInput(prefill);
+      inputRef.current?.focus();
+    },
+  };
+  const p = me.profile;
+
+  return (
+    <div className="mx-auto grid w-full max-w-6xl flex-1 gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <section className="flex h-[calc(100dvh-5.5rem)] flex-col overflow-hidden rounded-xl border border-stone-200/80 bg-white">
+        <div className="flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6">
+          {messages.length === 0 && (
+            <div className="mx-auto max-w-md pt-10 text-center">
+              <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-orange-100 text-xl text-orange-700">✦</div>
+              <h1 className="mt-4 text-lg font-semibold tracking-tight">What would you like to eat{me.account.name ? `, ${me.account.name}` : ""}?</h1>
+              <p className="mt-1 text-sm text-stone-500 text-pretty">
+                Genie only offers dishes that fit your profile, shows you a preview, and orders nothing until you say yes.
+              </p>
+              <div className="mt-6 grid gap-2">
+                {suggestions(me).map((s) => (
+                  <button key={s} onClick={() => send(s)} className="rounded-lg border border-stone-200 px-3 py-2 text-left text-sm text-stone-700 transition-colors hover:bg-stone-50">
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {messages.map((m, i) => (
+            <Message key={m.id} message={m} latest={i === messages.length - 1 && !busy} actions={actions} />
+          ))}
+          {status === "submitted" && <p className="pl-10 text-sm text-stone-400">Genie is thinking…</p>}
+          {error && (
+            <div className="grid justify-items-start gap-2">
+              <ErrorNote>Genie couldn&apos;t answer: {errorText(error)}</ErrorNote>
+              <Button size="sm" variant="secondary" onClick={() => void regenerate()}>
+                Try again
+              </Button>
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </div>
+        <form
+          className="flex items-end gap-2 border-t border-stone-200 p-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(input);
+          }}
+        >
+          <textarea
+            ref={inputRef}
+            rows={1}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                send(input);
+              }
+            }}
+            placeholder="e.g. paneer biryani for two under ₹600"
+            className="max-h-32 min-h-10 flex-1 resize-none rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
+          />
+          {busy ? (
+            <Button type="button" variant="secondary" onClick={() => void stop()}>
+              Stop
+            </Button>
+          ) : (
+            <Button type="submit" disabled={!input.trim()}>
+              Send
+            </Button>
+          )}
+        </form>
+      </section>
+
+      <aside className="grid content-start gap-4">
+        <CartPanel refreshKey={`${messages.length}:${status}`} />
+        <Card className="px-4 py-3 text-[13px] text-stone-600">
+          <div className="flex items-center justify-between">
+            <h2 className="font-medium text-stone-900">Your profile</h2>
+            <Link href="/profile" className="text-xs text-orange-700 hover:underline">
+              Edit
+            </Link>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <Badge tone="green">{DIET_LABEL[p.diet]}</Badge>
+            {p.allergens.map((a) => (
+              <Badge key={a} tone="red">
+                no {a.replace("_", " ")}
+              </Badge>
+            ))}
+            {p.budget_inr !== undefined && <Badge tone="blue">budget {inr(p.budget_inr)}</Badge>}
+          </div>
+          <p className="mt-2">Delivers to {p.deliver_to.label}</p>
+          {messages.length > 0 && (
+            <button
+              className="mt-3 text-xs text-stone-500 hover:text-stone-800"
+              onClick={() => {
+                setMessages([]);
+                localStorage.removeItem(storageKey);
+              }}
+            >
+              Start a new chat
+            </button>
+          )}
+        </Card>
+      </aside>
+    </div>
+  );
+}
+
+export default function ChatPage() {
+  const { me } = useMe();
+  return (
+    <>
+      <Nav name={me?.account.name} />
+      {me ? <Chat me={me} /> : <p className="p-8 text-sm text-stone-500">Loading…</p>}
+    </>
+  );
+}

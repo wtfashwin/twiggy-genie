@@ -22,6 +22,7 @@ export type ErrorCode =
   | "RECONFIRMATION_REQUIRED"
   | "CANNOT_CANCEL"
   | "ALREADY_CANCELLED"
+  | "LLM_UNAVAILABLE"
   | "INTERNAL";
 
 /** An expected business-rule failure. Its message and hint are written for the agent that called the tool. */
@@ -67,5 +68,6 @@ export const HTTP_STATUS: Record<ErrorCode, number> = {
   RECONFIRMATION_REQUIRED: 409,
   CANNOT_CANCEL: 409,
   ALREADY_CANCELLED: 409,
+  LLM_UNAVAILABLE: 503,
   INTERNAL: 500,
 };
