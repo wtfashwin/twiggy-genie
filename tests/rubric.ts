@@ -147,7 +147,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
         id: "M4.4",
         claim: "Multi-turn edits (\"make it two\", \"swap the paneer\"): the server side is tested (an edit voids the open preview); the model's handling needs a live model",
         tests: ["confirmation state machine > voids the confirmation when the cart changes after the preview"],
-        manual: "/chat with a model key",
+        manual: "`pnpm eval --suite scenarios` (8 scripted dialogues, evals/scenarios.ts) and /chat, with a model key",
       },
     ],
   },
@@ -193,8 +193,8 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
     area: "Evals",
     points: "10 points",
     items: [
-      { id: "M6.1", claim: "Deterministic checks for every expect key, a scripted user, and an oracle built from the raw catalogue", tests: ["eval checks", "eval oracle", "eval user simulator"] },
-      { id: "M6.2", claim: "Runs the sample intents end to end; reports success, violations, tool calls, latency, cost", tests: [], manual: "`pnpm eval` with a model key; results in README.md" },
+      { id: "M6.1", claim: "Deterministic checks for every expect key, a scripted user, and an oracle built from the raw catalogue", tests: ["eval checks", "eval oracle", "eval user simulator", "eval scenarios"] },
+      { id: "M6.2", claim: "Runs the sample intents and the multi-turn scenarios end to end; reports success, violations, tool calls, latency, cost", tests: [], manual: "`pnpm eval` and `pnpm eval --suite scenarios` with a model key; results in README.md" },
     ],
   },
   {

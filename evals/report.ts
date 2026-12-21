@@ -107,12 +107,11 @@ export function markdown(s: Summary, tasks: TaskRecord[]): string {
   return lines.join("\n");
 }
 
-const START = "<!-- EVAL:START -->";
-const END = "<!-- EVAL:END -->";
 
 /** Rewrites the block between the eval markers in README.md, if the markers exist. */
-export function updateReadme(path: string, section: string): boolean {
+export function updateReadme(path: string, section: string, marker = "EVAL"): boolean {
   if (!existsSync(path)) return false;
+  const [START, END] = [`<!-- ${marker}:START -->`, `<!-- ${marker}:END -->`];
   const text = readFileSync(path, "utf8");
   const a = text.indexOf(START);
   const b = text.indexOf(END);

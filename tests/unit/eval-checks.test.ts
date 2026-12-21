@@ -5,6 +5,7 @@ import { loadDataset } from "@/server/dataset";
 
 import { evaluate } from "../../evals/checks";
 import { orderFeasible } from "../../evals/oracle";
+import { buildScenarios } from "../../evals/scenarios";
 import { nextUserMessage } from "../../evals/simulator";
 import type { Intent, ToolRecord, TurnRecord } from "../../evals/types";
 
@@ -115,5 +116,30 @@ describe("eval user simulator", () => {
   it("answers questions with the first option, and stops after a clarifying question when that is the test", () => {
     expect(nextUserMessage(intents.get(1)!, [turn("request", [], "", { text: "Which one?", options: ["Paneer Tikka", "Dosa"] })], 5)).toMatchObject({ text: "Paneer Tikka", act: "answer" });
     expect(nextUserMessage(intents.get(4)!, [turn("request", [], "What are you in the mood for?")], 5)).toMatchObject({ done: true });
+  });
+});
+
+describe("eval scenarios", () => {
+  it("builds 8 multi-turn dialogues from real, orderable dishes", () => {
+    const scenarios = buildScenarios(cat);
+    expect(scenarios.map((s) => s.intent.id)).toEqual([101, 102, 103, 104, 105, 106, 107, 108]);
+    const dishes = [...new Set([...cat.dishes.values()].map((d) => d.name))];
+    const open = [...cat.restaurants.values()].filter((r) => r.city === "Bengaluru" && r.isOpen).map((r) => r.name);
+    for (const s of scenarios) {
+      expect(s.turns.length).toBeGreaterThanOrEqual(2);
+      expect(dishes.some((n) => s.turns[0]!.text.includes(n))).toBe(true);
+      expect(open.some((n) => s.turns[0]!.text.includes(n))).toBe(true);
+    }
+  });
+
+  it("judges the final state: \"make it two\" needs exactly two of the dish, and the swap must be milder", () => {
+    const [two, swap] = buildScenarios(cat);
+    const dish = /one (.+?) from/.exec(two!.turns[0]!.text)![1]!;
+    const line = (name: string, qty: number, spice = 0) => ({ dish_id: "D0000", name, qty, spice_level: spice });
+    expect(two!.verify({ cart: { items: [line(dish, 2)], total_inr: 0 } }, [])).toBeUndefined();
+    expect(two!.verify({ cart: { items: [line(dish, 1)], total_inr: 0 } }, [])).toMatch(/cart holds/);
+    const hot = /one (.+?) from/.exec(swap!.turns[0]!.text)![1]!;
+    expect(swap!.verify({ cart: { items: [line(hot, 1, 4)], total_inr: 0 } }, [])).toMatch(/spice below/);
+    expect(swap!.verify({ cart: { items: [line("Something Mild", 1, 0)], total_inr: 0 } }, [])).toBeUndefined();
   });
 });
