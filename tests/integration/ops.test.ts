@@ -1,4 +1,4 @@
-import { eq, like } from "drizzle-orm";
+import { eq, like, sql } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { resetConfig } from "@/server/config";
@@ -48,5 +48,22 @@ describe("retention cleanup", () => {
     expect(left).toEqual([{ key: "cleanup-test:fresh" }]);
     expect(await db.select().from(users).where(eq(users.id, oldUser))).toEqual([]);
     expect(await db.select({ id: users.id }).from(users).where(eq(users.id, newUser))).toHaveLength(1);
+  });
+});
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)("database pool on Postgres", () => {
+  // Neon suspends idle computes and networks drop connections. An idle pooled client then emits
+  // "error"; with no listener, Node treats that as unhandled and the whole server process exits.
+  it("survives the database closing an idle connection", async () => {
+    const { Client } = await import("pg");
+    const db = await getDb();
+    const { rows } = (await db.execute(sql`select pg_backend_pid() as pid`)) as unknown as { rows: { pid: number }[] };
+    const admin = new Client({ connectionString: process.env.TEST_DATABASE_URL });
+    await admin.connect();
+    await admin.query("select pg_terminate_backend($1)", [rows[0]!.pid]);
+    await admin.end();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const after = (await db.execute(sql`select 1 as ok`)) as unknown as { rows: { ok: number }[] };
+    expect(after.rows).toEqual([{ ok: 1 }]);
   });
 });

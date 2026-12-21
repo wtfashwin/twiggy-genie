@@ -62,6 +62,9 @@ export async function openPostgres(url: string): Promise<Db> {
   const { poolMax, idleTimeoutMs, connectTimeoutMs } = getConfig().database;
   // Small per-instance pool: serverless instances multiply it, so point DATABASE_URL at Neon's pooler.
   const pool = new Pool({ connectionString: url, max: poolMax, idleTimeoutMillis: idleTimeoutMs, connectionTimeoutMillis: connectTimeoutMs });
+  // An idle client can lose its connection (Neon suspends idle computes, networks drop). The pool then discards it
+  // and emits "error"; without a listener Node treats that event as unhandled and the server process exits.
+  pool.on("error", (error) => console.error("database: idle connection lost:", error.message));
   const db = drizzle({ client: pool, schema }) as unknown as Db;
   drivers.set(db, "pg");
   return db;
