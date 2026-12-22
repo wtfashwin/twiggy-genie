@@ -106,6 +106,8 @@ function withReasoning(id: string, params: CallParams): CallParams {
 }
 
 const MAX_RATE_LIMITS_PER_CALL = 8;
+/** Groq refuses a call to a tool that is not in request.tools, e.g. a name with a leaked harmony tag ("search_restaurants<|channel|>commentary"). */
+const MAX_TOOL_REJECTIONS_PER_CALL = 2;
 /** /api/chat is killed at 120 s, so a call that would still be waiting past this ends in the provider's error instead of a dropped stream. */
 const MAX_WAIT_MS = 90_000;
 
@@ -116,6 +118,48 @@ const final = (e: APICallError) => new APICallError({ message: e.message, url: e
 function exceedsBucket({ message }: APICallError): boolean {
   const [, limit, requested] = /Limit (\d+), (?:Used \d+, )?Requested (\d+)/.exec(message) ?? [];
   return Number(requested) > Number(limit);
+}
+
+/** Groq's "Tool call validation failed" 400 (code tool_use_failed): the model's tool call was malformed, so nothing ran. */
+function toolCallRejected(error: unknown): boolean {
+  const e = error as { statusCode?: number; message?: unknown; responseBody?: unknown } | null;
+  if (e?.statusCode !== 400) return false;
+  return /tool call validation failed/i.test(String(e.message)) || String(e.responseBody).includes("tool_use_failed");
+}
+
+type StreamResult = Awaited<ReturnType<ModelV4["doStream"]>>;
+type StreamPart = StreamResult["stream"] extends ReadableStream<infer P> ? P : never;
+/** Parts that show the user something or start a tool: from here an error can no longer be retried without repeating output. */
+const COMMITTING_PARTS = new Set(["text-delta", "tool-input-start", "tool-call", "finish"]);
+
+/**
+ * Groq reports the rejection as an error part inside a stream it already opened (HTTP 200), so it never
+ * reaches route()'s catch. Hold the parts before the first committing one and throw a rejection found
+ * there; any other error, or a rejection after a commit, passes through unchanged.
+ */
+async function holdUntilCommit(result: StreamResult): Promise<StreamResult> {
+  const reader = result.stream.getReader();
+  const held: StreamPart[] = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value.type === "error" && toolCallRejected(value.error)) {
+      await reader.cancel();
+      throw value.error;
+    }
+    held.push(value);
+    if (value.type === "error" || COMMITTING_PARTS.has(value.type)) break;
+  }
+  const stream = new ReadableStream<StreamPart>({
+    start: (controller) => held.forEach((part) => controller.enqueue(part)),
+    pull: async (controller) => {
+      const next = await reader.read();
+      if (next.done) controller.close();
+      else controller.enqueue(next.value);
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+  return { ...result, stream };
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -152,9 +196,12 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
   ): Promise<R> {
     const deadline = Date.now() + MAX_WAIT_MS;
     let lastLimit: APICallError | undefined;
-    for (let limited = 0; ; ) {
+    // The slot that rejected a tool call twice; the last retry prefers another one.
+    let rejectedTwice: ResolvedModel | undefined;
+    for (let limited = 0, rejected = 0; ; ) {
       const open = slots.filter((s) => secondsLeft(s.id) <= 0);
-      const ready = open.find((s) => (coolingUntil.get(s.id) ?? 0) <= Date.now());
+      const notCooling = open.filter((s) => (coolingUntil.get(s.id) ?? 0) <= Date.now());
+      const ready = notCooling.find((s) => s !== rejectedTwice) ?? notCooling[0];
       if (!ready) {
         if (open.length === 0) break;
         const wait = Math.min(...open.map((s) => coolingUntil.get(s.id)! - Date.now()));
@@ -176,6 +223,11 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
         }
         return result;
       } catch (error) {
+        // Nothing ran, so the same request is safe to send again, unless the turn is over.
+        if (toolCallRejected(error) && !params.abortSignal?.aborted && Date.now() < deadline && ++rejected <= MAX_TOOL_REJECTIONS_PER_CALL) {
+          if (rejected === MAX_TOOL_REJECTIONS_PER_CALL) rejectedTwice = ready;
+          continue;
+        }
         const daily = dailyQuotaWait(error);
         const minute = daily === undefined ? perMinuteWait(error) : undefined;
         if (daily === undefined && minute === undefined) throw error;
@@ -198,7 +250,7 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
     middleware: {
       specificationVersion: "v4",
       wrapGenerate: ({ params }) => route(params, (m, p) => m.doGenerate(p)),
-      wrapStream: ({ params }) => route(params, (m, p) => m.doStream(p)),
+      wrapStream: ({ params }) => route(params, async (m, p) => holdUntilCommit(await m.doStream(p))),
     },
   });
   return { id: slots[0]!.id, provider: slots[0]!.provider, model, chain: { served: () => served, servedModels: () => [...servedModels], exhaustedFor } };

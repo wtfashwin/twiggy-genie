@@ -175,3 +175,96 @@ describe("per-model call options", () => {
     expect(bodies[0]).toMatchObject({ reasoning_effort: "high" });
   });
 });
+
+describe("malformed tool call rejected by Groq", () => {
+  const sse = (...chunks: object[]) => chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
+  const delta = (d: object, finish: string | null = null) => ({ id: "x", created: 1, model: "m", choices: [{ index: 0, delta: d, finish_reason: finish }] });
+  // Groq opens the stream (HTTP 200), then reports the rejection as an error chunk, after any reasoning it streamed.
+  const rejection = sse(delta({ role: "assistant", reasoning: "thinking" }), {
+    error: { message: "Tool call validation failed: tool call validation failed: attempted to call tool 'search_restaurants<|channel|>commentary' which was not in request.tools", type: "invalid_request_error", code: "tool_use_failed" },
+  });
+  const reply = (text: string) => sse(delta({ role: "assistant", content: text }), delta({}, "stop"));
+
+  /** Groq models that answer each request with the next scripted SSE body. */
+  function groqSlots(names: string[], bodies: Record<string, string[]>, onRequest?: () => void) {
+    const seen: string[] = [];
+    const groq = createGroq({
+      apiKey: "test",
+      fetch: async (_url, init) => {
+        const name = JSON.parse(String(init!.body)).model as string;
+        seen.push(name);
+        onRequest?.();
+        const body = bodies[name]!.shift() ?? reply("Done.");
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      },
+    });
+    return { slots: names.map((n) => ({ id: `groq:${n}`, provider: "groq", model: groq(n) }) as ResolvedModel), seen };
+  }
+  const run = async (chain: ResolvedModel, abortSignal?: AbortSignal) => {
+    const errors: unknown[] = [];
+    let text = "";
+    await streamText({
+      model: chain.model,
+      prompt: "hi",
+      abortSignal,
+      onChunk: ({ chunk }) => void (chunk.type === "text-delta" && (text += chunk.text)),
+      onError: ({ error }) => void errors.push(error),
+    }).consumeStream();
+    return { text, errors };
+  };
+
+  it("sends the same request again and the user sees only the second answer", async () => {
+    const { slots, seen } = groqSlots(["a"], { a: [rejection, reply("Hello.")] });
+    const { text, errors } = await run(chainModels(slots));
+    expect(text).toBe("Hello.");
+    expect(errors).toEqual([]);
+    expect(seen).toEqual(["a", "a"]);
+  });
+
+  it("retries the same model first, then the next ready model, and at most twice", async () => {
+    const { slots, seen } = groqSlots(["a", "b"], { a: [rejection, rejection, rejection], b: [rejection] });
+    const { text, errors } = await run(chainModels(slots));
+    expect(seen).toEqual(["a", "a", "b"]);
+    expect(text).toBe("");
+    expect(errors).toHaveLength(1);
+    expect(String((errors[0] as Error).message)).toContain("Tool call validation failed");
+  });
+
+  it("passes the error through after text was already sent, without a retry", async () => {
+    const afterText = sse(delta({ role: "assistant", content: "Part" }), { error: { message: "Tool call validation failed: x", type: "invalid_request_error" } });
+    const { slots, seen } = groqSlots(["a"], { a: [afterText, reply("Again.")] });
+    const { text, errors } = await run(chainModels(slots));
+    expect(seen).toEqual(["a"]);
+    expect(text).toBe("Part");
+    expect(errors).toHaveLength(1);
+  });
+
+  it("does not retry other 400s", async () => {
+    const other = sse({ error: { message: "Request too large", type: "invalid_request_error" } });
+    const { slots, seen } = groqSlots(["a"], { a: [other, reply("Again.")] });
+    const { errors } = await run(chainModels(slots));
+    expect(seen).toEqual(["a"]);
+    expect(errors).toHaveLength(1);
+  });
+
+  it("does not retry once the turn is aborted", async () => {
+    const controller = new AbortController();
+    const { slots, seen } = groqSlots(["a"], { a: [rejection, reply("Again.")] }, () => controller.abort(new Error("deadline")));
+    await run(chainModels(slots), controller.signal);
+    expect(seen).toEqual(["a"]);
+  });
+
+  it("retries a rejected non-streaming call the same way", async () => {
+    let calls = 0;
+    const groq = createGroq({
+      apiKey: "test",
+      fetch: async () => {
+        if (++calls === 1) return new Response(JSON.stringify({ error: { message: "Tool call validation failed: bad", type: "invalid_request_error", code: "tool_use_failed" } }), { status: 400, headers: { "content-type": "application/json" } });
+        return new Response(JSON.stringify({ id: "x", created: 1, model: "m", choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }), { headers: { "content-type": "application/json" } });
+      },
+    });
+    const slot = { id: "groq:a", provider: "groq", model: groq("a") } as ResolvedModel;
+    expect((await generateText({ model: chainModels([slot]).model, prompt: "hi" })).text).toBe("ok");
+    expect(calls).toBe(2);
+  });
+});

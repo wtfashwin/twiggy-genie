@@ -1,6 +1,6 @@
 import { readUIMessageStream, simulateReadableStream, type UIMessage, type UIMessageChunk } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { GUARDRAIL_CODES, toolError, toolView } from "@/components/chat/parts";
 import { genieTurn } from "@/server/agent/genie";
@@ -436,5 +436,22 @@ describe("Genie turn time limit", () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(1_000);
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(chunks).toContainEqual({ type: "error", errorText: "Genie took too long to answer. Check your cart and orders before trying again." });
+  });
+});
+
+describe("Genie turn model error", () => {
+  it("shows a short plain message, not the provider's raw error, and logs the raw one", async () => {
+    const raw = "Tool call validation failed: attempted to call tool 'search_restaurants<|channel|>commentary'";
+    const failing = new MockLanguageModelV4({ doStream: async () => ({ stream: simulateReadableStream({ chunks: [{ type: "error", error: new Error(raw) }] as StreamPart[], initialDelayInMs: null, chunkDelayInMs: null }) }) });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { userId } = await newUser({ diet: "veg", city: "Bengaluru" });
+    const stream = await genieTurn({ userId, messages: [user("hi")], model: { id: "mock:failing", provider: "openrouter", model: failing } });
+    const chunks: UIMessageChunk[] = [];
+    const reader = stream.getReader();
+    for (let r = await reader.read(); !r.done; r = await reader.read()) chunks.push(r.value);
+    expect(chunks).toContainEqual({ type: "error", errorText: "Genie hit a model error. Please try again." });
+    expect(JSON.stringify(chunks)).not.toContain("channel");
+    expect(log).toHaveBeenCalledWith("genie model error", expect.objectContaining({ message: raw }));
+    log.mockRestore();
   });
 });

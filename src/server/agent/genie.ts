@@ -285,6 +285,8 @@ function turnStats(model: ResolvedModel, steps: number): TurnStats {
   return { modelId, path: "model", steps, modelsUsed: model.chain?.servedModels() ?? [model.id], ...(left !== undefined ? { requestsLeft: left } : {}) };
 }
 
+const TOO_SLOW = "Genie took too long to answer. Check your cart and orders before trying again.";
+
 export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<UIMessageChunk>> {
   const { genie, rules } = getConfig();
   // One deadline for the whole turn, set before any work: the code gate and the model loop both stop at it.
@@ -362,7 +364,9 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           // Only the chain's own quota error gets the quota reply; any other error stays an error part.
           onError: (error) => {
             quotaError = error instanceof DomainError && error.code === "LLM_QUOTA_EXHAUSTED";
-            return error instanceof Error ? error.message : String(error);
+            // The user and the eval get a plain text, not the provider's raw message; the log keeps the raw error.
+            console.error("genie model error", error);
+            return deadline.aborted ? TOO_SLOW : "Genie hit a model error. Please try again.";
           },
         }).getReader();
         let exhaustedFor: number | undefined;
@@ -404,7 +408,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
     },
     onError: (error) => {
       console.error("genie turn failed", error);
-      return deadline.aborted ? "Genie took too long to answer. Check your cart and orders before trying again." : "Genie hit a problem. Please try again.";
+      return deadline.aborted ? TOO_SLOW : "Genie hit a problem. Please try again.";
     },
   });
 }
