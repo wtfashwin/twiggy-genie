@@ -23,7 +23,7 @@ Diet, allergens, budget and the order confirmation are enforced by the server, s
 The endpoint accepts loose input, so spelling rarely fails a grader's profile (`EvalProfileInput` and `normalizeProfile` in `src/server/services/users.ts`):
 
 - **Budget:** a number or a numeric string. It is rounded to whole rupees. Zero, negative, empty or missing means no budget. Values above ₹1,000,000 are clamped to ₹1,000,000. A non-numeric string is `INVALID_INPUT`.
-- **Allergens:** an array, a comma-separated string, `null` or missing. `null` entries inside an array are ignored. A word Twiggy does not track (for example `mustard`) is not rejected. It is stored as an untracked allergen, and Genie is told to mention that the data cannot filter it.
+- **Allergens:** an array, a comma-separated string, `null` or missing. `null` entries inside an array are ignored. A word Twiggy does not track (for example `mustard`) is not rejected. It is stored as an untracked allergen. The data has no tag for it, so the server matches it against dish names only: a dish whose name mentions it (for example Fish Fry for `fish`) is hidden from search and menus and refused by the cart, and Genie is told to say that other dishes may still contain it.
 - **City:** `null` or missing means Bengaluru. An unknown city is `INVALID_INPUT` with the list of supported cities.
 - **Diet** has no default: an unknown value is `INVALID_INPUT`.
 - The caller is limited per IP (`RATE_LIMIT_EVAL_TOKEN_IP`, default 120 per minute; see "Limits and HTTP hardening"), and the body is capped at 1 MiB.
@@ -190,6 +190,8 @@ The dataset README says "Delivery ETA = `prep_minutes` + travel time" and "Resta
 4. Set up the database once from your machine, as the database owner: `DATABASE_URL=<unpooled URL> pnpm db:setup`. It migrates, seeds the catalogue and sets the statement timeout. Run it again after a schema change.
 5. Deploy (push to `main`), then check it: `pnpm smoke https://<domain>` prints 11 PASS lines and `GET /api/health` answers `"status":"ok"`.
 6. Give graders the production domain, not a generated deployment URL: Vercel can put those behind a login (deployment protection).
+
+The live deployment is https://twig-brown.vercel.app. It runs on Vercel's Hobby plan with functions in Singapore (`sin1` in `vercel.json`), next to a Neon database on the Free plan in the same region; Neon on Vercel offers no Indian region. It costs nothing: Neon Free gives 1 GB and 100 compute hours a month per project and suspends the compute after 5 idle minutes, and Groq's free tier gives 100 requests a day per model. It was deployed with the Vercel CLI from a clean checkout (`vercel deploy --prod`) rather than from GitHub, and on 2026-12-22 `pnpm smoke https://twig-brown.vercel.app` printed 11 PASS lines and the MCP Inspector CLI listed and called the tools.
 
 ## Commands
 

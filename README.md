@@ -8,6 +8,8 @@ Twiggy Genie has three parts, all in one Next.js app:
 2. **Twiggy MCP server** at `/mcp`. MCP is a standard way for AI assistants to use outside tools. Claude Desktop, Cursor or MCP Inspector can order food through it.
 3. **Genie.** Our own chat page at `/chat`. It uses the same tools. It suggests dishes for the time of day and the weather. You can also talk to Genie by voice in Chrome.
 
+Live at https://twig-brown.vercel.app (chat at `/chat`, MCP at `/mcp`).
+
 ## Safety
 
 The server enforces these rules in code, so a prompt cannot undo them:
@@ -36,7 +38,7 @@ Behind your own reverse proxy, set `TRUST_PROXY=1` so rate limits count each vis
 
 ## Get a test token
 
-`$TWIGGY_URL` below means the address where the app runs, for example `http://localhost:3000`.
+`$TWIGGY_URL` below means the address where the app runs: `https://twig-brown.vercel.app`, or `http://localhost:3000` locally.
 
 Send a profile and get a token back:
 
@@ -52,7 +54,7 @@ curl -s -X POST "$TWIGGY_URL/api/eval/token" \
 - `city` is the city to order in.
 - `budget` is in rupees. It is optional.
 
-The endpoint accepts small slips: a missing city means Bengaluru, a budget of zero means no budget, and an allergen the data does not track is kept and passed on to Genie.
+The endpoint accepts small slips: a missing city means Bengaluru, a budget of zero means no budget, and an allergen the data does not track is kept: dishes whose names mention it are refused.
 
 ## Connect an MCP client
 
