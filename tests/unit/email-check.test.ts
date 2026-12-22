@@ -123,10 +123,11 @@ describe("checkEmailDomain", () => {
   afterEach(() => setEmailResolver());
 
   it("offers the fix when a typo domain is also on the disposable list", async () => {
+    // DNS is never asked here, so the message must not claim the domain has no mail server.
     await expect(checkEmailDomain("sam@gmial.com")).rejects.toMatchObject({
       code: "INVALID_INPUT",
-      message: expect.stringContaining("Did you mean sam@gmail.com?"),
-      details: { suggestion: "sam@gmail.com" },
+      message: "gmial.com looks like a typo. Did you mean sam@gmail.com?",
+      details: { domain: "gmial.com", suggestion: "sam@gmail.com" },
     });
   });
 
