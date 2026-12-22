@@ -99,14 +99,12 @@ beforeAll(async () => {
 });
 
 describe("Genie agent", () => {
-  it("never gives the model place_order, and offers ask_user", async () => {
+  it("offers the model only this turn's tools: never place_order, nor the profile and cart the context carries", async () => {
     const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
     const { model, calls } = scripted([say("Hi! What are you craving?")]);
     const { text } = await turn(userId, [user("hi")], model);
     expect(text).toContain("craving");
-    const names = toolNames(calls[0]!);
-    expect(names).not.toContain("place_order");
-    expect(names).toEqual(expect.arrayContaining(["ask_user", "search_restaurants", "get_menu", "add_to_cart", "preview_order", "view_cart"]));
+    expect(toolNames(calls[0]!)).toEqual(["add_to_cart", "ask_user", "clear_cart", "get_menu", "preview_order", "search_restaurants", "set_cart_constraints", "update_cart_item"]);
   });
 
   it("streams model tool calls through MCP as a readable trace, where the profile guardrails refuse unsafe dishes", async () => {
@@ -222,6 +220,20 @@ describe("Genie cancel gate", () => {
     return { ...u, orderId: placed.order_id };
   }
   const status = async (client: Awaited<ReturnType<typeof connect>>) => (await expectOk<{ status: string }>(client, "track_order")).status;
+
+  it("offers track_order and cancel_order only when an order is active or the user asks about one", async () => {
+    const fresh = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const idle = scripted([say("Hi!")]);
+    await turn(fresh.userId, [user("hi")], idle.model);
+    expect(toolNames(idle.calls[0]!)).not.toContain("track_order");
+    const asking = scripted([say("Let me check.")]);
+    await turn(fresh.userId, [user("where is my order?")], asking.model);
+    expect(toolNames(asking.calls[0]!)).toEqual(expect.arrayContaining(["track_order", "cancel_order"]));
+    const { userId } = await withOrder();
+    const active = scripted([say("Hi!")]);
+    await turn(userId, [user("hi")], active.model);
+    expect(toolNames(active.calls[0]!)).toEqual(expect.arrayContaining(["track_order", "cancel_order"]));
+  });
 
   it("never cancels on the model's call: it asks the user, and the model gets no second step", async () => {
     const { userId, client, orderId } = await withOrder();

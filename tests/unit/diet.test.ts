@@ -35,8 +35,8 @@ describe("selectModelTools", () => {
     expect(pick(text)).toContain("suggest_dishes");
   });
 
-  it("keeps suggest_dishes out when food is named", () => {
-    expect(pick("order 2 paneer tikka")).not.toContain("suggest_dishes");
+  it.each(["order 2 paneer tikka", "order something spicy under 300", "कुछ तीखा मंगाओ"])("keeps suggest_dishes out when food is named: %s", (text) => {
+    expect(pick(text)).not.toContain("suggest_dishes");
   });
 
   it("passes unknown tool names through", () => {
@@ -81,7 +81,7 @@ describe("compactTool", () => {
 
   it("leaves the description and schema of an unknown tool alone but still compacts its result", async () => {
     const tool = fakeTool();
-    const compact = compactTool("suggest_dishes", tool);
+    const compact = compactTool("brand_new_tool", tool);
     expect(compact.description).toBe(tool.description);
     expect(compact.inputSchema).toBe(tool.inputSchema);
     const out = await compact.toModelOutput!({ toolCallId: "1", input: {}, output: { structuredContent: { _meta: 1, picks: [1] } } });

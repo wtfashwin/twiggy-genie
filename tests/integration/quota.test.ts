@@ -82,7 +82,7 @@ afterEach(() => {
 
 describe("Genie quota", () => {
   it("serves the same request from the fallback after a daily 429, running no tool twice", async () => {
-    const primary = scripted("primary", [callTool("view_cart"), DAILY]);
+    const primary = scripted("primary", [callTool("clear_cart"), DAILY]);
     const fallback = scripted("fallback", [say("Your cart is empty.")]);
     const { chunks, text, metadata } = await turn(userId, chainModels([primary.slot, fallback.slot]));
     expect(text).toContain("Your cart is empty.");
@@ -95,14 +95,14 @@ describe("Genie quota", () => {
     expect(metadata).not.toHaveProperty("errorCode");
   });
 
-  it("does not fail over on a per-minute 429: the SDK waits and the same model serves", async () => {
-    const primary = scripted("primary", [quota429({ "retry-after": "0" }), say("Hello.")]);
-    const fallback = scripted("fallback", [say("Wrong model.")]);
+  it("moves a per-minute 429 to the next model at once instead of waiting", async () => {
+    const primary = scripted("primary", [quota429({ "retry-after": "20" }), say("From the primary.")]);
+    const fallback = scripted("fallback", [say("From the fallback.")]);
     const { text, metadata } = await turn(userId, chainModels([primary.slot, fallback.slot]));
-    expect(text).toBe("Hello.");
-    expect(primary.calls).toHaveLength(2);
-    expect(fallback.calls).toHaveLength(0);
-    expect(metadata.modelId).toBe(primary.slot.id);
+    expect(text).toBe("From the fallback.");
+    expect(primary.calls).toHaveLength(1);
+    expect(fallback.calls).toHaveLength(1);
+    expect(metadata).toMatchObject({ modelId: fallback.slot.id, modelsUsed: [fallback.slot.id] });
   });
 
   it("ends a pinned turn with the quota reply and never tries another model", async () => {
@@ -117,7 +117,7 @@ describe("Genie quota", () => {
   });
 
   it("ends the turn mid-way when every model runs out, keeping the tool call already made", async () => {
-    const a = scripted("a", [callTool("view_cart"), DAILY]);
+    const a = scripted("a", [callTool("clear_cart"), DAILY]);
     const b = scripted("b", [DAILY]);
     const { chunks, text, metadata } = await turn(userId, chainModels([a.slot, b.slot]));
     expect(chunks.filter((c) => c.type === "tool-output-available")).toHaveLength(1);

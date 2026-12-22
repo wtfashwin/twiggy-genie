@@ -98,6 +98,15 @@ export type Summary = ReturnType<typeof summarize>;
 
 const seconds = (l: { p50: number; p95: number; n: number }) => (l.n ? `${(l.p50 / 1000).toFixed(1)} s / ${(l.p95 / 1000).toFixed(1)} s (n=${l.n})` : "n/a (n=0)");
 
+/** How many model turns each model served in, so a run that spilled onto a fallback model says so. */
+export function servedBy(tasks: TaskRecord[]): string {
+  const turns = new Map<string, number>();
+  for (const turn of tasks.flatMap((t) => t.turns)) {
+    for (const m of turn.modelsUsed ?? (turn.path !== "gate" && turn.modelId ? [turn.modelId] : [])) turns.set(m, (turns.get(m) ?? 0) + 1);
+  }
+  return [...turns].map(([m, n]) => `${m} (${n})`).join(", ") || "n/a";
+}
+
 export function markdown(s: Summary, tasks: TaskRecord[]): string {
   const lines = [
     `**${s.meta.agent} · ${s.meta.model}** · ${s.tasks} tasks (${s.meta.trials} trial${s.meta.trials === 1 ? "" : "s"}) · commit \`${s.meta.gitSha}\` · ${s.meta.startedAt.slice(0, 16).replace("T", " ")} UTC`,
@@ -108,6 +117,7 @@ export function markdown(s: Summary, tasks: TaskRecord[]): string {
     `| Constraint violations | ${s.violationTotal}${s.violationTotal ? ` (${Object.entries(s.violations).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""} |`,
     `| Avg tool calls per task | ${s.avgToolCalls.toFixed(1)} (model-initiated ${s.avgModelToolCalls.toFixed(1)}) |`,
     `| Avg user turns per task | ${s.avgUserTurns.toFixed(1)} |`,
+    `| Models that served model turns (turns) | ${servedBy(tasks)} |`,
     `| Latency per model turn p50 / p95 | ${seconds(s.latencyMs.modelTurn)} |`,
     `| Latency per gate turn p50 / p95 | ${seconds(s.latencyMs.gateTurn)} |`,
     `| Latency per task p50 / p95 | ${seconds(s.latencyMs.task)} |`,

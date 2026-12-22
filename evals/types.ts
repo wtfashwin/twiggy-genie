@@ -29,6 +29,8 @@ export interface TurnRecord {
   modelId?: string;
   /** Provider-reported requests left today for modelId. */
   requestsLeft?: number;
+  /** Every model that served a request in this turn, in order (a rate-limited model hands requests on). */
+  modelsUsed?: string[];
   /** Set when the turn ended because the model quota ran out. */
   errorCode?: string;
   error?: string;

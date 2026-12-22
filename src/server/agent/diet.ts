@@ -16,10 +16,11 @@ const NEVER = ["get_profile", "view_cart", "place_order"];
 const ORDER_TOOLS = ["track_order", "cancel_order"];
 const KNOWN = new Set([...ALWAYS, ...NEVER, ...ORDER_TOOLS, "suggest_dishes"]);
 
-// Latin words use \b; Devanagari has no \b, so those words are matched bare.
+// Latin words use \b; Devanagari has no \b, so those words are matched bare. "Something spicy" names food, so
+// "something" (and a bare "कुछ") is not a suggestion request: search answers it, without one more tool definition.
 const ORDER_TEXT = /\b(track|cancel|refund|status|eta|stop|undo|kab|kahan|kidhar|late|kitni der|kitna time|nahi chahiye|nahin chahiye)\b|how long|where('s| is| are) (my|the)|रद्द|कैंसल|कब|कहाँ|कहां|ट्रैक|स्टेटस|रोक|रहने दो|नहीं चाहिए/i;
 const SUGGEST_TEXT =
-  /\b(suggest|recommend|surprise|hungry|bhook|bhukh|decide|anything|something|bored|sujhao|kya (khau|khaun|khaaun|order|mangau|mangaun))\b|what (should|can|do) (i|we) (eat|have|order)|your choice|kuch (bhi|accha|achha|mast|khane)|सुझ|क्या खा|भूख|रिकमेंड|कुछ/i;
+  /\b(suggest|recommend|surprise|hungry|bhook|bhukh|decide|anything|bored|sujhao|kya (khau|khaun|khaaun|order|mangau|mangaun))\b|what (should|can|do) (i|we) (eat|have|order)|your choice|kuch (bhi|accha|achha|mast|khane)|सुझ|क्या खा|भूख|रिकमेंड|कुछ भी/i;
 
 export interface TurnSignals {
   /** The user has an order that is not delivered or cancelled yet. */
@@ -56,6 +57,7 @@ const DESCRIPTIONS: Record<string, string> = {
   preview_order:
     "Check the cart and create a single-use confirmation_id tied to this cart. Any cart change voids it. The address is the profile address.",
   track_order: "Live status of an order (latest by default): timeline, remaining ETA, can_cancel.",
+  suggest_dishes: "Up to 3 safe dishes that fit the India time of day and the weather. For \"what should I eat?\" or no preference.",
   cancel_order: "Cancel an order before it is out for delivery. Refund is full before PREPARING, 50% during it. Confirm with the user first.",
 };
 

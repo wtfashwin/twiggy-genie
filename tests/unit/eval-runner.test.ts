@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { markdown, quantile, summarize, turnCostUsd, type Pricing, type RunMeta } from "../../evals/report";
+import { markdown, quantile, servedBy, summarize, turnCostUsd, type Pricing, type RunMeta } from "../../evals/report";
 import { checkResume, defaultConcurrency, isQuota, latestRecords, readJsonl, pendingJobs, QUOTA, resumeCommand, stopReason, writesReadme, type RunIdentity } from "../../evals/resume";
 import type { TaskRecord, TurnRecord } from "../../evals/types";
 
@@ -160,5 +160,18 @@ describe("honest numbers", () => {
     expect(markdown(s, tasks)).toContain("**Stopped early: fatal error: no key.**");
     expect(summarize(meta, tasks).stopped).toBeUndefined();
     expect(summarize(meta, []).successRate).toBe(0);
+  });
+});
+
+describe("servedBy", () => {
+  const task = (turns: Partial<TurnRecord>[]) => ({ turns }) as unknown as TaskRecord;
+
+  it("counts model turns per model, including a turn that spilled onto a fallback", () => {
+    const tasks = [task([{ path: "model", modelId: "b", modelsUsed: ["a", "b"] }, { path: "gate", modelId: "a" }]), task([{ path: "model", modelId: "a" }])];
+    expect(servedBy(tasks)).toBe("a (2), b (1)");
+  });
+
+  it("says n/a when only the code gates ran", () => {
+    expect(servedBy([task([{ path: "gate", modelId: "a" }])])).toBe("n/a");
   });
 });

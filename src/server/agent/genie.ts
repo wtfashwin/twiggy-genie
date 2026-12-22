@@ -19,11 +19,12 @@ import { getConfig } from "@/server/config";
 import { DomainError } from "@/server/errors";
 import { serveMcp } from "@/server/mcp/handler";
 import { viewCart } from "@/server/services/cart";
-import { getProfileView } from "@/server/services/orders";
+import { getProfileView, listOrders } from "@/server/services/orders";
 
 import { isAffirmation } from "./affirm";
 import { DAILY_LIMIT_FALLBACK_SECONDS, requestsLeft, resolveChain, type ResolvedModel } from "./models";
 import { CONTEXT_TAG, genieInstructions, MAX_CHAT_MESSAGES, turnContext } from "./policy";
+import { compactTools, selectModelTools } from "./diet";
 import { awaitsYesFor, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, pendingCancelFor, type PendingPreview } from "./state";
 
 
@@ -39,6 +40,8 @@ export interface TurnStats {
   costUsd?: number;
   /** Requests the provider says are left today for modelId. */
   requestsLeft?: number;
+  /** Every model that served a request this turn, in order: a rate-limited model hands the next request to the next one. */
+  modelsUsed?: string[];
   /** Set when the turn ended because every allowed model is out of quota. */
   errorCode?: "LLM_QUOTA_EXHAUSTED";
   retryAfterSeconds?: number;
@@ -54,6 +57,7 @@ export interface TurnMetadata {
   cachedInputTokens?: number;
   costUsd?: number;
   requestsLeft?: number;
+  modelsUsed?: string[];
   errorCode?: "LLM_QUOTA_EXHAUSTED";
   retryAfterSeconds?: number;
 }
@@ -68,6 +72,7 @@ function metadataOf(stats: TurnStats): TurnMetadata {
     ...(stats.cachedInputTokens !== undefined ? { cachedInputTokens: stats.cachedInputTokens } : {}),
     ...(stats.costUsd !== undefined ? { costUsd: stats.costUsd } : {}),
     ...(stats.requestsLeft !== undefined ? { requestsLeft: stats.requestsLeft } : {}),
+    ...(stats.modelsUsed ? { modelsUsed: stats.modelsUsed } : {}),
     ...(stats.errorCode ? { errorCode: stats.errorCode, retryAfterSeconds: stats.retryAfterSeconds } : {}),
   };
 }
@@ -273,11 +278,11 @@ async function cancelConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClien
   writeText(writer, result.isError ? `I couldn't cancel the order: ${errorOf(result).message ?? "unknown error"}` : String(result.structuredContent?.message_for_user ?? "Order cancelled."));
 }
 
-/** The model-path stats every turn has: which model served the last request and what it has left today. */
+/** The model-path stats every turn has: which models served it, the last one, and what that one has left today. */
 function turnStats(model: ResolvedModel, steps: number): TurnStats {
   const modelId = model.chain?.served() ?? model.id;
   const left = requestsLeft(modelId);
-  return { modelId, path: "model", steps, ...(left !== undefined ? { requestsLeft: left } : {}) };
+  return { modelId, path: "model", steps, modelsUsed: model.chain?.servedModels() ?? [model.id], ...(left !== undefined ? { requestsLeft: left } : {}) };
 }
 
 export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<UIMessageChunk>> {
@@ -316,11 +321,14 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           return;
         }
 
-        const [mcpTools, profile, cart] = await Promise.all([mcp.tools(), getProfileView(opts.userId), viewCart(opts.userId)]);
+        const [mcpTools, profile, cart, [latest]] = await Promise.all([mcp.tools(), getProfileView(opts.userId), viewCart(opts.userId), listOrders(opts.userId, 1)]);
         const { place_order: _placeOrder, ...modelTools } = mcpTools;
         void _placeOrder;
         const asked = clarificationsUsed(history);
-        const tools = { ...modelTools, cancel_order: cancelRequest(mcp, signal), ask_user: askUser };
+        // Every tool is compacted, so old tool results in the history shrink too; the model is offered only this turn's subset.
+        const tools = { ...compactTools(modelTools), cancel_order: cancelRequest(mcp, signal), ask_user: askUser };
+        const hasActiveOrder = latest !== undefined && latest.status !== "DELIVERED" && latest.status !== "CANCELLED";
+        const offered = selectModelTools(Object.keys(tools), { hasActiveOrder, text: lastUserText(messages) });
         const context = turnContext({ profile, cart, pending, clarificationsUsed: asked, now: new Date(), highValueThresholdInr: rules.highValueThresholdInr });
         const modelMessages = await convertToModelMessages(historyForModel(messages), { tools, ignoreIncompleteToolCalls: true });
         // Only the newest user message carries the context; older turns stay byte-identical so the provider can cache them.
@@ -338,7 +346,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           instructions: genieInstructions(rules.highValueThresholdInr),
           messages: modelMessages,
           tools,
-          activeTools: asked >= 1 ? (Object.keys(modelTools) as Array<keyof typeof tools>) : undefined,
+          activeTools: (asked >= 1 ? offered.filter((name) => name !== "ask_user") : offered) as Array<keyof typeof tools>,
           stopWhen: [isStepCount(genie.maxSteps), hasToolCall("ask_user"), hasToolCall("cancel_order"), ({ steps }) => appWritesReply && previewOf(steps.at(-1)!) !== undefined],
           // On abort the SDK rejects the result promises with the signal's reason, so the turn ends in onError.
           abortSignal: signal,
