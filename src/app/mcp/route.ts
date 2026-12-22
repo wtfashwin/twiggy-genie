@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 
 import { getConfig } from "@/server/config";
-import { rateLimited } from "@/server/http";
+import { json, MAX_BODY_BYTES, payloadTooLarge, rateLimited } from "@/server/http";
 import { serveMcp, type McpPrincipal } from "@/server/mcp/handler";
 import { hitRateLimit } from "@/server/services/telemetry";
 import { verifyApiToken } from "@/server/services/tokens";
@@ -13,7 +13,7 @@ const CORS: Record<string, string> = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
   "access-control-allow-headers": "authorization, content-type, accept, mcp-protocol-version, mcp-session-id, last-event-id",
-  "access-control-expose-headers": "mcp-session-id, mcp-protocol-version, www-authenticate",
+  "access-control-expose-headers": "mcp-session-id, mcp-protocol-version, www-authenticate, retry-after",
   "access-control-max-age": "86400",
 };
 
@@ -42,6 +42,10 @@ async function authenticate(request: Request): Promise<McpPrincipal | undefined>
 
 async function handle(request: Request): Promise<Response> {
   await connection(); // request time only, never prerendered at build
+  // The SDK transport reads the whole body itself, so refuse a declared oversize one before it does.
+  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
+    return withCors(json({ error: payloadTooLarge().toJSON() }, 413));
+  }
   const principal = await authenticate(request);
   if (!principal) return withCors(unauthorized());
   const limit = await hitRateLimit(`mcp:${principal.client}`, getConfig().rateLimits.mcpToken);

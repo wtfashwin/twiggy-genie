@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { getConfig } from "./config";
 import { DomainError, HTTP_STATUS } from "./errors";
 
 export function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -7,12 +8,16 @@ export function json(body: unknown, status = 200, headers: Record<string, string
 }
 
 /**
- * Client address for rate limiting only. On Vercel the edge sets x-vercel-forwarded-for; elsewhere
- * a reverse proxy usually sets x-real-ip. Without a proxy these headers are client-controlled.
+ * Client address for rate limiting only. Headers are client-controlled unless a proxy we trust sets them:
+ * on Vercel the edge sets x-vercel-forwarded-for; elsewhere TRUST_PROXY=1 says a reverse proxy sets
+ * x-real-ip or appends to x-forwarded-for (so its last entry is the one to believe). Otherwise every
+ * caller shares the "local" bucket, which a spoofed header cannot escape.
  */
 export function clientIp(request: Request): string {
-  const first = (name: string) => request.headers.get(name)?.split(",")[0]?.trim();
-  return (process.env.VERCEL && first("x-vercel-forwarded-for")) || first("x-real-ip") || first("x-forwarded-for") || "local";
+  const header = (name: string) => request.headers.get(name)?.split(",").at(-1)?.trim();
+  if (process.env.VERCEL) return header("x-vercel-forwarded-for") || "local";
+  if (getConfig().trustProxy) return header("x-real-ip") || header("x-forwarded-for") || "local";
+  return "local";
 }
 
 /** 429 with Retry-After, in the shared error shape. */
@@ -33,9 +38,30 @@ export function errorResponse(error: unknown): Response {
   return json({ error: { code: "INTERNAL", message: "Something went wrong on Twiggy's side." } }, 500);
 }
 
+export const MAX_BODY_BYTES = 1024 * 1024;
+
+export function payloadTooLarge(): DomainError {
+  return new DomainError("PAYLOAD_TOO_LARGE", "The request body is too large. The limit is 1 MiB.");
+}
+
+/** Parses a JSON body of at most MAX_BODY_BYTES; a chunked body is counted as it streams in. */
 export async function readJson(request: Request): Promise<unknown> {
+  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) throw payloadTooLarge();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  if (request.body) {
+    const reader = request.body.getReader();
+    for (let r = await reader.read(); !r.done; r = await reader.read()) {
+      size += r.value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        await reader.cancel();
+        throw payloadTooLarge();
+      }
+      chunks.push(r.value);
+    }
+  }
   try {
-    return await request.json();
+    return JSON.parse(await new Blob(chunks).text());
   } catch {
     throw new DomainError("INVALID_INPUT", "The request body must be JSON.");
   }

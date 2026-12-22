@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_RULES } from "@/core/rules";
-import { loadConfig, parseRateLimit, SETTINGS } from "@/server/config";
+import { getConfig, loadConfig, resetConfig, parseRateLimit, SETTINGS } from "@/server/config";
 
 describe("config", () => {
   it("defaults to the brief's rules, and treats empty variables as unset", () => {
@@ -58,5 +58,55 @@ describe("config", () => {
     );
     expect(SETTINGS.filter((k) => !(k in example))).toEqual([]);
     expect(loadConfig(example)).toEqual(loadConfig({}));
+  });
+
+  it("validates DATABASE_URL without echoing it", () => {
+    expect(() => loadConfig({ DATABASE_URL: "postgresql://u:p@ep-x-pooler.neon.tech/db" })).not.toThrow();
+    expect(() => loadConfig({ DATABASE_URL: "pglite://memory" })).not.toThrow();
+    for (const bad of ["mysql://u:hunter2@h/db", "hunter2-not-a-url"]) {
+      const error = (() => {
+        try {
+          loadConfig({ DATABASE_URL: bad });
+        } catch (e) {
+          return String(e);
+        }
+      })();
+      expect(error).toMatch(/DATABASE_URL/);
+      expect(error).not.toContain("hunter2");
+    }
+  });
+
+  it("requires a postgres DATABASE_URL on Vercel", () => {
+    expect(() => loadConfig({ VERCEL: "1" })).toThrow(/DATABASE_URL/);
+    expect(() => loadConfig({ VERCEL: "1", DATABASE_URL: "pglite://memory" })).toThrow(/DATABASE_URL/);
+    expect(() => loadConfig({ VERCEL: "1", DATABASE_URL: "postgres://u:p@h-pooler/db" })).not.toThrow();
+  });
+
+  it("reads TRUST_PROXY as 0 or 1 only", () => {
+    expect(loadConfig({}).trustProxy).toBe(false);
+    expect(loadConfig({ TRUST_PROXY: "1" }).trustProxy).toBe(true);
+    expect(() => loadConfig({ TRUST_PROXY: "yes" })).toThrow(/TRUST_PROXY/);
+  });
+
+  describe("pooled-host warning", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      resetConfig();
+    });
+    const warnings = (url: string) => {
+      vi.stubEnv("DATABASE_URL", url);
+      resetConfig();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      getConfig();
+      getConfig();
+      const calls = warn.mock.calls.length;
+      warn.mockRestore();
+      return calls;
+    };
+
+    it("warns once for a direct Neon host and never for a pooled one", () => {
+      expect(warnings("postgres://u:secret@ep-a.neon.tech/db")).toBe(1);
+      expect(warnings("postgres://u:secret@ep-a-pooler.neon.tech/db")).toBe(0);
+    });
   });
 });

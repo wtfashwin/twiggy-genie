@@ -49,6 +49,19 @@ const modelIds = z
       if (!isModelId(id)) ctx.addIssue({ code: "custom", message: `expected "provider:model", got "${id}"` });
     }
   });
+// TRUST_PROXY=1: a reverse proxy we control sets x-real-ip / x-forwarded-for, so per-IP limits may read them.
+const flag = z.enum(["0", "1"]).default("0");
+// Read by src/server/db/client.ts. The message never echoes the value: it holds the password.
+const databaseUrl = z
+  .string()
+  .optional()
+  .superRefine((value, ctx) => {
+    if (value === undefined) return;
+    try {
+      if (/^(postgres(ql)?|pglite):$/.test(new URL(value).protocol)) return;
+    } catch {}
+    ctx.addIssue({ code: "custom", message: "expected a URL starting with postgres://, postgresql:// or pglite://" });
+  });
 const secret = z.string().min(16, "use at least 16 characters").optional();
 
 const EnvSchema = z.object({
@@ -89,12 +102,16 @@ const EnvSchema = z.object({
   RETENTION_CONFIRMATIONS_DAYS: int(7, 1, 365),
   RETENTION_EVAL_USERS_DAYS: int(14, 1, 365),
   CLEANUP_BATCH_SIZE: int(5_000, 100, 100_000),
+  // Required on Vercel, where the embedded PGlite cannot persist; development leaves it unset.
+  DATABASE_URL: databaseUrl,
   // Database pool (per server instance). Use Neon's pooled connection string in production.
   DATABASE_POOL_MAX: int(5, 1, 100),
   DATABASE_IDLE_TIMEOUT_MS: int(10_000, 1_000, 600_000),
   DATABASE_CONNECT_TIMEOUT_MS: int(5_000, 500, 60_000),
   // Longest a single statement may run, lock waits included; set on the database by migrateDb.
   DATABASE_STATEMENT_TIMEOUT_MS: int(15_000, 1_000, 600_000),
+  // Network. Off by default: those headers are client-controlled without a proxy.
+  TRUST_PROXY: flag,
   // Secrets.
   CRON_SECRET: secret,
   EVAL_RUNNER_KEY: secret,
@@ -123,6 +140,7 @@ export interface Config {
   telemetry: { toolLogSampleRate: number };
   retention: { toolCallsDays: number; confirmationsDays: number; evalUsersDays: number; batchSize: number };
   database: { poolMax: number; idleTimeoutMs: number; connectTimeoutMs: number; statementTimeoutMs: number };
+  trustProxy: boolean;
   secrets: { cronSecret?: string; evalRunnerKey?: string };
 }
 
@@ -134,6 +152,9 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   const parsed = EnvSchema.safeParse(present);
   if (!parsed.success) throw new Error(`Invalid Twiggy settings:\n${z.prettifyError(parsed.error)}`);
   const e = parsed.data;
+  if (env.VERCEL && !/^postgres(ql)?:/.test(e.DATABASE_URL ?? "")) {
+    throw new Error("Invalid Twiggy settings:\n✖ on Vercel, expected a postgres:// or postgresql:// URL, because PGlite cannot persist on serverless\n  → at DATABASE_URL");
+  }
   return {
     rules: Object.freeze({
       highValueThresholdInr: e.HIGH_VALUE_THRESHOLD_INR,
@@ -170,15 +191,26 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       connectTimeoutMs: e.DATABASE_CONNECT_TIMEOUT_MS,
       statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
     },
+    trustProxy: e.TRUST_PROXY === "1",
     secrets: { cronSecret: e.CRON_SECRET, evalRunnerKey: e.EVAL_RUNNER_KEY },
   };
 }
 
 let cached: Config | undefined;
 
+/** Neon's direct host exhausts connections under serverless fan-out; its pooled host contains "-pooler". Warns once per process. */
+function warnIfNotPooled(url: string | undefined): void {
+  if (url && /^postgres(ql)?:/.test(url) && !new URL(url).hostname.includes("-pooler")) {
+    console.warn('config: DATABASE_URL host is not a Neon pooled host (no "-pooler" in its name). Serverless instances may exhaust connections.');
+  }
+}
+
 /** The process-wide config, parsed on first use. */
 export function getConfig(): Config {
-  cached ??= loadConfig(process.env);
+  if (!cached) {
+    cached = loadConfig(process.env);
+    warnIfNotPooled(process.env.DATABASE_URL);
+  }
   return cached;
 }
 

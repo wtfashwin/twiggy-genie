@@ -54,6 +54,7 @@ const listTools = (token: string) =>
   });
 
 beforeAll(async () => {
+  process.env.TRUST_PROXY = "1"; // these tests pick the caller address with x-forwarded-for
   await setupDb();
 });
 
