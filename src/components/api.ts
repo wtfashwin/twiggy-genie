@@ -17,7 +17,13 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     cache: "no-store",
   });
-  const body = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: string; hint?: string } };
+  // An error reply may have no JSON body, so it falls back to {}. A success reply always has one:
+  // if it cannot be read (the request was cancelled mid-body, the connection dropped), that is a
+  // failure, never an empty object that callers would take for a real cart or profile.
+  const body = (await res.json().catch((error: unknown) => {
+    if (res.ok) throw error;
+    return {};
+  })) as { error?: { message?: string; code?: string; hint?: string } };
   if (!res.ok) throw new ApiError(body.error?.message ?? `Request failed (${res.status})`, body.error?.code, res.status);
   return body as T;
 }
