@@ -209,12 +209,41 @@ The dataset README says "Delivery ETA = `prep_minutes` + travel time" and "Resta
 
 The live deployment is https://twig-brown.vercel.app. It runs on Vercel's Hobby plan with functions in Singapore (`sin1` in `vercel.json`), next to a Neon database on the Free plan in the same region; Neon on Vercel offers no Indian region. It costs nothing: Neon Free gives 1 GB and 100 compute hours a month per project and suspends the compute after 5 idle minutes, and Groq's free tier gives 100 requests a day per model. It was deployed with the Vercel CLI from a clean checkout (`vercel deploy --prod`) rather than from GitHub, and on 2026-12-22 `pnpm smoke https://twig-brown.vercel.app` printed 11 PASS lines and the MCP Inspector CLI listed and called the tools.
 
+## Docker
+
+`compose.yaml` has two services. Nothing here costs money.
+
+| Service | What it is | Host port |
+| --- | --- | --- |
+| `db` | `postgres:17-alpine`, user, password and database all `twiggy`, data in the named volume `twiggy-db` | `127.0.0.1:5433` (`TWIGGY_DB_PORT`) |
+| `app` | The production build from `Dockerfile`, run by `pnpm start` as a non-root user. Only starts with `--profile app` | `127.0.0.1:3200` (`TWIGGY_APP_PORT`) |
+
+Both ports bind to 127.0.0.1, so nothing outside your machine can reach them. The `twiggy/twiggy` login is for this local container only.
+
+- `pnpm db:local:up` starts `db` and waits until it is healthy. `pnpm db:local:setup` runs `db:setup` against it (migrations and catalogue; safe to repeat). `pnpm db:local:down` stops it and keeps the data. `pnpm db:local:reset` also deletes the volume.
+- Run the app in Docker: `docker compose --profile app up --build`. It uses the same database container, and it needs `EVAL_RUNNER_KEY` and `CRON_SECRET` (16+ characters each) in the host environment. Compose stops with a message if either is missing. Model keys (`GROQ_API_KEY` and the others) and `MODEL_ID` are optional and pass through the same way.
+- Keys are never written into the image or `compose.yaml`; compose reads them from your shell when it starts. To take them from the secret store: `python3 scripts/secret.py run EVAL_RUNNER_KEY,CRON_SECRET,GROQ_API_KEY -- docker compose --profile app up --build`.
+- The `app` container sets `NODE_ENV=production`, so it does not use PGlite; it always talks to `db`. For development without Docker, leave `DATABASE_URL` unset and PGlite runs in-process.
+- Run setup before the first start of `app`, or its pages will fail: `/api/health` answers 503 until the catalogue exists.
+- Docker Desktop is free for personal use, education, open-source projects and companies with fewer than 250 employees and under 10 million dollars in revenue. Otherwise use Colima, a free drop-in that provides the same `docker` and `docker compose` commands.
+
+## Local and cloud databases
+
+Develop and test against the local database (PGlite, or the Docker `db`). The cloud database (Neon) has a monthly compute allowance, so touch it only on purpose.
+
+- After a schema or catalogue change, run `pnpm db:setup` against the cloud once, with the unpooled URL (see Deploy). Do not run it otherwise.
+- `pnpm db:status` proves the two match. It is read-only and prints, per database, the server version, the number of applied migrations and the last one, the restaurant and dish counts, and a fingerprint of every catalogue row (computed inside Postgres, so it moves almost no data). With `COMPARE_DATABASE_URL` set it ends with `IN SYNC` (exit 0) or `DIFFERENT` and what differs (exit 1). It never prints a URL. Example: `DATABASE_URL=<local URL> COMPARE_DATABASE_URL=<cloud URL> pnpm db:status`.
+- A status check wakes a suspended Neon compute for a moment. Run it after a change, not on a timer.
+- User accounts, carts and orders are never copied between local and cloud, on purpose: they hold real people's data and passwords. Only the catalogue, which comes from the same pinned dataset, is the same in both.
+
 ## Commands
 
 ```bash
 pnpm check           # typecheck, lint, every test, and the rubric gate (CI also runs pnpm build)
 pnpm test            # unit and integration tests (PGlite in-process, official MCP client SDK)
 TEST_DATABASE_URL=postgres://user@host:5432/postgres pnpm test   # the same tests on real Postgres (production driver); one new database per test file, left in place for inspection (drop the `twiggy_test_*` databases afterwards). CI runs this on Postgres 17.
+pnpm db:status       # read-only: migrations, row counts and a catalogue fingerprint; compares with COMPARE_DATABASE_URL
+pnpm db:local:up     # Docker database (also db:local:setup, db:local:down, db:local:reset)
 pnpm rubric          # maps every scored item of the brief to the tests that prove it: docs/RUBRIC.md
 pnpm smoke <url>     # end-to-end check of a running server with the v1 MCP SDK client
 pnpm bench <url> [rounds] [clients]   # per-tool latency and tool calls/s of a running server; scripts/scale-volume.sql loads 100,000-user volume

@@ -28,6 +28,8 @@ The server enforces these rules in code, so a prompt cannot undo them:
 3. Start the app: `pnpm dev`
 4. Open http://localhost:3000
 
+With Docker instead: `pnpm db:local:up`, `pnpm db:local:setup`, then `DATABASE_URL=postgres://twiggy:twiggy@127.0.0.1:5433/twiggy pnpm dev`. The whole app can run in Docker too; see the Docker section of [docs/REFERENCE.md](docs/REFERENCE.md).
+
 To turn Genie on, add one model key to `.env.local`. [`.env.example`](.env.example) lists every setting.
 
 Behind your own reverse proxy, set `TRUST_PROXY=1` so rate limits count each visitor separately. Without it, everyone shares one limit. Vercel needs no proxy setting. There, `DATABASE_URL` must be a Postgres address.

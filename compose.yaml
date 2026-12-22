@@ -1,0 +1,49 @@
+# Local stack. `docker compose up -d --wait db` starts only the database; the app needs `--profile app`.
+# Both ports are published on 127.0.0.1 only. The credentials below are for this local container and nothing else.
+name: twiggy
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: twiggy
+      POSTGRES_PASSWORD: twiggy
+      POSTGRES_DB: twiggy
+    ports:
+      - "127.0.0.1:${TWIGGY_DB_PORT:-5433}:5432"
+    volumes:
+      - twiggy-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U twiggy -d twiggy"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  app:
+    profiles: ["app"]
+    build: .
+    image: twiggy-app
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${TWIGGY_APP_PORT:-3200}:3000"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://twiggy:twiggy@db:5432/twiggy
+      # Secrets come from the host environment at run time (for example through scripts/secret.py run).
+      # A missing required one stops `docker compose --profile app up` with the message after ":?".
+      # The check runs when the file is read, so database-only commands need a value too: scripts/db-local.sh
+      # supplies an unused placeholder for them. Run the app with the real ones set.
+      EVAL_RUNNER_KEY: ${EVAL_RUNNER_KEY:?set EVAL_RUNNER_KEY (16+ characters) in the host environment}
+      CRON_SECRET: ${CRON_SECRET:?set CRON_SECRET (16+ characters) in the host environment}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GOOGLE_GENERATIVE_AI_API_KEY: ${GOOGLE_GENERATIVE_AI_API_KEY:-}
+      MODEL_ID: ${MODEL_ID:-}
+    restart: unless-stopped
+
+volumes:
+  twiggy-db:
