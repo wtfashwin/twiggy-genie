@@ -60,6 +60,12 @@ describe("sliding-window rate limit", () => {
     expect(10 * (1 - (elapsed - 1_000) / windowMs) + 2).toBeGreaterThan(limit);
   });
 
+  it("counts concurrent hits exactly: only the limit is allowed", async () => {
+    at(EDGE + 40 * rule.windowMs);
+    const results = await Promise.all(Array.from({ length: 15 }, () => hitRateLimit("race", rule)));
+    expect(results.filter((r) => r.allowed)).toHaveLength(rule.limit);
+  });
+
   it("bounds retryAfterSeconds when the current window alone is over the limit", async () => {
     at(EDGE + 30 * rule.windowMs);
     const results = await burst("flood", 15);
