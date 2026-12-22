@@ -95,7 +95,8 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
   const searchMsg = state.search.status === "error" ? (state.search.message ?? copy.searchFailed) : !state.search.providerOk ? copy.searchDown : state.search.status === "done" && state.search.results.length === 0 ? copy.searchNone : undefined;
   const listOpen = state.search.results.length > 0;
   const counter = addressCounter(addressLine.length);
-  const gpsMsg = state.gps === "idle" || state.gps === "asking" ? undefined : copy.gpsProblem[state.gps];
+  // A chosen place means the last attempt is over: an old GPS problem must not stay beside it.
+  const gpsMsg = state.gps === "idle" || state.gps === "asking" || state.label ? undefined : copy.gpsProblem[state.gps];
   return (
     <section aria-labelledby={`${id}-h`} className="grid grid-cols-[minmax(0,1fr)] gap-4 rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:p-5">
       <div className="grid gap-1.5">
@@ -280,6 +281,7 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
   }, [point.lat, point.lng, skip]);
 
   const choose = (next: Pick, nextCity?: City) => {
+    setGps("idle");
     setCoordsError(undefined);
     setSearch(IDLE_SEARCH);
     setActive(-1);
@@ -362,6 +364,7 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
     },
     onAddress: (text) => onChange({ addressLine: text }),
     onCentre: (c) => {
+      setGps("idle");
       setSearch(IDLE_SEARCH);
       onChange({ city: c, pick: { source: "centre" } });
     },
