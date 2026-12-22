@@ -16,6 +16,9 @@ describe("formProblem", () => {
   it("leaves a message that has no field name alone", () => {
     expect(formProblem(invalid("An account with this email already exists. Log in instead."), "x")).toBe("An account with this email already exists. Log in instead.");
   });
+  it("keeps a closing question mark and adds no second mark", () => {
+    expect(formProblem(invalid("gmial.com looks like a typo. Did you mean kid@gmail.com?"), "x")).toBe("gmial.com looks like a typo. Did you mean kid@gmail.com?");
+  });
   it("shows other errors as sent and non-errors as the fallback", () => {
     expect(formProblem(new ApiError("Too many sign-up attempts for this email. Try again later.", "RATE_LIMITED", 429), "x")).toBe("Too many sign-up attempts for this email. Try again later.");
     expect(formProblem("boom", "fallback")).toBe("fallback");

@@ -28,5 +28,5 @@ export function formProblem(error: unknown, fallback: string): string {
   if (!(error instanceof ApiError) || error.code !== "INVALID_INPUT") return error.message || fallback;
   const parts = error.message.split("; ");
   if (parts.some((p) => p.startsWith("email: "))) return EMAIL_HELP;
-  return parts.map((p) => p.replace(/^[a-z_.]+: /, "").replace(/\.?$/, ".")).join(" ");
+  return parts.map((p) => p.replace(/^[a-z_.]+: /, "").replace(/(?<![.?!])$/, ".")).join(" ");
 }
