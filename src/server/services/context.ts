@@ -70,7 +70,7 @@ export async function loadUserContext(ex: Executor, userId: string): Promise<Use
     location,
     diet,
     allergens,
-    safety: { diet, allergens },
-    searchUser: { city: profile.city, location, diet, allergens },
+    safety: { diet, allergens, untracked: profile.untrackedAllergens },
+    searchUser: { city: profile.city, location, diet, allergens, untracked: profile.untrackedAllergens },
   };
 }

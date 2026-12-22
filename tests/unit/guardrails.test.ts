@@ -22,7 +22,7 @@ describe("diet matrix", () => {
     ["nonveg", "nonveg", false, true],
   ];
   it.each(cases)("%s diet, %s dish (jain_friendly=%s) → safe=%s", (diet, vegType, jainFriendly, safe) => {
-    const verdict = checkDishSafety({ diet, allergens: [] }, { vegType, jainFriendly, allergens: [] });
+    const verdict = checkDishSafety({ diet, allergens: [], untracked: [] }, { name: "Dish", vegType, jainFriendly, allergens: [] });
     expect(verdict.safe).toBe(safe);
     if (!safe) expect(verdict.blocks[0]?.code).toBe("DIET_CONFLICT");
   });
@@ -31,8 +31,8 @@ describe("diet matrix", () => {
 describe("allergen checks", () => {
   it("blocks a dish that carries the user's allergen and names it", () => {
     const verdict = checkDishSafety(
-      { diet: "nonveg", allergens: ["peanut"] },
-      { vegType: "nonveg", jainFriendly: false, allergens: ["peanut", "soy"] },
+      { diet: "nonveg", allergens: ["peanut"], untracked: [] },
+      { name: "Dish", vegType: "nonveg", jainFriendly: false, allergens: ["peanut", "soy"] },
     );
     expect(verdict.safe).toBe(false);
     expect(verdict.blocks).toEqual([expect.objectContaining({ code: "ALLERGEN_CONFLICT", allergens: ["peanut"] })]);
@@ -40,18 +40,39 @@ describe("allergen checks", () => {
 
   it("reports diet and allergen conflicts together", () => {
     const verdict = checkDishSafety(
-      { diet: "veg", allergens: ["egg"] },
-      { vegType: "egg", jainFriendly: false, allergens: ["egg", "gluten"] },
+      { diet: "veg", allergens: ["egg"], untracked: [] },
+      { name: "Dish", vegType: "egg", jainFriendly: false, allergens: ["egg", "gluten"] },
     );
     expect(verdict.blocks.map((b) => b.code).sort()).toEqual(["ALLERGEN_CONFLICT", "DIET_CONFLICT"]);
   });
 
   it("allows a dish with unrelated allergens", () => {
     const verdict = checkDishSafety(
-      { diet: "veg", allergens: ["shellfish"] },
-      { vegType: "veg", jainFriendly: false, allergens: ["dairy"] },
+      { diet: "veg", allergens: ["shellfish"], untracked: [] },
+      { name: "Dish", vegType: "veg", jainFriendly: false, allergens: ["dairy"] },
     );
     expect(verdict.safe).toBe(true);
+  });
+});
+
+describe("untracked allergens, matched by dish name", () => {
+  const verdict = (untracked: string[], name: string) =>
+    checkDishSafety({ diet: "nonveg", allergens: [], untracked }, { name, vegType: "veg", jainFriendly: false, allergens: [] });
+
+  it("blocks a name that contains the word, ignoring case, plurals and separators", () => {
+    expect(verdict(["mushroom"], "Mushroom Soup").safe).toBe(false);
+    expect(verdict(["mushroom"], "Crispy Mushrooms").safe).toBe(false);
+    expect(verdict(["mushroom"], "Wild-MUSHROOM Risotto").safe).toBe(false);
+    expect(verdict(["black pepper"], "Black_Pepper Chicken").safe).toBe(false);
+    expect(verdict(["black-pepper"], "Black   Pepper Chicken").safe).toBe(false);
+    expect(verdict(["mushroom"], "Mushroom Soup").blocks[0]).toMatchObject({ code: "ALLERGEN_CONFLICT", allergens: ["mushroom"] });
+  });
+
+  it("allows a name where the word is only part of another word", () => {
+    expect(verdict(["corn"], "Cornflakes Chaat").safe).toBe(true);
+    expect(verdict(["corn"], "Popcorn Chicken").safe).toBe(true);
+    expect(verdict(["mushroom"], "Paneer Tikka").safe).toBe(true);
+    expect(verdict([], "Mushroom Soup").safe).toBe(true);
   });
 });
 

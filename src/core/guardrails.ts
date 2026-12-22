@@ -1,3 +1,4 @@
+import { nameMentions } from "./allergens";
 import type { Allergen, Diet, VegType } from "./constants";
 import { dietAllows } from "./diet";
 
@@ -5,16 +6,19 @@ import { dietAllows } from "./diet";
 export interface SafetyProfile {
   diet: Diet;
   allergens: readonly Allergen[];
+  /** Allergens the dataset does not track; they can only be matched against the dish name. */
+  untracked: readonly string[];
 }
 
 export interface DishSafetyFacts {
+  name: string;
   vegType: VegType;
   jainFriendly: boolean;
   allergens: readonly Allergen[];
 }
 
 export type SafetyBlock =
-  | { code: "ALLERGEN_CONFLICT"; allergens: Allergen[]; message: string }
+  | { code: "ALLERGEN_CONFLICT"; allergens: string[]; message: string }
   | { code: "DIET_CONFLICT"; diet: Diet; message: string };
 
 export interface SafetyVerdict {
@@ -34,6 +38,14 @@ export function checkDishSafety(profile: SafetyProfile, dish: DishSafetyFacts): 
       code: "ALLERGEN_CONFLICT",
       allergens: hits,
       message: `contains ${hits.map((a) => a.replace("_", " ")).join(", ")} (your allergen)`,
+    });
+  }
+  const named = profile.untracked.filter((a) => nameMentions(dish.name, a));
+  if (named.length > 0) {
+    blocks.push({
+      code: "ALLERGEN_CONFLICT",
+      allergens: named,
+      message: `the name mentions ${named.join(", ")} (your allergen, matched by dish name only)`,
     });
   }
   const diet = dietAllows(profile.diet, dish);

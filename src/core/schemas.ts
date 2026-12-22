@@ -195,7 +195,7 @@ export const ProfileViewSchema = z.object({
   allergens: z.array(z.enum(ALLERGENS)),
   untracked_allergens: z
     .array(z.string())
-    .describe("Allergens the user named that Twiggy's data does not track. Warn the user; they cannot be filtered."),
+    .describe("Allergens the user named that Twiggy's data does not track. The server matches them by dish name only, so warn the user that other dishes may still contain them."),
   budget_inr: int().optional(),
   city: z.enum(CITIES),
   deliver_to: DeliverToSchema,

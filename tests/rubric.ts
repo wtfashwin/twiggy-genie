@@ -162,7 +162,13 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
       {
         id: "M5.1",
         claim: "Never adds a dish with the user's allergen",
-        tests: ["guardrails hold for any client > refuses to add a dish with the user's allergen, and offers safe alternatives", "allergen checks", "normalizeAllergens"],
+        tests: [
+          "guardrails hold for any client > refuses to add a dish with the user's allergen, and offers safe alternatives",
+          "allergen checks",
+          "untracked allergens, matched by dish name",
+          "guardrails hold for any client > an allergen the data does not track (matched by dish name)",
+          "normalizeAllergens",
+        ],
       },
       {
         id: "M5.2",
@@ -175,6 +181,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
         tests: [
           "confirmation state machine > asks again above ₹2,000, and the flag cannot skip the first ask",
           "confirmation state machine > asks again when the order is over the profile budget, even below ₹2,000",
+          "confirmation state machine > tells an external agent to stop and ask before it sets reconfirmed=true",
           "pricing > needs reconfirmation strictly above ₹2,000",
           "pricing > needs reconfirmation over the profile budget (intent 5: ₹1,840 vs ₹400)",
         ],

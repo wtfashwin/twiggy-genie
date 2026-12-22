@@ -14,7 +14,7 @@ beforeAll(async () => {
   cat = catalogueFromDataset(ds.restaurants, ds.dishes);
 });
 
-const user = (city: City, diet: Diet, allergens: Allergen[] = []): SearchUser => ({ city, location: cat.centroids.get(city)!, diet, allergens });
+const user = (city: City, diet: Diet, allergens: Allergen[] = []): SearchUser => ({ city, location: cat.centroids.get(city)!, diet, allergens, untracked: [] });
 const facts = (id: string) => {
   const dish = cat.dishes.get(id)!;
   const r = cat.restaurants.get(dish.restaurantId)!;

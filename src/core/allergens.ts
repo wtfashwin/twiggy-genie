@@ -89,6 +89,19 @@ export function normalizeAllergens(input: readonly string[]): NormalizedAllergen
   };
 }
 
+/**
+ * Untracked allergens have no dataset field, so the only evidence is the dish name: true when
+ * `allergen` appears in it as a whole word, with a plain plural ("mushroom" matches "Mushrooms").
+ * Spaces, hyphens and underscores count as the same separator on both sides.
+ */
+export function nameMentions(dishName: string, allergen: string): boolean {
+  const squash = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+  const word = squash(allergen).trim();
+  if (!word) return false;
+  const name = squash(dishName);
+  return name.includes(` ${word} `) || name.includes(` ${word}s `);
+}
+
 export function isAllergen(value: string): value is Allergen {
   return (ALLERGENS as readonly string[]).includes(value);
 }

@@ -13,7 +13,7 @@ export function buildMenu(cat: Catalogue, user: SearchUser, restaurant: Restaura
   if (!deliversTo(user, restaurant, rules.deliveryRadiusKm)) {
     notes.push(`${restaurant.name} does not deliver to this user's address in ${user.city}.`);
   }
-  const safety = { diet: user.diet, allergens: user.allergens };
+  const safety = { diet: user.diet, allergens: user.allergens, untracked: user.untracked };
   const safe = [];
   const hidden = new Map<string, { name: string; count: number; reason: string }>();
   for (const dish of cat.dishesByRestaurant.get(restaurant.id) ?? []) {

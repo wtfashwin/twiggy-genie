@@ -19,7 +19,7 @@ beforeAll(async () => {
 });
 
 function user(city: City, diet: Diet, allergens: Allergen[] = []): SearchUser {
-  return { city, diet, allergens, location: cat.centroids.get(city)! };
+  return { city, diet, allergens, untracked: [], location: cat.centroids.get(city)! };
 }
 
 function search(u: SearchUser, f: SearchFilters): SearchResult {

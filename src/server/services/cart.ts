@@ -284,6 +284,8 @@ export async function updateCartItem(userId: string, input: { dishId: string; qu
       await bump(tx, userId, remaining === 0 ? { restaurantId: null } : {});
     } else {
       if (input.quantity > existing.qty) {
+        // A cart built before a profile change must not grow with a dish that is now unsafe.
+        assertCanAdd(cat, ctx, cat.dishes.get(id)!);
         const restaurant = cat.restaurants.get(cart.restaurantId!)!;
         assertWithinConstraints(cat, ctx, restaurant, items.map((i) => (i.dishId === id ? { dishId: id, qty: input.quantity } : i)));
       }
@@ -327,7 +329,7 @@ export async function setCartConstraints(userId: string, input: ConstraintsInput
     await bump(tx, userId, { constraints: merged });
 
     const effective = effectiveSafety(ctx.profile, merged);
-    const after = { ...ctx, constraints: merged, ...effective, safety: effective };
+    const after = { ...ctx, constraints: merged, ...effective, safety: { ...effective, untracked: ctx.safety.untracked } };
     const items = await readItems(tx, userId);
     const restaurant = cart.restaurantId ? cat.restaurants.get(cart.restaurantId) : undefined;
     const conflicts = cartProblems(cat, after, restaurant, items).map((p) => ({

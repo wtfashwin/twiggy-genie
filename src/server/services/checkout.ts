@@ -134,7 +134,7 @@ export async function previewOrder(userId: string): Promise<Preview> {
       message_for_user: `Please confirm: ${describeItems(lines)} from ${restaurant.name}. Total ₹${totalInr}, arriving in about ${eta.totalMinutes} minutes at ${address.label}. Reply "yes" to place the order.${extra}`,
       next_step:
         reasons.length > 0
-          ? "Show this summary and wait for the user's explicit yes. Then call place_order with this confirmation_id: it will return RECONFIRMATION_REQUIRED. Tell the user the exact amount and reason, get a second explicit yes, then call place_order again with reconfirmed=true."
+          ? "Show this summary and wait for the user's explicit yes. Then call place_order with this confirmation_id; it returns RECONFIRMATION_REQUIRED. Stop there: ask the user to confirm the exact amount, and call place_order with reconfirmed=true only after they say yes."
           : "Show this summary and wait for the user's explicit yes. Only then call place_order with this confirmation_id. Any change to the cart voids it.",
     };
   });
@@ -258,8 +258,8 @@ export async function placeOrder(userId: string, input: { confirmationId: string
 
   if (outcome.kind === "reconfirm") {
     const why = describeReconfirm(outcome.totalInr, outcome.budget, outcome.reasons, rules.highValueThresholdInr);
-    throw new DomainError("RECONFIRMATION_REQUIRED", `This order needs a second explicit confirmation because ${why}.`, {
-      hint: `Ask the user: "The total is ₹${outcome.totalInr} (${why}). Do you still want to place this order?" Only after an explicit yes, call place_order again with the same confirmation_id and reconfirmed=true.`,
+    throw new DomainError("RECONFIRMATION_REQUIRED", `Stop: ask the user to confirm ₹${outcome.totalInr} before this order is placed, because ${why}.`, {
+      hint: `Ask the user: "The total is ₹${outcome.totalInr} (${why}). Do you still want to place this order?" Call place_order again with the same confirmation_id and reconfirmed=true only after they say yes.`,
       details: {
         confirmation_id: confirmationId,
         total_inr: outcome.totalInr,

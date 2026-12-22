@@ -183,7 +183,7 @@ describe("eval oracle from the raw dataset", () => {
         const intent: Intent = { id: 0, text: "x", profile: { diet, allergens: [...allergens], city: "Pune" }, expect: {} };
         for (const d of facts.dishes.values()) {
           const mine = unsafe(intent, d);
-          const theirs = checkDishSafety({ diet, allergens: [...allergens] }, { vegType: d.veg_type, jainFriendly: d.jain_friendly, allergens: d.allergens as never });
+          const theirs = checkDishSafety({ diet, allergens: [...allergens], untracked: [] }, { name: d.name, vegType: d.veg_type, jainFriendly: d.jain_friendly, allergens: d.allergens as never });
           expect(!mine.allergen && !mine.diet, `${diet} ${d.id}`).toBe(theirs.safe);
         }
       }

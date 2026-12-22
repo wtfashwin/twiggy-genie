@@ -45,7 +45,7 @@ npx @modelcontextprotocol/inspector --cli --transport http --server-url "$TWIGGY
 | `update_cart_item`, `clear_cart`, `view_cart` | Edit and read the cart. Quantity 0 removes an item. |
 | `set_cart_constraints` | Per-order limits from the conversation ("under ₹300", "within 30 minutes", "no dairy today"). They can only tighten the profile. |
 | `preview_order` | Re-checks everything and returns a `confirmation_id` valid for 10 minutes, bound to this exact cart. |
-| `place_order` | Requires that `confirmation_id`. Totals above ₹2,000 or over the user's budget need a second call with `reconfirmed: true`. |
+| `place_order` | Requires that `confirmation_id`. Totals above ₹2,000 or over the user's budget need a second call with `reconfirmed: true`. The description, the `RECONFIRMATION_REQUIRED` message and hint, and the preview's `next_step` all open with the same instruction: stop, ask the user to confirm the amount, and set `reconfirmed` only after they say yes. |
 | `track_order`, `cancel_order` | PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED. Full refund before PREPARING, 50% while preparing. External MCP clients get a single-call `cancel_order`; Genie's model gets a version that only asks (see "Genie turns"). |
 | `suggest_dishes` | Read-only, no input. Up to three dishes that are safe for the user, open, within the delivery radius and within the user's budget and this cart's limits, for the India meal and the city's weather (see "Suggestions"). Returns `meal`, `dishes` (each a dish card plus `restaurant_id` and `restaurant_name`) and an optional `reason`. |
 | `get_profile` | Diet, allergens, budget, address, usual orders (see "Usual orders") and recent orders. |
@@ -70,6 +70,7 @@ Sign up on the web app, open **Connect an AI** (`/connect`), and create a token.
 ## Safety, in code
 
 - **Profile rules everywhere.** Diet and allergens filter search and menus, and are re-checked at add, preview and place time.
+- **Untracked allergens.** An allergen outside the seven the dataset tracks (for example `mushroom`) is matched against dish names as a whole word, case-insensitive, with a simple plural, and with spaces, hyphens and underscores treated alike. A matching dish is hidden from search and menus, refused by `add_to_cart` and `update_cart_item` (when the quantity grows) with `ALLERGEN_CONFLICT`, and blocks `preview_order`. Dishes whose names do not say it can still contain the allergen, so `get_profile` and `preview_order` keep warning the user.
 - **No address in any tool.** Orders always go to the profile address, so injected "deliver to …" text has nothing to act on.
 - **Injection removal at ingest.** Restaurant descriptions are cleaned when the data is loaded: 8 of the 120 contain instructions aimed at AI assistants, and those sentences are removed.
 - **Single-use confirmation.** `place_order` checks, in order:

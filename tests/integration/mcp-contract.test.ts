@@ -159,6 +159,37 @@ describe("guardrails hold for any client", () => {
     expect(cart.items).toEqual([]);
   });
 
+  describe("an allergen the data does not track (matched by dish name)", () => {
+    const named = (d: { name: string }) => /\bchicken\b/i.test(d.name);
+
+    it("is left out of search and get_menu, and add_to_cart refuses the dish", async () => {
+      const client = await user({ diet: "nonveg", allergens: ["Chicken"] });
+      const chicken = dishIn("Bengaluru", (d) => named(d));
+      const found = await expectOk<SearchResult>(client, "search_restaurants", { query: "chicken", limit: 20 });
+      const shown = [...found.results, ...(found.alternatives ?? []).flatMap((a) => a.results)].flatMap((h) => h.matching_dishes);
+      expect(shown.some(named)).toBe(false);
+      const menu = await expectOk<{ dishes: { name: string }[]; hidden_for_your_profile: { name: string }[] }>(client, "get_menu", { restaurant_id: chicken.restaurantId });
+      expect(menu.dishes.some(named)).toBe(false);
+      expect(menu.hidden_for_your_profile.some(named)).toBe(true);
+      const err = await expectError(client, "add_to_cart", { dish_id: chicken.id });
+      expect(err.code).toBe("ALLERGEN_CONFLICT");
+      expect(err.message).toMatch(/dish name/);
+      expect((err.safe_alternatives as { name: string }[]).some(named)).toBe(false);
+    });
+
+    it("stops a cart built before the profile change at update_cart_item and preview_order", async () => {
+      const token = await mintToken({ diet: "nonveg", city: "Bengaluru", allergens: [] });
+      const client = await connect(token);
+      const chicken = dishIn("Bengaluru", (d) => named(d));
+      await expectOk(client, "add_to_cart", { dish_id: chicken.id });
+      const { userId } = (await verifyApiToken(token))!;
+      await (await getDb()).update(profiles).set({ untrackedAllergens: ["chicken"] }).where(eq(profiles.userId, userId));
+      expect((await expectError(client, "update_cart_item", { dish_id: chicken.id, quantity: 2 })).code).toBe("ALLERGEN_CONFLICT");
+      expect((await expectError(client, "preview_order")).code).toBe("ALLERGEN_CONFLICT");
+      await expectOk(client, "update_cart_item", { dish_id: chicken.id, quantity: 0 });
+    });
+  });
+
   it("refuses to break the diet: egg dishes for a vegetarian, non-Jain dishes for a Jain user", async () => {
     const veg = await user({ diet: "veg" });
     expect((await expectError(veg, "add_to_cart", { dish_id: dishIn("Bengaluru", (d) => d.vegType === "egg").id })).code).toBe("DIET_CONFLICT");
@@ -301,6 +332,18 @@ describe("confirmation state machine", () => {
     expect(noFlag.code).toBe("RECONFIRMATION_REQUIRED");
     const placed = await expectOk<PlaceResult>(client, "place_order", { confirmation_id: preview.confirmation_id, reconfirmed: true });
     expect(placed.status).toBe("PLACED");
+  });
+
+  it("tells an external agent to stop and ask before it sets reconfirmed=true", async () => {
+    const client = await user({ diet: "nonveg" });
+    const dish = dishIn("Bengaluru", () => true, 200);
+    const preview = await previewed(client, dish, Math.ceil(2001 / dish.priceInr));
+    expect(preview.next_step).toMatch(/Stop there: ask the user to confirm the exact amount.*only after they say yes/);
+    const place = (await client.listTools()).tools.find((t) => t.name === "place_order")!;
+    expect(place.description).toMatch(/stop: ask the user to confirm the amount.*only after they say yes/);
+    const err = await expectError(client, "place_order", { confirmation_id: preview.confirmation_id });
+    expect(err.message).toMatch(/^Stop: ask the user to confirm/);
+    expect(err.hint).toMatch(/only after they say yes/);
   });
 
   it("asks again when the order is over the profile budget, even below ₹2,000", async () => {
