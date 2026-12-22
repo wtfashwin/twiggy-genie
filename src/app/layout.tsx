@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { VercelAnalytics } from "@/components/analytics";
 import "./globals.css";
@@ -17,6 +17,9 @@ export const metadata: Metadata = {
   title: "Twiggy Genie",
   description: "Order food from Twiggy by chat, or from any MCP-capable AI assistant.",
 };
+
+/** viewport-fit=cover lets pages pad for the notch with env(safe-area-inset-*). Zoom stays on. */
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

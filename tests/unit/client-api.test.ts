@@ -32,4 +32,15 @@ describe("api()", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [] })));
     await expect(api("/api/cart")).resolves.toEqual({ items: [] });
   });
+
+  it("treats 204 No Content (change password) as success, not as an unreadable body", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+    await expect(api("/api/auth/password", { method: "POST", body: {} })).resolves.toBeUndefined();
+  });
+
+  it("keeps the extra fields of an error body, such as nearest_city", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "OUT_OF_DELIVERY_AREA", message: "no", nearest_city: "Pune" } }, { status: 422 })));
+    const err = await api("/api/profile", { method: "PUT", body: {} }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "OUT_OF_DELIVERY_AREA", details: { nearest_city: "Pune" } });
+  });
 });

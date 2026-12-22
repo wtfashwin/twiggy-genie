@@ -1,0 +1,53 @@
+import { parseCoords } from "@/core/coords";
+import { ADDRESS_LINE_COUNTER_FROM, ADDRESS_LINE_MAX, type City } from "@/core/constants";
+
+/** What the user picked, in the shape the API takes as `location`. */
+export type Pick =
+  | { source: "centre" }
+  | { source: "gps"; lat: number; lng: number }
+  | { source: "pasted"; lat: number; lng: number }
+  | { source: "search"; lat: number; lng: number; label: string };
+
+/** Answer of POST /api/location/resolve. */
+export type Reach =
+  | { serviceable: true; city: City; restaurants_in_reach: number; nearest_restaurant?: { name: string; distance_km: number }; fastest_eta_min?: number }
+  | { serviceable: false; nearest_city: City; distance_km: number };
+
+export type GeoFailure = "denied" | "unavailable" | "timeout";
+
+export function reachLine(r: Reach): string {
+  if (!r.serviceable) return `We do not deliver here yet. Nearest is ${r.nearest_city}, ${r.distance_km} km away.`;
+  if (r.restaurants_in_reach === 0) return "No restaurants deliver here yet.";
+  const parts = [r.restaurants_in_reach === 1 ? "1 restaurant delivers here." : `${r.restaurants_in_reach} restaurants deliver here.`];
+  if (r.nearest_restaurant) parts.push(`Nearest: ${r.nearest_restaurant.name}, ${r.nearest_restaurant.distance_km} km.`);
+  if (r.fastest_eta_min !== undefined) parts.push(`Fastest about ${r.fastest_eta_min} min.`);
+  return parts.join(" ");
+}
+
+/** The label the server will store for a pick. Shown before saving so the screen and the saved card agree. */
+export function pickLabel(pick: Pick, city: string): string {
+  if (pick.source === "search") return pick.label;
+  if (pick.source === "gps") return `Current location, ${city}`;
+  if (pick.source === "pasted") return `Pinned location, ${city}`;
+  return `${city} city centre`;
+}
+
+/** `location` for the request body. Nothing picked means nothing sent, so the saved point is kept. */
+export function pickBody(pick: Pick | undefined): { location?: Pick } {
+  return pick ? { location: pick } : {};
+}
+
+export const COORDS_HELP = "Type latitude and longitude, like 12.9716, 77.5946.";
+
+export function coordsProblem(text: string): string | undefined {
+  return text.trim() === "" || parseCoords(text) ? undefined : COORDS_HELP;
+}
+
+/** GeolocationPositionError.code: 1 denied, 2 unavailable, 3 timeout. */
+export function geoFailure(code: number): GeoFailure {
+  return code === 1 ? "denied" : code === 3 ? "timeout" : "unavailable";
+}
+
+export function addressCounter(length: number): string | undefined {
+  return length >= ADDRESS_LINE_COUNTER_FROM ? `${length} of ${ADDRESS_LINE_MAX}` : undefined;
+}

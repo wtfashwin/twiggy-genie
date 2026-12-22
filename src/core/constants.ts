@@ -37,3 +37,13 @@ export const ADDRESS_LINE_MAX = 200;
 // Product rules, not deployment settings: the server checks them and the forms show them.
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 200;
+
+// Location form rules shared by the place search route and the picker.
+export const SEARCH_QUERY_MIN = 3;
+export const SEARCH_QUERY_MAX = 80;
+/** The address line counter appears once this many characters are typed. */
+export const ADDRESS_LINE_COUNTER_FROM = 150;
+/** How long the browser may take to find the user before the picker says so. */
+export const GEOLOCATION_TIMEOUT_MS = 10_000;
+/** A repeated pick waits this long, so quick taps send one check. */
+export const RESOLVE_DEBOUNCE_MS = 300;

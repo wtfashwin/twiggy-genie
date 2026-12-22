@@ -1,11 +1,11 @@
-import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import type { ComponentProps, HTMLAttributes, ReactNode } from "react";
 
 export function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
 }
 
 const BUTTON = {
-  primary: "bg-orange-600 text-white hover:bg-orange-700 shadow-sm",
+  primary: "bg-orange-700 text-white hover:bg-orange-800 shadow-sm",
   secondary: "bg-white text-stone-800 border border-stone-300 hover:bg-stone-50",
   ghost: "text-stone-700 hover:bg-stone-100",
   danger: "bg-white text-red-700 border border-red-200 hover:bg-red-50",
@@ -16,12 +16,12 @@ export function Button({
   size = "md",
   className,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof BUTTON; size?: "sm" | "md" }) {
+}: ComponentProps<"button"> & { variant?: keyof typeof BUTTON; size?: "sm" | "md" | "lg" }) {
   return (
     <button
       className={cn(
         "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-[background-color,transform] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500",
-        size === "sm" ? "h-8 px-3 text-[13px]" : "h-10 px-4 text-sm",
+        size === "sm" ? "h-8 px-3 text-[13px]" : size === "lg" ? "min-h-11 px-5 text-base" : "h-10 px-4 text-sm",
         BUTTON[variant],
         className,
       )}
@@ -50,9 +50,9 @@ export function Badge({ tone = "neutral", className, children }: { tone?: keyof 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[13px] font-medium text-stone-700">{label}</span>
+      <span className="text-base font-medium text-stone-800">{label}</span>
       {children}
-      {hint && <span className="text-xs text-stone-500">{hint}</span>}
+      {hint && <span className="text-sm text-stone-700">{hint}</span>}
     </label>
   );
 }
@@ -61,20 +61,20 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 export function Group({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <fieldset className="flex flex-col gap-1.5">
-      <legend className="mb-1.5 text-[13px] font-medium text-stone-700">{label}</legend>
+      <legend className="mb-1.5 text-base font-medium text-stone-800">{label}</legend>
       {children}
-      {hint && <span className="text-xs text-stone-500">{hint}</span>}
+      {hint && <span className="text-sm text-stone-700">{hint}</span>}
     </fieldset>
   );
 }
 
-const CONTROL = "h-10 rounded-lg border border-stone-300 bg-white px-3 text-sm text-stone-900 placeholder:text-stone-400 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20";
+const CONTROL = "h-11 rounded-lg border border-stone-300 bg-white px-3 text-base text-stone-900 placeholder:text-stone-500 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/40";
 
-export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn(CONTROL, className)} {...props} />;
 }
 
-export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({ className, ...props }: ComponentProps<"select">) {
   return <select className={cn(CONTROL, "pr-8", className)} {...props} />;
 }
 

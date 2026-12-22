@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 
 import { api } from "@/components/api";
 import { AuthShell } from "@/components/auth-shell";
@@ -10,8 +10,18 @@ import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
 
 export default function LoginPage() {
+  // useSearchParams needs a Suspense boundary so the page can still be built ahead of time.
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+/** `?email=` fills the field, so "Log in instead" on sign-up does not make the user type it again. */
+function LoginForm() {
   const router = useRouter();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(useSearchParams().get("email") ?? "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);

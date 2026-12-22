@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 import { parseCity } from "@/core/cities";
+import { SEARCH_QUERY_MAX, SEARCH_QUERY_MIN } from "@/core/constants";
 import { getConfig } from "@/server/config";
 import { DomainError } from "@/server/errors";
 import { clientIp, errorResponse, json, rateLimited, readJson } from "@/server/http";
@@ -9,7 +10,7 @@ import { isCached } from "@/server/services/geocoder";
 import { searchArea } from "@/server/services/location";
 import { hitRateLimit } from "@/server/services/telemetry";
 
-const Body = z.object({ q: z.string().trim().min(3).max(80), city: z.string().min(1) });
+const Body = z.object({ q: z.string().trim().min(SEARCH_QUERY_MIN).max(SEARCH_QUERY_MAX), city: z.string().min(1) });
 
 const ATTRIBUTION = "Search by Photon. Map data © OpenStreetMap contributors.";
 
