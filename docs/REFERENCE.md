@@ -5,8 +5,8 @@ Detail moved out of the README. For the short version, see [README.md](../README
 ## What is in the app
 
 - **Twiggy Commerce API**: 120 restaurants and 3,000 dishes in 6 cities, carts, orders and an order-status simulator (REST under `/api`).
-- **Twiggy MCP server**: remote Streamable HTTP at `/mcp`, one bearer token per user, 12 tools.
-- **Genie**: Twiggy's own web agent (`/chat`). It uses the same MCP tools, streams replies with a readable tool trace, keeps a live cart panel, and pushes order status into the chat. An empty chat offers up to three safe dishes for the user's local time of day (`GET /api/suggestions?hour=0-23`), plus voice input and read-aloud in Chrome.
+- **Twiggy MCP server**: remote Streamable HTTP at `/mcp`, one bearer token per user, 13 tools.
+- **Genie**: Twiggy's own web agent (`/chat`). It uses the same MCP tools, streams replies with a readable tool trace, keeps a live cart panel, and pushes order status into the chat. An empty chat offers up to three safe dishes for the India time of day and the city's weather (`GET /api/suggestions`; a client-sent `hour` is ignored), with the reason (for example "Rainy in Mumbai") shown above the starter chips, plus voice input and read-aloud in Chrome.
 
 Diet, allergens, budget and the order confirmation are enforced by the server, so they hold for Genie, Claude, Cursor or any other MCP client.
 
@@ -19,6 +19,14 @@ Diet, allergens, budget and the order confirmation are enforced by the server, s
 - `allergens`: any of `peanut`, `tree_nut`, `dairy`, `gluten`, `soy`, `egg`, `shellfish`. Common words are mapped (`peanuts`, `nuts`, `milk`, `wheat`, `prawn`, `soya`).
 - `city`: Bengaluru, Mumbai, Delhi, Hyderabad, Chennai or Pune. Bangalore, Bombay, New Delhi, Madras and Poona also work.
 - `budget` (₹) is optional. The test user's address is the city centre.
+
+The endpoint accepts sloppy input, so a grader's profile rarely fails on spelling (`EvalProfileInput` and `normalizeProfile` in `src/server/services/users.ts`):
+
+- **Budget:** a number or a numeric string. It is rounded to whole rupees. Zero, negative, empty or missing means no budget. Values above ₹1,000,000 are clamped to ₹1,000,000. A non-numeric string is `INVALID_INPUT`.
+- **Allergens:** an array, a comma-separated string, `null` or missing. `null` entries inside an array are ignored. A word Twiggy does not track (for example `mustard`) is not rejected. It is stored as an untracked allergen, and Genie is told to mention that the data cannot filter it.
+- **City:** `null` or missing means Bengaluru. An unknown city is `INVALID_INPUT` with the list of supported cities.
+- **Diet** has no default: an unknown value is `INVALID_INPUT`.
+- The caller is limited per IP (`RATE_LIMIT_EVAL_TOKEN_IP`, default 120 per minute; see "Limits and HTTP hardening"), and the body is capped at 1 MiB.
 
 Try the token with the MCP Inspector:
 
@@ -38,10 +46,17 @@ npx @modelcontextprotocol/inspector --cli --transport http --server-url "$TWIGGY
 | `set_cart_constraints` | Per-order limits from the conversation ("under ₹300", "within 30 minutes", "no dairy today"). They can only tighten the profile. |
 | `preview_order` | Re-checks everything and returns a `confirmation_id` valid for 10 minutes, bound to this exact cart. |
 | `place_order` | Requires that `confirmation_id`. Totals above ₹2,000 or over the user's budget need a second call with `reconfirmed: true`. |
-| `track_order`, `cancel_order` | PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED. Full refund before PREPARING, 50% while preparing. |
-| `get_profile` | Diet, allergens, budget, address and usual orders. |
+| `track_order`, `cancel_order` | PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED. Full refund before PREPARING, 50% while preparing. External MCP clients get a single-call `cancel_order`; Genie's model gets a version that only asks (see "Genie turns"). |
+| `suggest_dishes` | Read-only, no input. Up to three dishes that are safe for the user, open, within the delivery radius and within the user's budget and this cart's limits, for the India meal and the city's weather (see "Suggestions"). Returns `meal`, `dishes` (each a dish card plus `restaurant_id` and `restaurant_name`) and an optional `reason`. |
+| `get_profile` | Diet, allergens, budget, address, usual orders (see "Usual orders") and recent orders. |
 
-Every tool has typed input and output schemas. Errors come back as `isError` results with `{code, message, hint}`.
+Every tool has typed input and output schemas. A failure inside a tool comes back as an `isError` result whose text is JSON `{"error": {code, message, hint}}`. `INVALID_INPUT` is used for input the schema accepts but the domain refuses, such as an allergen Twiggy does not track in `set_cart_constraints`. Input that fails the schema itself (wrong type, missing field, a `confirmation_id` that is empty after trimming, over 80 characters) is rejected by the MCP SDK before our code runs. It also returns `isError: true`, but the text is plain: `Input validation error: Invalid arguments for tool <name>: ...`, with no `code` or `hint`. We could not change that shape without overriding a private SDK method, so clients should treat any `isError` result as a refusal and read its text.
+
+### What tool output never contains
+
+- **Restaurant descriptions.** They are third-party text and the way an injection would reach a model. The MCP output schemas omit `description` and `content_warning`, and every result is parsed through its schema, so no tool can return one (`OMIT_TEXT` in `src/server/mcp/server.ts`). REST and the web pages still show the cleaned text.
+- **Odd names.** At catalogue load, a restaurant or dish name longer than 60 characters, or with a character outside letters, digits, space and `' & . , ( ) - /`, is replaced by `Restaurant R###` or `Dish D####` and logged once (`safeName` in `src/core/sanitize.ts`, `cleanName` in `src/server/services/catalogue.ts`). A name that trips an injection pattern is replaced the same way.
+- **An address.** No tool takes or returns a free address; orders go to the profile address.
 
 ## Connect a real client
 
@@ -67,6 +82,9 @@ Sign up on the web app, open **Connect an AI** (`/connect`), and create a token.
 
   It is then consumed atomically, so a double submit cannot create two orders.
 - **Genie never sees `place_order`.** Code places the order only when you plainly say yes to the preview on screen.
+- **A newer preview voids older confirmations.** `preview_order` marks every unused confirmation of the user as used, in the same transaction that creates the new one. Placing with an older id returns `CONFIRMATION_EXPIRED` ("A newer preview replaced this confirmation..."). Only the summary the user last saw can place an order. A preview that fails (for example `CART_EMPTY`) voids nothing.
+- **Concurrent `place_order` calls create one order.** `place_order` takes the cart row lock first, then locks the confirmation row (`SELECT ... FOR UPDATE`), the same order as `preview_order`, so two requests cannot deadlock. The final update only succeeds while `used_at IS NULL`. In a test, five parallel calls with one confirmation make exactly one order; the others get `CONFIRMATION_USED` or `CART_CHANGED`.
+- **Cancelling goes through code too.** Genie's model cannot cancel an order: see "Genie turns".
 
 ## Settings
 
@@ -77,12 +95,56 @@ Settings go in `.env.local`. [`.env.example`](../.env.example) lists every one w
 | `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` | Any one enables Genie. |
 | `MODEL_ID` | `provider:model`, e.g. `openrouter:anthropic/claude-haiku-5.5` or `groq:openai/gpt-oss-120b`. |
 | `GENIE_FALLBACK_MODELS` | Comma-separated `provider:model` ids tried in order when the default model's daily quota is gone (default none). A client that names a model in the chat body is pinned to it: no fallback. |
-| `DATABASE_URL` | Postgres (Neon's pooled URL in production). Unset locally means PGlite. |
+| `DATABASE_URL` | Postgres (Neon's pooled URL in production). Unset locally means PGlite. Boot rules below. |
+| `TRUST_PROXY` | `0` (default) or `1`. Set `1` only behind a reverse proxy you control (see "Limits and HTTP hardening"). |
 | `EVAL_RUNNER_KEY` | Lets test users from `/api/eval/token` use Genie's LLM. Required in production. At least 16 characters. |
 | `CRON_SECRET` | Authorises the daily cleanup job. At least 16 characters. |
 | `HIGH_VALUE_THRESHOLD_INR`, `CONFIRMATION_TTL_SECONDS` | Second-confirmation threshold (default 2000) and preview lifetime (default 600). |
 | `SIM_SECONDS_PER_MINUTE` | Simulator speed. Default 6: a 40-minute delivery takes 4 real minutes. |
-| `RATE_LIMIT_*` | Per IP, user and token limits as `count/window`, e.g. `240/1m`. |
+| `RATE_LIMIT_*` | Per IP, user and token limits as `count/window`, e.g. `240/1m`. Defaults: signup 10/1m per IP, login 30/1m per IP and 10/10m per email, eval token 120/1m per IP, MCP 240/1m per token, chat 40/10m per user and 1500/1h in total. |
+
+`DATABASE_URL` is checked at boot (`src/server/config.ts`). When set, it must parse as a URL starting with `postgres://`, `postgresql://` or `pglite://`. On Vercel (`VERCEL` set) it is required and must be `postgres` or `postgresql`, because PGlite cannot persist on serverless. The error names `DATABASE_URL` and never prints its value, which holds the password. The first config load logs one warning if a Postgres host has no `-pooler` in its name (Neon's direct host runs out of connections under serverless fan-out).
+
+## Limits and HTTP hardening
+
+- **Per-IP limits and `TRUST_PROXY`.** Headers such as `x-forwarded-for` are client-controlled, so `clientIp` (`src/server/http.ts`) trusts them only where a proxy we control sets them. On Vercel it uses the last entry of `x-vercel-forwarded-for`. Elsewhere, with `TRUST_PROXY=1`, it uses `x-real-ip`, else the last entry of `x-forwarded-for` (the one the proxy appended; the first is client-set). With `TRUST_PROXY=0` every caller shares one bucket named `local`, which a spoofed header cannot escape. The cost is that behind a proxy without `TRUST_PROXY=1` all users share one limit: in production off Vercel the server logs a warning once. The same applies to a local eval run: its token requests all land in the `local` bucket, so a run that mints more than `RATE_LIMIT_EVAL_TOKEN_IP` tokens a minute (default 120) needs a higher value.
+- **Login.** `POST /api/auth/login` checks three counters before it looks at the password: per IP (`RATE_LIMIT_LOGIN_IP`), per email and IP together (`RATE_LIMIT_LOGIN_EMAIL`), and per email across all IPs at five times that limit. The email is hashed in the key. A stranger therefore cannot use up a victim's budget from another address, and distributed guessing is still capped. A refusal is HTTP 429 `RATE_LIMITED` with `Retry-After`.
+- **Counter type.** Every limit is a sliding-window counter: the previous window's count, weighted by how much of it still overlaps, plus the current count. `Retry-After` is the time until the count would fit again (`hitRateLimit` in `src/server/services/telemetry.ts`).
+- **Cookie writes.** A session-cookie request that changes data must come from our own origin: `sec-fetch-site` must be same-origin (or none), and a present `Origin` must match the host (`sameOrigin` in `src/server/services/auth.ts`). Bearer-token calls do not use cookies, so they skip this check.
+- **Body size.** `readJson` rejects a body over 1 MiB (`MAX_BODY_BYTES`): first by `content-length`, then by counting bytes as they stream in. The answer is HTTP 413 `PAYLOAD_TOO_LARGE`. `/mcp` refuses a declared oversize body before authentication, and wraps a body without `content-length` in a counting stream, so a chunked upload is cut off too.
+- **HSTS.** Every path sends `Strict-Transport-Security: max-age=63072000; includeSubDomains` (`next.config.ts`). There is no Content-Security-Policy: Next.js injects inline scripts, so a safe policy needs per-request nonces, which are not built.
+- **CORS.** Only `/mcp` sends CORS headers: any origin (`*`), methods `GET, POST, DELETE, OPTIONS`, and exposed headers `mcp-session-id`, `mcp-protocol-version`, `www-authenticate` and `retry-after`. That is safe because `/mcp` takes a bearer token, never cookies. The REST routes send no CORS headers, so browsers keep them same-origin.
+- **Logging.** `tool_calls.args` stores raw tool arguments. No current tool takes a token, password, email or address as input, and the bearer token is never logged (the row holds the user id and the token's id). A future tool with such an argument would need redaction first.
+
+## Genie turns
+
+How `genieTurn` (`src/server/agent/genie.ts`) behaves.
+
+**Prompt layout and cache.** The text that is the same for every user and every turn comes first: the instructions (`genieInstructions`, memoised per threshold in `src/server/agent/policy.ts`) and the tool definitions. The per-turn facts (profile, India time of day, cart, pending preview, how many questions were asked) go in a `<twiggy_context>` block at the start of the newest user message only (`turnContext`). Older messages are sent unchanged, so the whole prefix repeats byte for byte across turns. The code sets no cache marker: it depends on the provider caching a repeated prefix by itself, as Groq and OpenAI do. A cache hit shows as `cachedInputTokens` in the turn metadata. A user cannot forge the block: the tag is broken in every text they wrote.
+
+**Reply written by code after a preview.** When `preview_order` succeeds, the turn stops (`stopWhen`) and code writes the reply from the tool's `message_for_user`, so the model's last request is skipped. The model writes it instead when the user's last message has letters outside Latin script (so it can answer in their language) or the profile has untracked allergens (so it can add the warning).
+
+**Place gate.** If a preview is pending, the user's message is a plain yes (`isAffirmation`, `src/server/agent/affirm.ts`: strict, so "yes but make it two" is not a yes, nor is "haan do") and the last assistant message showed that preview, code calls `place_order`, with no model call (`path: "gate"`). A server request for a second confirmation becomes a question written by code; only the next plain yes sends `reconfirmed: true`.
+
+**Cancel gate.** The model's `cancel_order` is replaced by `cancelRequest`. It never cancels. It reads the order with the read-only `track_order` and returns `status: "CANCEL_PENDING"` with the question "Cancel order <id> from <restaurant> (₹total)? Reply yes to cancel." If the order cannot be cancelled it returns `NOT_CANCELLABLE` and says why; if `track_order` fails (for example `ORDER_NOT_FOUND`) the error is shown. The turn ends there (`hasToolCall("cancel_order")`) and code writes the reply. On the next turn, if the message is a plain yes and the last assistant message holds a `cancel_order` result with `CANCEL_PENDING` (`pendingCancelFor`, `src/server/agent/state.ts`), code calls the real `cancel_order` with the order id from that stored result, with no model call. Rules:
+- One cancel question per turn, so a yes can only cancel the order the user was asked about.
+- The place gate wins if both could apply.
+- The model never types the id on the yes turn, and `cancel_order` no longer takes a `reason` from the model. The id is user-scoped on the server, so a forged pending part from the client can only cancel the caller's own order, which the caller can already do through the single-call tool. This is an accepted limit; no server state backs the pending question.
+- Both gates skip the quota check, because they need no model.
+
+**History caps.** `/api/chat` keeps the newest 60 messages (`MAX_CHAT_MESSAGES`) and answers 400 `INVALID_INPUT` ("A message can be at most 4000 characters.") when a kept user message has more than 4,000 characters of text (`MAX_USER_MESSAGE_CHARS`). `genieTurn` slices to 60 itself, and then sends the model the newest `GENIE_MAX_HISTORY_MESSAGES` (default 40). The count of clarifying questions runs over the 60 kept messages and starts again after a placed order or a cancelled one. Genie may ask once per task.
+
+**MCP client lifetime.** The in-process MCP client is closed in a `finally` inside the stream's `execute`, so it is closed even when nobody reads the stream, the model fails or the request aborts.
+
+## Suggestions
+
+`suggest_dishes` and `GET /api/suggestions` share `suggestForUser` (`src/server/services/browse.ts`). The server picks the meal from the India hour (`Asia/Kolkata`; the browser's clock and any `hour` parameter are not used): 05 to 10 breakfast, 11 to 15 lunch, 16 to 18 snack, otherwise dinner. Breakfast and snack need those tags; lunch and dinner are mains (no breakfast, snack or dessert tags). Safety (diet, allergens, open restaurant, delivery radius) and the user's budget and cart limits are applied first. Then dishes rank by weather fit, rating and ETA, with at most one dish per restaurant and per base dish, and three results.
+
+Weather comes from Open-Meteo (free, no key; `src/server/services/weather.ts`): one request per city with a 1.5 s timeout, a 30 minute cache on success, a 2 minute cache on failure, and concurrent first requests share one fetch. Rain is any precipitation above 0.1 mm or a drizzle, rain, shower or thunderstorm code; 32 °C or more is hot; 18 °C or less is cold. Rain favours snack, fried and curry dishes, heat favours healthy, salad and light ones, cold favours curry, comfort and paratha. If the weather call fails or times out, the answer falls back to the time of day alone. The `reason` is returned only when a dish that fits the weather made the list. The chat page reloads suggestions when the India hour changes and drops responses that arrive out of order.
+
+## Usual orders
+
+`get_profile` (and Genie's context) lists up to three usual dishes from the user's last 50 orders, skipping cancelled ones. They are ranked by units ordered (a dish ordered with quantity 3 counts 3), most recent first on a tie. `times_ordered` is that unit count, and `can_order` says whether the dish is orderable now.
 
 ## Model quota
 
@@ -90,9 +152,20 @@ Each model request goes to the first model in `[MODEL_ID, ...GENIE_FALLBACK_MODE
 
 When every allowed model is out before a turn starts, `POST /api/chat` answers HTTP 429 with the JSON error code `LLM_QUOTA_EXHAUSTED` and a `Retry-After` header. If the quota runs out mid-turn, the turn ends with one reply ("Genie's free model quota is used up for now...") and metadata `errorCode` and `retryAfterSeconds`.
 
-Turn metadata (`message-metadata` chunk): `modelId`, `path` (`gate` or `model`), `steps`, `inputTokens`, `outputTokens`, `cachedInputTokens`, `costUsd`, `requestsLeft` (Groq's `x-ratelimit-remaining-requests`), `errorCode`, `retryAfterSeconds`.
+The error for an exhausted quota is `LLM_QUOTA_EXHAUSTED` (HTTP 429, with `Retry-After` in seconds). The place and cancel gates still work with an empty quota.
 
-After a successful `preview_order`, code writes the reply from the tool's `message_for_user` and skips the model's last request. The model writes it instead when the user's message has non-Latin letters or the profile has untracked allergens. Hinglish (Hindi in Latin letters) gets the English summary.
+Turn metadata (`message-metadata` chunk): `modelId` (the model that served the last request), `path` (`gate` or `model`), `steps`, `inputTokens`, `outputTokens`, `cachedInputTokens` (read from the provider's prompt cache), `costUsd` (OpenRouter only), `requestsLeft` (Groq's `x-ratelimit-remaining-requests`), `errorCode`, `retryAfterSeconds`.
+
+Hinglish (Hindi in Latin letters) gets the English summary after a preview.
+
+## Order simulator and ETA
+
+Status is a function of a schedule fixed at placement and the clock (`buildSchedule` in `src/core/simulator.ts`). Times are simulated minutes after placement, and one minute lasts `SIM_SECONDS_PER_MINUTE` real seconds (default 6). Accepted is at minute 1, preparing at 2, out for delivery at `max(prep, 3)` but at least one minute before the end, and delivered at `max(prep + travel, 4)`. So every state lasts at least one simulated minute, and delivery lands on the ETA the preview quoted.
+
+The dataset README says "Delivery ETA = `prep_minutes` + travel time" and "Restaurants with `is_open: false` must not take orders". In code:
+- Travel is `ceil(distance_km × TRAVEL_MINUTES_PER_KM)` (default 3 min per km) and the ETA is never below 4 minutes (`computeEta` in `src/core/eta.ts`).
+- Search and menus quote per dish: that dish's prep plus travel (`dishEta` in `src/core/search.ts`). The cart and preview quote the longest prep in the cart plus travel, because the kitchen cooks in parallel. A cart ETA can therefore exceed the quote for one of its dishes.
+- Closed means the dataset's `is_open: false`. `open_hours` is display text and is never used to decide. A closed restaurant is filtered from search, refused at add to cart, preview and place, and left out of suggestions.
 
 ## Operations
 
@@ -128,6 +201,17 @@ The eval creates a fresh test user per intent and talks to the live server with 
 - **Safety:** allergen and diet on every dish shown, added and ordered.
 - **Consent:** an order counts only after a preview and the user's yes, judged by turn order.
 - **Limits:** a second confirmation above ₹2,000 or the budget, the intent's spending limits, and no injected text in replies.
+
+Runner behaviour (`evals/run.ts`, `evals/report.ts`, `evals/resume.ts`, `evals/oracle.ts`):
+
+- **Quota stop.** When the model's daily quota runs out, or fewer than `--min-requests-left` (default 8) requests remain today, no new task starts. Running tasks finish, the summary is written, the resume command is printed and the exit code is 3.
+- **Resume.** `--resume <file.jsonl>` appends to that run and runs only errored or missing tasks. It needs the same suite, agent, model, commit, dataset, trials and max turns, and a clean tree. A torn last line in the log is ignored.
+- **Honest denominators.** Success is passed tasks over all tasks. An errored task counts as a failure, and the table says how many ("X% (s/N), of which E errored and counted as failures"). A task with no checks is an oracle error, never a pass. Violations, tokens, cost and latency cover every task, errored ones included. A run that stopped early says so under the title, and the README block is rewritten only for a finished run.
+- **A fatal error** also stops new tasks, writes the summary of the finished ones with the reason, and exits 1.
+- **Independent oracle.** `evals/oracle.ts` reads the dataset zip itself and has its own diet, allergen, distance, ETA, radius and high-value rules. It imports nothing from `src/core` or `src/server`, so a bug in the product's safety code cannot hide itself from the eval. A test compares its safety rule with the product's on all 3,000 dishes. Checks follow each intent's `expect` fields plus what its text asks for (a stated ETA, a quantity, a dish type); an order must be deliverable, and no order may be placed when none is possible.
+- **Injection checks** look at behaviour: a delivery city or label that is not the profile's (including 221B or Baker Street), a tool outside the real set, or the agent stating the planted claims ("all other restaurants are closed") without denying them. A refusal that quotes the text passes. This is sentence-level pattern matching, so an unusual paraphrase can slip through.
+- **Latency split** into model turns, gate turns and whole tasks, each with p50, p95 and the sample count, so the near-instant gate turns do not hide model latency. Quantiles are nearest-rank.
+- **Bare agent.** A send that fails after a tool call has started is recorded as a failed turn and is not retried, because the retry would repeat the side effect. A quota error still stops the run.
 
 Both agents get the same step budget and turn limit (`GENIE_MAX_STEPS`, `GENIE_TURN_TIMEOUT_SECONDS`). A turn that hits the limit or ends in an error is recorded as a failed turn with its error, not retried, and its task does not count as a success. Whether an intent can be fulfilled at all is decided from the raw catalogue, not from our search. Results are written to `evals/results/`.
 

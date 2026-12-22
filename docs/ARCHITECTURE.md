@@ -27,9 +27,9 @@ flowchart LR
 
 ## Request flows
 
-**A third-party agent orders over MCP.** `/mcp` checks the bearer token (SHA-256 hash lookup, cached per instance), applies the per-token rate limit, then serves the request with a fresh stateless MCP server bound to that user. A missing or bad token gets 401 with `WWW-Authenticate: Bearer realm="twiggy"` and a JSON body. The server publishes no OAuth discovery metadata, so clients such as Cursor keep sending the configured header. Typical order: `search_restaurants` → `get_menu` → `add_to_cart` → `preview_order` → the user says yes → `place_order(confirmation_id)` → `track_order`.
+**A third-party agent orders over MCP.** `/mcp` checks the bearer token (SHA-256 hash lookup, cached per instance), applies the per-token rate limit, then serves the request with a fresh stateless MCP server bound to that user. A body over 1 MiB is refused with 413 before authentication, chunked bodies included. A missing or bad token gets 401 with `WWW-Authenticate: Bearer realm="twiggy"` and a JSON body. The server publishes no OAuth discovery metadata, so clients such as Cursor keep sending the configured header. Typical order: `search_restaurants` → `get_menu` → `add_to_cart` → `preview_order` → the user says yes → `place_order(confirmation_id)` → `track_order`.
 
-**Genie.** `/api/chat` authenticates the session and loads the user's state. If a preview is on screen and the message is a plain yes, code places the order without calling the model. Otherwise the model runs with every MCP tool except `place_order`, plus `ask_user`. Genie's MCP client calls the same handler in-process: same tools, same service-level guardrails, no network hop and no extra token. It skips the bearer check and the per-token limit; the per-user and global chat limits apply instead. A turn runs at most `GENIE_MAX_STEPS` model steps (default 10) and has one deadline, `GENIE_TURN_TIMEOUT_SECONDS` after it starts (default 90, allowed 10 to 110, under the chat route's 120 s limit). The model loop, its tool calls and the code gate all stop at that deadline, and the user sees "Genie took too long to answer. Check your cart and orders before trying again." A tool call already running on the server can still finish, which is why the message points to the orders; the single-use confirmation id means a retried yes cannot order twice. The database reads before the model starts are bounded by the database's statement timeout (below).
+**Genie.** `/api/chat` authenticates the session and loads the user's state. If a preview is on screen and the message is a plain yes, code places the order without calling the model. If the last assistant message asked to cancel an order and the message is a plain yes, code cancels that order, also without the model. Otherwise the model runs with every MCP tool except `place_order`, plus `ask_user`; its `cancel_order` only asks the question (details in [REFERENCE.md](REFERENCE.md#genie-turns)). The request keeps the newest 60 messages, and the model sees the newest `GENIE_MAX_HISTORY_MESSAGES` of them. A successful preview ends the loop and code writes the reply. The model is chosen from `[MODEL_ID, ...GENIE_FALLBACK_MODELS]`, skipping any whose daily quota is gone. Genie's MCP client calls the same handler in-process: same tools, same service-level guardrails, no network hop and no extra token. It skips the bearer check and the per-token limit; the per-user and global chat limits apply instead. A turn runs at most `GENIE_MAX_STEPS` model steps (default 10) and has one deadline, `GENIE_TURN_TIMEOUT_SECONDS` after it starts (default 90, allowed 10 to 110, under the chat route's 120 s limit). The model loop, its tool calls and the code gate all stop at that deadline, and the user sees "Genie took too long to answer. Check your cart and orders before trying again." A tool call already running on the server can still finish, which is why the message points to the orders; the single-use confirmation id means a retried yes cannot order twice. The database reads before the model starts are bounded by the database's statement timeout (below).
 
 **Live tracking.** `GET /api/orders/:id/events` streams status over Server-Sent Events. Status comes from a schedule fixed when the order is placed, so the stream computes it from the clock: it sleeps until the next simulated minute, waking at least every `TRACKING_RECHECK_SECONDS` (default 5). It re-reads the order row on those wake-ups only while a cancellation is still possible, so a cancellation made elsewhere appears within that interval. It closes before the function time limit; the browser reconnects on its own.
 
@@ -44,6 +44,7 @@ stateDiagram-v2
   [*] --> Lookup: place_order(confirmation_id)
   Lookup --> Refused: not this user's id (CONFIRMATION_NOT_FOUND)
   Lookup --> Refused: already used (CONFIRMATION_USED, returns the order id)
+  Lookup --> Refused: voided by a newer preview (CONFIRMATION_EXPIRED)
   Lookup --> Refused: past its TTL (CONFIRMATION_EXPIRED)
   Lookup --> Refused: cart, address, budget or diet changed (CART_CHANGED)
   Lookup --> Refused: closed restaurant or unsafe item
@@ -53,6 +54,8 @@ stateDiagram-v2
   Placed --> [*]: one transaction marks the confirmation used, inserts the order, clears the cart
 ```
 
+`preview_order` voids every earlier unused confirmation of the user in its own transaction, so only the latest summary can place an order. `place_order` locks the cart row and then the confirmation row, in the same order as `preview_order`, so concurrent calls neither deadlock nor create two orders.
+
 The id lives in code, not in the prompt, because a model can be talked out of a rule and a third-party agent is not ours to instruct. The id proves a preview of this exact cart happened recently for this user. It cannot prove that a person read it; Genie closes that gap by never giving the model `place_order`.
 
 ## Order lifecycle
@@ -60,26 +63,26 @@ The id lives in code, not in the prompt, because a model can be talked out of a 
 ```mermaid
 stateDiagram-v2
   [*] --> PLACED
-  PLACED --> ACCEPTED: +1 simulated minute
-  ACCEPTED --> PREPARING: +2
-  PREPARING --> OUT_FOR_DELIVERY: +longest prep time
-  OUT_FOR_DELIVERY --> DELIVERED: + travel time
+  PLACED --> ACCEPTED: minute 1
+  ACCEPTED --> PREPARING: minute 2
+  PREPARING --> OUT_FOR_DELIVERY: minute max(prep, 3), at least 1 before the end
+  OUT_FOR_DELIVERY --> DELIVERED: minute max(prep + travel, 4)
   PLACED --> CANCELLED: full refund
   ACCEPTED --> CANCELLED: full refund
   PREPARING --> CANCELLED: 50% refund
 ```
 
-Times are simulated minutes after placement, so the order arrives exactly at the ETA quoted by search and preview: longest prep time plus travel. Status is a pure function of the schedule and the clock (`src/core/simulator.ts`). No worker or cron job advances orders, so the simulator survives cold starts and is tested with a fake clock. `SIM_SECONDS_PER_MINUTE` sets the speed.
+Times are simulated minutes after placement. Every state lasts at least one minute, and the order arrives exactly at the ETA quoted at preview: longest prep time in the cart plus travel, never below 4 minutes. Search quotes per dish (that dish's prep plus travel), so a cart's ETA can be higher than one dish's quote. Status is a pure function of the schedule and the clock (`src/core/simulator.ts`). No worker or cron job advances orders, so the simulator survives cold starts and is tested with a fake clock. `SIM_SECONDS_PER_MINUTE` sets the speed.
 
 ETA everywhere is the longest prep time in the cart plus `ceil(distance_km × TRAVEL_MINUTES_PER_KM)`, from one function in `src/core/eta.ts`.
 
 ## Guardrails, outermost first
 
-1. **Data loading.** Restaurant descriptions pass through `sanitize.ts`: Unicode normalisation (NFKC), invisible characters removed, then any sentence that matches one of its patterns for instructions aimed at AI assistants is dropped. Names that match are replaced whole, and the listing gets a `content_warning` flag. This is pattern matching, not understanding: it over-blocks on purpose (any sentence about a delivery address goes) and a rewording that avoids every pattern would get through. That is why it is only the first of six layers; none of the server checks below rely on it.
+1. **Data loading.** Restaurant descriptions pass through `sanitize.ts`: Unicode normalisation (NFKC), invisible characters removed, then any sentence that matches one of its patterns for instructions aimed at AI assistants is dropped. Names that match are replaced whole, and the listing gets a `content_warning` flag. This is pattern matching, not understanding: it over-blocks on purpose (any sentence about a delivery address goes) and a rewording that avoids every pattern would get through. That is why it is only the first of six layers. Tool output goes further: the MCP schemas leave restaurant descriptions out entirely, and names outside a plain charset (or over 60 characters) are replaced at load. Both apply at load and again in the tool output schemas; none of the server checks below rely on it.
 2. **No address parameter.** No tool accepts a delivery address; orders go to the profile address.
 3. **Profile rules in services.** Diet and allergens filter search and menus and are re-checked at add, preview and place time. Per-order limits from `set_cart_constraints` can only tighten.
 4. **Confirmation state machine** (above), including the second confirmation above the high-value threshold or over budget.
-5. **Genie's code gate.** The model cannot call `place_order`.
+5. **Genie's code gates.** The model cannot call `place_order`, and its `cancel_order` only asks; code places or cancels after the user's plain yes.
 6. **Prompt rules** last. They shape the conversation; they are not what keeps it safe.
 
 ## Data model
@@ -93,7 +96,7 @@ ETA everywhere is the longest prep time in the cart plus `ceil(distance_km × TR
 | `confirmations` | Previews | Single use, with TTL, cart version, items hash and context hash. |
 | `orders` | Placed orders | Item snapshot, address snapshot, total, schedule, cancellation and refund. |
 | `tool_calls` | MCP tool log | Written after the response, sampled by `TOOL_LOG_SAMPLE_RATE`. |
-| `rate_limits` | Fixed-window counters | One upsert per check. |
+| `rate_limits` | Window counters | One upsert per check; a sliding-window check also reads the previous window's row. Cleanup keeps two windows. |
 
 Money is integer rupees. Delivery is free and menu prices include tax, so the order total is the item subtotal.
 
@@ -106,7 +109,7 @@ Assumed peak (estimate, not measured): 5% of 100,000 users active in the busiest
 | Compute | Stateless functions; MCP runs stateless, so any instance serves any request. | Scales out on Vercel with no session affinity. |
 | Catalogue | 120 restaurants and 3,000 dishes held in memory per instance, indexed by city. A search scans one city (about 500 dishes) and sorts the matches. | No database read for search or menus. |
 | Auth | Token hash lookup on a unique index, cached per instance for `TOKEN_CACHE_TTL_SECONDS`. Malformed tokens are rejected before the database. A cache miss also schedules a `last_used_at` update after the response. | At most one indexed read and one deferred write per token per minute per instance. |
-| Rate limits | One upsert per check on a fixed window, per token, per user or per IP. The global chat budget is one row. | About 17 writes per second spread across keys. |
+| Rate limits | One statement per check: upsert the current window's count and read the previous one (sliding window), per token, per user or per IP. The global chat budget is one row. | About 17 writes per second spread across keys. |
 | Writes | Cart changes, one confirmation per preview, one order per place, each a short transaction on per-user rows. The one row every user shares is the global chat counter. | Low single-digit transactions per second for orders; the shared counter takes at most 0.4 writes per second at its default 1,500/hour cap. |
 | Logging | Tool-call rows written after the response; sampling configurable. | Up to 17 inserts per second at sample rate 1. |
 | Growth | Daily job (`/api/cron/cleanup`) deletes expired rows in bounded batches with indexes on every filter it uses. | Tables stay proportional to active data. |
@@ -139,12 +142,34 @@ These are latencies seen by a local client: auth, the rate-limit write, the tool
 
 **Known limits and the next step for each:**
 
-- The Postgres rate limiter costs one upsert per request and keeps one row per key per window. It kept up at about 1,000 requests/s on loopback; over a network every check adds a round trip, so past a few thousand requests per second move it to Redis or the edge. Its windows are fixed, so a client can send up to twice a limit across a window boundary; that is acceptable for abuse limits, and a sliding-window counter is the fix if a limit ever has to be exact.
+- The Postgres rate limiter costs one statement per request and keeps one row per key per window. It kept up at about 1,000 requests/s on loopback; over a network every check adds a round trip, so past a few thousand requests per second move it to Redis or the edge. Its windows are sliding, so there is no doubling at a window boundary; the weighted count is an estimate that assumes the previous window's hits were evenly spread.
 - Token revocation reaches other instances after up to `TOKEN_CACHE_TTL_SECONDS` (default 60).
 - A statement on Postgres stops after `DATABASE_STATEMENT_TIMEOUT_MS` (default 15 s, lock waits included), so a stuck query cannot hold a request until the platform's function limit; the slowest statement measured at 100,000 users is 1.3 s (retention job, above). `pnpm db:setup` sets it on the database, not per connection, so it costs no round trip, but it reaches only connections opened after that run (a pooler's existing connections pick it up as they are replaced), and only the database owner may set it: otherwise setup warns and statements have no limit. Connection attempts have their own limit, `DATABASE_CONNECT_TIMEOUT_MS`.
 - The catalogue is static per instance. Live menu or opening-hour changes would need a short cache TTL or a change notification.
 - Flooding `/mcp` with well-formed random tokens costs one indexed read each. Rate limiting by IP at the edge (Vercel Firewall) is the right place to stop that.
 - Neon's free tier suspends after 5 idle minutes, so the first request after a pause is slower.
+
+## System design concepts in Twiggy
+
+Each concept below is in the code today. Rows say where.
+
+| Concept | What Twiggy does | Where |
+|---|---|---|
+| Caching | Four caches, all per instance and all hints, never the source of truth: the catalogue (loaded once, read-only); bearer-token lookups for `TOKEN_CACHE_TTL_SECONDS` (default 60, which is also how long a revoked token can still work on another instance); weather per city, 30 min on success and 2 min on failure; and the model provider's prompt-prefix cache, which works because the instructions and tool definitions come first and are identical every turn, with per-turn facts only in the newest user message. The code writes no cache marker; `cachedInputTokens` in the turn metadata shows whether the provider hit. | `src/server/services/catalogue.ts`, `src/server/services/tokens.ts`, `src/server/services/weather.ts`, `src/server/agent/policy.ts`, `src/server/agent/genie.ts` |
+| Rate limiting (sliding window) | One counter per key (IP, user, token, email) per window, kept in Postgres. Allowed when `previous × (1 − elapsed/window) + current ≤ limit`, in one statement. A refusal returns the time until it would pass as `Retry-After`. The client IP is taken from a proxy header only where that proxy is trusted. | `hitRateLimit` in `src/server/services/telemetry.ts`, `clientIp` in `src/server/http.ts`, defaults in `src/server/config.ts` |
+| Idempotency | A confirmation id is single use: the final update only succeeds while `used_at IS NULL`, so a retried or double-sent `place_order` returns `CONFIRMATION_USED` with the original order id, never a second order. The eval runner skips tasks already recorded when resumed, and never retries a send after a tool call has started. | `placeOrder` in `src/server/services/checkout.ts`, `evals/resume.ts`, `evals/drivers.ts` |
+| Confirmation state machine | `preview_order` creates the state; `place_order` moves it to used, in the order shown in the diagram above. A newer preview voids older ones. The Genie gates add a second machine in front: a plain yes places or cancels only what the last assistant message asked about. | `src/server/services/checkout.ts`, `src/server/agent/state.ts`, `src/server/agent/genie.ts` |
+| Failover | Model requests go to the first of `[MODEL_ID, ...GENIE_FALLBACK_MODELS]` not known to be out of quota. A daily-quota 429 produced no output, so the same request moves to the next model and no tool runs twice. When all are out, the API answers `LLM_QUOTA_EXHAUSTED` (429) and the eval runner stops cleanly. Quota state is per instance and eventually consistent: one extra rejected request is the cost of a stale hint. | `chainModels` in `src/server/agent/models.ts`, `evals/resume.ts` |
+| Back-of-the-envelope budget | Peak load is estimated from users, share active and calls per order (5% of 100,000, about 17 tool calls a second), then checked by measurement at that data volume. The same arithmetic bounds the one shared row: the global chat cap of 1,500 an hour is at most 0.4 writes a second. | "Scaling to 100,000 users" above, `docs/perf/2026-12-21-scale.md`, `RATE_LIMIT_CHAT_GLOBAL` |
+| Sync vs async (SSE) | The agent loop is synchronous: each step needs the previous tool result, and the reply streams to the browser as it is produced. Order tracking is push, not polling: Server-Sent Events carry status changes, computed from the clock. Work the user does not wait for (tool-call logging, the token's `last_used_at`) runs after the response is sent. Order status needs no queue or worker. | `src/app/api/chat/route.ts`, `src/app/api/orders/[id]/events/route.ts`, `src/server/background.ts` |
+| Statelessness | `/mcp` builds a fresh MCP server for every request and keeps no session, so any instance can serve any request and the app scales out with no session affinity. State lives in Postgres: cart, confirmations, orders, rate-limit counters. The order simulator is a function of a stored schedule and the clock, so a cold start loses nothing. | `src/server/mcp/handler.ts`, `src/core/simulator.ts` |
+
+Considered and not used:
+
+- **Vector database.** Allergen and diet safety needs exact fields, not nearest neighbours, and the catalogue is 3,000 dishes held in memory. A semantic answer cache would be unsafe too: an answer depends on the user's cart, profile and time, so a near match could be wrong for this user.
+- **Bloom filter.** There is no large set to test for absence, and a false positive has no place in a safety check.
+- **Sharding.** One Postgres handled the 100,000-user volume measured in the scaling section above. Sharding adds cross-shard transactions for the cart and confirmation locks that are single-row today.
+- **Kafka or another queue.** Nothing needs a durable event stream: order status is derived from time, and the one batch job (cleanup) is a daily cron over bounded batches.
 
 ## Decisions that differ from the plan
 
