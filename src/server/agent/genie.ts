@@ -364,8 +364,10 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           // Only the chain's own quota error gets the quota reply; any other error stays an error part.
           onError: (error) => {
             quotaError = error instanceof DomainError && error.code === "LLM_QUOTA_EXHAUSTED";
-            // The user and the eval get a plain text, not the provider's raw message; the log keeps the raw error.
-            console.error("genie model error", error);
+            // The user and the eval get a plain text, not the provider's raw message; the log keeps the
+            // message and status but not the rest of an APICallError, whose requestBodyValues hold the user's prompt.
+            const { name, message, statusCode } = (error ?? {}) as { name?: string; message?: string; statusCode?: number };
+            console.error("genie model error", { name, message, statusCode });
             return deadline.aborted ? TOO_SLOW : "Genie hit a model error. Please try again.";
           },
         }).getReader();
