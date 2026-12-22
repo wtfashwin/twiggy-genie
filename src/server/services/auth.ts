@@ -61,7 +61,9 @@ export async function resolveAddress(city: City, localityId?: string): Promise<{
 
 /** The label reaches preview text for the model, so keep it one short printable line. */
 export function cleanLabel(label: string): string {
-  return label.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").trim().slice(0, 80);
+  const clean = label.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").trim();
+  // Count code points so the cut never splits a surrogate pair.
+  return Array.from(clean).slice(0, 80).join("");
 }
 
 function isUniqueViolation(error: unknown): boolean {

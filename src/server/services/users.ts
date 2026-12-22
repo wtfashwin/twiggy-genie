@@ -16,8 +16,8 @@ import { issueApiToken } from "./tokens";
 /** The grader contract body for POST /api/eval/token, with lenient spellings. */
 export const EvalProfileInput = z.object({
   diet: z.string().min(1),
-  allergens: z.union([z.array(z.string()), z.string(), z.null()]).optional(),
-  city: z.string().min(1).optional(),
+  allergens: z.union([z.array(z.string().nullable()), z.string(), z.null()]).optional(),
+  city: z.string().nullish(),
   budget: z.union([z.number(), z.string(), z.null()]).optional(),
 });
 
@@ -47,12 +47,12 @@ export function normalizeProfile(input: z.infer<typeof EvalProfileInput>): Norma
     throw new DomainError("INVALID_INPUT", `Unknown diet "${input.diet}".`, { hint: 'Use one of "veg", "jain", "eggetarian", "nonveg".' });
   }
   // A missing city defaults to Bengaluru so a bare token request still works; diet has no safe default.
-  const cityInput = input.city ?? "Bengaluru";
+  const cityInput = input.city || "Bengaluru";
   const city = parseCity(cityInput);
   if (!city) {
     throw new DomainError("INVALID_INPUT", `Twiggy does not deliver in "${cityInput}".`, { hint: `Supported cities: ${CITIES.join(", ")}.` });
   }
-  const allergens = normalizeAllergens(typeof input.allergens === "string" ? input.allergens.split(",") : (input.allergens ?? []));
+  const allergens = normalizeAllergens(typeof input.allergens === "string" ? input.allergens.split(",") : (input.allergens ?? []).filter((a): a is string => a !== null));
   return {
     diet,
     allergens: allergens.known,

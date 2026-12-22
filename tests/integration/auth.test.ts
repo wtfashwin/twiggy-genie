@@ -184,6 +184,7 @@ describe("auth input and abuse limits", () => {
     const p = (await (await GET(req("/api/profile", { headers: { authorization: `Bearer ${token}` } }))).json()) as { city: string };
     expect(p.city).toBe("Bengaluru");
     expect((await evalTokenResponse({ allergens: [] })).status).toBe(400);
+    expect((await evalTokenResponse({ diet: "veg", city: null, allergens: ["peanut", null] })).status).toBe(200);
   });
 
   it("turns a concurrent duplicate signup into the duplicate-email error", async () => {
@@ -220,6 +221,7 @@ describe("auth input and abuse limits", () => {
   it("cleans address labels", () => {
     expect(cleanLabel("  Indira\nnagar\u0000 \u202e" + "x".repeat(200))).toHaveLength(80);
     expect(cleanLabel("a\nb")).toBe("a b");
+    expect(cleanLabel("x".repeat(79) + "😀")).toBe("x".repeat(79) + "😀");
   });
 });
 
