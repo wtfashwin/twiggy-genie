@@ -1,5 +1,5 @@
 import { hash, verify, type Algorithm } from "@node-rs/argon2";
-import { and, eq, gt, ne } from "drizzle-orm";
+import { and, eq, gt, ne, sql } from "drizzle-orm";
 import * as z from "zod";
 
 import { MAX_BUDGET_INR, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
@@ -44,7 +44,22 @@ export const ProfileInput = EvalProfileInput.extend({
 });
 
 /** Saving the profile page. Diet, allergies and city may be left out: what is saved then stays as it is. */
-export const ProfileUpdateInput = ProfileInput.extend({ diet: ProfileInput.shape.diet.optional(), city: ProfileInput.shape.city.optional() });
+export const ProfileUpdateInput = ProfileInput.extend({ diet: ProfileInput.shape.diet.optional(), city: ProfileInput.shape.city.optional() }).strict();
+
+/** Keys people often guess for the allergy list. The server has one: "allergens", for known and custom words together. */
+const ALLERGY_KEY_GUESSES = new Set(["custom_allergens", "untracked_allergens", "allergies", "allergy"]);
+
+/** Parses a profile save. An unknown key is refused by name, so a typo never silently saves nothing. */
+export function parseProfileUpdate(body: unknown): z.infer<typeof ProfileUpdateInput> {
+  const parsed = ProfileUpdateInput.safeParse(body);
+  if (parsed.success) return parsed.data;
+  const unknown = parsed.error.issues.flatMap((i) => (i.code === "unrecognized_keys" ? i.keys : []));
+  const first = unknown[0];
+  if (first === undefined) throw parsed.error;
+  const allowed = Object.keys(ProfileUpdateInput.shape).join(", ");
+  const advice = ALLERGY_KEY_GUESSES.has(first) ? 'Send your allergies, tracked and your own, together in "allergens".' : `Send only these fields: ${allowed}.`;
+  throw new DomainError("INVALID_INPUT", `Unknown field "${first}". ${advice}`);
+}
 
 export const SignupInput = z.object({
   // Trim and lower-case first, so " A@B.com " is the same address as "a@b.com".
@@ -152,19 +167,20 @@ export async function updateProfile(userId: string, input: z.infer<typeof Profil
   // The row lock makes a concurrent save wait, so it never writes back a point this one just replaced.
   await db.transaction(async (tx) => {
     const [saved] = await tx.select().from(profiles).where(eq(profiles.userId, userId)).for("update");
+    if (!saved) throw new DomainError("PROFILE_MISSING", "This account has no profile yet.", { hint: "Sign out and sign in again. If this stays, contact support." });
     // A save that leaves budget out keeps the saved one; only an explicit null (or empty) clears it.
-    const budget = input.budget === undefined ? saved?.budgetInr : input.budget;
-    const next = normalizeProfile({ ...input, budget, city: input.city ?? saved?.city, diet: input.diet ?? saved?.diet ?? unsetProfile().diet });
+    const budget = input.budget === undefined ? saved.budgetInr : input.budget;
+    const next = normalizeProfile({ ...input, budget, city: input.city ?? saved.city, diet: input.diet ?? saved.diet ?? unsetProfile().diet });
     // Allergies are replaced only when the save carries them, so a diet-only save keeps the saved ones.
-    const profile = input.allergens !== undefined ? next : { ...next, allergens: saved?.allergens ?? [], untrackedAllergens: saved?.untrackedAllergens ?? [] };
+    const profile = input.allergens !== undefined ? next : { ...next, allergens: saved.allergens ?? [], untrackedAllergens: saved.untrackedAllergens ?? [] };
     if (input.allergens !== undefined) checkCustomAllergens(profile.untrackedAllergens);
     // Editing diet or budget must not move the saved point; a different city has no meaningful point, so it falls back to that city's centre.
     // An omitted address line always keeps the saved one.
     const location =
-      !input.location && saved?.city === profile.city
+      !input.location && saved.city === profile.city
         ? keepLocation(saved, input.address_line)
-        : await resolveLocation(input.location ?? { source: "centre" }, profile.city, input.address_line ?? saved?.addressLine ?? undefined);
-    await tx.update(profiles).set(profileRow(userId, profile, location, foodSent)).where(eq(profiles.userId, userId));
+        : await resolveLocation(input.location ?? { source: "centre" }, profile.city, input.address_line ?? saved.addressLine ?? undefined);
+    await tx.update(profiles).set({ ...profileRow(userId, profile, location, foodSent), ...(foodSent ? { foodSetAt: sql<Date>`coalesce(${profiles.foodSetAt}, now())` } : {}) }).where(eq(profiles.userId, userId));
   });
 }
 

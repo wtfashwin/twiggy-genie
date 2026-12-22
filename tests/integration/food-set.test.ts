@@ -150,3 +150,40 @@ describe("profile save edge cases", () => {
     expect(await view(cookie)).toMatchObject({ city: "Pune", diet: "veg" });
   });
 });
+
+describe("final fixes: strict profile body, first save time, missing row", () => {
+  it("rejects an unknown key with 400 INVALID_INPUT, names it, and keeps the saved allergies", async () => {
+    const { cookie } = await signup({});
+    await put(cookie, { city: "Pune", diet: "veg", allergens: ["peanut", "mushroom"] });
+    const res = await put(cookie, { city: "Pune", custom_allergens: [] });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("INVALID_INPUT");
+    expect(body.error.message).toContain("custom_allergens");
+    expect(body.error.message).toContain('"allergens"');
+    expect(await view(cookie)).toMatchObject({ allergens: ["peanut"], untracked_allergens: ["mushroom"] });
+  });
+
+  it("keeps the time of the first food save across later saves", async () => {
+    const { cookie } = await signup({});
+    const { GET } = await import("@/app/api/me/route");
+    const { account } = (await (await GET(req("/api/me", { cookie }))).json()) as { account: { id: string } };
+    const db = await getDb();
+    const at = async () => (await db.select({ at: profiles.foodSetAt }).from(profiles).where(eq(profiles.userId, account.id)))[0]!.at!;
+    await put(cookie, { city: "Pune", diet: "veg" });
+    const first = await at();
+    await new Promise((r) => setTimeout(r, 25));
+    await put(cookie, { city: "Pune", diet: "jain" });
+    expect((await at()).getTime()).toBe(first.getTime());
+  });
+
+  it("fails with PROFILE_MISSING when the account has no profile row", async () => {
+    const { cookie } = await signup({});
+    const { GET } = await import("@/app/api/me/route");
+    const { account } = (await (await GET(req("/api/me", { cookie }))).json()) as { account: { id: string } };
+    const db = await getDb();
+    await db.delete(profiles).where(eq(profiles.userId, account.id));
+    const { updateProfile } = await import("@/server/services/auth");
+    await expect(updateProfile(account.id, { city: "Pune", diet: "veg" })).rejects.toMatchObject({ code: "PROFILE_MISSING" });
+  });
+});
