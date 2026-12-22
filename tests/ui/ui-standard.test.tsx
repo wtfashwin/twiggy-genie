@@ -4,9 +4,24 @@ import { describe, expect, it, vi } from "vitest";
 import { Nav } from "@/components/nav";
 import { IDLE_SEARCH, LocationPickerView, type Handlers } from "@/components/location-picker";
 import { PasswordField } from "@/components/password-input";
-import { ErrorNote, Field, Group } from "@/components/ui";
+import { Button, ErrorNote, Field, Group, Input } from "@/components/ui";
+import { FoodFields } from "@/components/profile-fields";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/profile", useRouter: () => ({ replace: () => undefined }) }));
+
+describe("control borders reach 3:1 (WCAG 1.4.11)", () => {
+  // stone-300 is about 1.5:1 on white. stone-500 and red-700 are measured in a browser in the commit notes.
+  it("inputs, secondary buttons and unselected cards no longer use stone-300 or red-200 borders", () => {
+    const food = renderToStaticMarkup(<FoodFields value={{ diet: "", allergens: [], custom: ["mushroom"], budget: "" }} foodSet={false} onChange={() => undefined} />);
+    const parts = [renderToStaticMarkup(<Input />), renderToStaticMarkup(<Button variant="secondary">x</Button>), renderToStaticMarkup(<Button variant="danger">x</Button>), food];
+    for (const h of parts) {
+      expect(h).not.toContain("border-stone-300");
+      expect(h).not.toContain("border-red-200");
+    }
+    expect(parts[0]).toContain("border-stone-500");
+    expect(food).toContain("border-stone-500");
+  });
+});
 
 describe("shared parts meet the UI standard", () => {
   it("error text is 16px, not 14px", () => {

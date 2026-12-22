@@ -154,7 +154,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
         </div>
         <p id={`${id}-sd`} className="text-base text-stone-700">{copy.searchDisclosure}</p>
         {listOpen && (
-          <ul id={`${id}-list`} role="listbox" aria-label={copy.results} className="grid overflow-hidden rounded-xl border border-stone-300 bg-white">
+          <ul id={`${id}-list`} role="listbox" aria-label={copy.results} className="grid overflow-hidden rounded-xl border border-stone-500 bg-white">
             {state.search.results.map((r, i) => (
               <li
                 key={`${r.label}|${r.lat}|${r.lng}`}

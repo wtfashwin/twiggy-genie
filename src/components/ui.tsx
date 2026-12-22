@@ -6,9 +6,9 @@ export function cn(...parts: Array<string | false | null | undefined>): string {
 
 const BUTTON = {
   primary: "bg-orange-700 text-white hover:bg-orange-800 shadow-sm",
-  secondary: "bg-white text-stone-800 border border-stone-300 hover:bg-stone-50",
+  secondary: "bg-white text-stone-800 border border-stone-500 hover:bg-stone-50",
   ghost: "text-stone-700 hover:bg-stone-100",
-  danger: "bg-white text-red-700 border border-red-200 hover:bg-red-50",
+  danger: "bg-white text-red-700 border border-red-700 hover:bg-red-50",
 };
 
 export function Button({
@@ -68,7 +68,7 @@ export function Group({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
-const CONTROL = "h-11 rounded-lg border border-stone-300 bg-white px-3 text-base text-stone-900 placeholder:text-stone-500 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/40";
+const CONTROL = "h-11 rounded-lg border border-stone-500 bg-white px-3 text-base text-stone-900 placeholder:text-stone-500 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/40";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn(CONTROL, className)} {...props} />;
