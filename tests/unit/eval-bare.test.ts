@@ -45,6 +45,24 @@ describe("bare agent retries", () => {
     expect(mocks.addToCart).toHaveBeenCalledTimes(1);
   });
 
+  it("does not retry when a tool started but never returned", async () => {
+    mocks.addToCart.mockRejectedValue(rate);
+    mocks.generateText.mockImplementation(failAfterTool({ dish_id: "D0001" }));
+    const session = await bareSession("http://x", "t", "m:m");
+    const turn = await session.send("add one", "request").catch((e) => e);
+    expect(turn).toMatchObject({ error: expect.stringMatching(/failed after 1 tool call/) });
+  });
+
+  it("rethrows a daily quota error even after a tool ran, so the runner stops", async () => {
+    const quota = Object.assign(new Error("quota"), { statusCode: 429, responseHeaders: { "retry-after": "3600" } });
+    mocks.generateText.mockImplementation(async ({ tools }: { tools: Record<string, { execute: (i: unknown, o: unknown) => Promise<unknown> }> }) => {
+      await tools.add_to_cart!.execute({ dish_id: "D0001" }, {});
+      throw quota;
+    });
+    const session = await bareSession("http://x", "t", "m:m");
+    await expect(session.send("add one", "request")).rejects.toBe(quota);
+  });
+
   it("starts each send with a clean record of tool calls", async () => {
     mocks.generateText.mockImplementationOnce(failAfterTool({ dish_id: "D0001" })).mockImplementationOnce(failAfterTool(undefined));
     const session = await bareSession("http://x", "t", "m:m");

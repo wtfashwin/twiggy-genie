@@ -8,6 +8,7 @@ import type { TurnMetadata } from "@/server/agent/genie";
 import { resolveModel } from "@/server/agent/models";
 import { getConfig } from "@/server/config";
 
+import { isQuota } from "./resume";
 import type { Intent, Session, ToolRecord, TurnRecord, UserAct } from "./types";
 
 /** The quota fields of the shared turn contract, which src gains in parallel lanes. */
@@ -138,12 +139,15 @@ export async function bareSession(base: string, token: string, modelId: string):
   const served = await mcp.tools();
   // Tool calls of the current attempt. A send that fails after one ran must not be retried: the retry would repeat its side effects.
   let ran: ToolRecord[] = [];
+  // Calls started, including ones whose result never came back: the server may still have acted on them.
+  let begun = 0;
   const tools = Object.fromEntries(
     Object.entries(served).map(([name, t]) => [
       name,
       {
         ...t,
         execute: async (...args: Parameters<NonNullable<typeof t.execute>>) => {
+          begun++;
           const output = await t.execute!(...args);
           ran.push(record(name, args[0], output, false));
           return output;
@@ -162,14 +166,16 @@ export async function bareSession(base: string, token: string, modelId: string):
       const deadline = AbortSignal.timeout(turnTimeoutMs);
       let result: Awaited<ReturnType<typeof generateText<typeof tools>>>;
       ran = [];
+      begun = 0;
       try {
         result = await generateText({ model: model.model, instructions, messages: [...history, asked], tools, stopWhen: isStepCount(maxSteps), abortSignal: deadline });
       } catch (error) {
         // A turn that hits the limit is a failed turn, as it is for Genie, not a transient error to retry.
         const timedOut = deadline.aborted;
-        if (!timedOut && ran.length === 0) throw error;
+        // A quota error must reach the runner so the run stops; the others are retried only when no tool started.
+        if (isQuota(error) || (!timedOut && begun === 0)) throw error;
         history.push(asked);
-        return { user: text, act, text: "", tools: ran, latencyMs: performance.now() - started, error: timedOut ? `no answer within ${turnTimeoutMs / 1000} s` : `failed after ${ran.length} tool call(s): ${String(error).slice(0, 200)}` };
+        return { user: text, act, text: "", tools: ran, latencyMs: performance.now() - started, error: timedOut ? `no answer within ${turnTimeoutMs / 1000} s` : `failed after ${begun} tool call(s): ${String(error).slice(0, 200)}` };
       }
       const latencyMs = performance.now() - started;
       history.push(asked, ...result.response.messages);

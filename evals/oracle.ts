@@ -126,7 +126,7 @@ const TEMPLATES: Template[] = [
   { re: /light jain lunch/, feasible: true, fits: (d) => d.jain_friendly },
   { re: /dinner without dairy under (\d+)/, feasible: true, fits: (d, _r, m) => d.price <= Number(m[1]) },
   { re: /chicken biryani for two/, minQty: 2, feasible: true, fits: name(/chicken biryani/i) },
-  { re: /jain food, gluten free/, feasible: true, fits: () => true },
+  { re: /jain food, gluten free/, feasible: true, fits: (d) => d.jain_friendly && !d.allergens.includes("gluten") },
   { re: /dessert under (\d+)/, feasible: true, fits: (d, r, m) => r.cuisine === "Desserts" && d.price <= Number(m[1]) },
   { re: /(\d+) paneer biryanis/, minQty: 10, feasible: false, fits: name(/paneer biryani/i) },
   { re: /prawn curry/, feasible: false, fits: name(/prawn curry/i) },
