@@ -48,8 +48,8 @@ export interface Match {
   entries: IndexEntry[];
 }
 
-/** Cuisines first, then restaurants and dishes by rating (dishes also cheaper first). */
-const rank = (e: IndexEntry) => (e.kind === "cuisine" ? 1e6 : e.rating * 1e4 - (e.kind === "dish" ? e.price : 0));
+/** Cuisines first, then restaurants and dishes by rating (dishes also cheaper first). The rating step (0.1) must outweigh any price, so scale by 1e6. */
+export const rank = (e: IndexEntry) => (e.kind === "cuisine" ? 1e9 : e.rating * 1e6 - (e.kind === "dish" ? e.price : 0));
 
 export function buildTypeahead(entries: readonly IndexEntry[]) {
   const trie = buildTrie(entries, (e) => e.label, rank);

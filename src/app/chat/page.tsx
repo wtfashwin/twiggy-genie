@@ -240,7 +240,7 @@ function Chat({ me }: { me: Me }) {
               aria-label="Message Genie"
               aria-autocomplete="list"
               aria-expanded={!!match}
-              aria-controls="typeahead-list"
+              aria-controls={match ? "typeahead-list" : undefined}
               aria-activedescendant={match && active >= 0 ? `typeahead-option-${active}` : undefined}
               onChange={(e) => {
                 setInput(e.target.value);
@@ -248,6 +248,8 @@ function Chat({ me }: { me: Me }) {
                 setActive(-1);
               }}
               onKeyDown={(e) => {
+                // While an IME composition is open, Enter/arrows belong to the composition, not the listbox or send.
+                if (e.nativeEvent.isComposing) return;
                 if (match) {
                   const n = match.entries.length;
                   if (e.key === "ArrowDown" || e.key === "ArrowUp") {

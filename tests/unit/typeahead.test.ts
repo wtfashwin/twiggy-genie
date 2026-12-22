@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { buildTypeahead, replaceFragment, trailingFragments } from "@/components/chat/typeahead";
+import { buildTypeahead, rank, replaceFragment, trailingFragments } from "@/components/chat/typeahead";
 import { catalogueFromDataset, type Catalogue } from "@/core/catalogue";
 import { DEFAULT_RULES } from "@/core/rules";
 import { buildSearchIndex, type IndexEntry } from "@/core/search-index";
@@ -43,7 +43,27 @@ describe("typeahead over the search index", () => {
       expect(d.vegType).not.toBe("non-veg");
       expect(d.allergens).not.toContain("peanut");
     }
-    const found = buildTypeahead(entries)("biry");
-    expect(found?.entries.length).toBeGreaterThan(0);
+    expect(buildTypeahead(entries)("biry")?.entries.length).toBeGreaterThan(0);
+  });
+
+  it("leaves out sold-out dishes and closed restaurants", () => {
+    const user = { ...veg, location: cat.centroids.get("Bengaluru")! };
+    const base = buildSearchIndex(cat, user, DEFAULT_RULES).entries.filter((e) => e.kind === "dish");
+    const gone = base[0]!;
+    const after = buildSearchIndex(cat, user, DEFAULT_RULES, { soldOut: new Set([gone.id]) }).entries;
+    expect(after.some((e) => e.kind === "dish" && e.id === gone.id)).toBe(false);
+    expect(after.filter((e) => e.kind === "dish")).toHaveLength(base.length - 1);
+
+    const r = cat.restaurants.get(cat.dishes.get(gone.id)!.restaurantId)!;
+    const closed = { ...cat, restaurantsByCity: new Map(cat.restaurantsByCity).set(user.city, (cat.restaurantsByCity.get(user.city) ?? []).map((x) => (x.id === r.id ? { ...x, isOpen: false } : x))) };
+    const none = buildSearchIndex(closed, user, DEFAULT_RULES).entries;
+    expect(none.some((e) => e.kind === "restaurant" && e.id === r.id)).toBe(false);
+    expect(none.some((e) => e.kind === "dish" && e.restaurant === r.name)).toBe(false);
+  });
+
+  it("ranks by rating before price however dear the dish", () => {
+    const dish = (id: string, rating: number, price: number): IndexEntry => ({ kind: "dish", id, label: "Thali", restaurant: "X", price, rating, eta: 20 });
+    expect(rank(dish("a", 4.5, 1500))).toBeGreaterThan(rank(dish("b", 4.4, 100)));
+    expect(rank({ kind: "cuisine", id: "c", label: "Thali" })).toBeGreaterThan(rank(dish("a", 5, 1)));
   });
 });
