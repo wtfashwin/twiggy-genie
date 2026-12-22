@@ -97,7 +97,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
   const counter = addressCounter(addressLine.length);
   const gpsMsg = state.gps === "idle" || state.gps === "asking" ? undefined : copy.gpsProblem[state.gps];
   return (
-    <section aria-labelledby={`${id}-h`} className="grid gap-4 rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:p-5">
+    <section aria-labelledby={`${id}-h`} className="grid grid-cols-[minmax(0,1fr)] gap-4 rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:p-5">
       <div className="grid gap-1.5">
         <h3 id={`${id}-h`} className="text-lg font-semibold tracking-tight">{copy.heading}</h3>
         <p aria-live="polite" className="text-base text-stone-800">{statusText(state, city)}</p>
@@ -124,7 +124,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
       </div>
       <div className="grid gap-1.5">
         <label htmlFor={`${id}-q`} className="text-base font-medium text-stone-800">{copy.searchLabel}</label>
-        <div className="flex gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row">
           <Input
             id={`${id}-q`}
             ref={searchRef}
@@ -140,7 +140,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
             spellCheck={false}
             enterKeyHint="search"
             maxLength={SEARCH_QUERY_MAX}
-            className="min-w-0 flex-1"
+            className="min-w-0 sm:flex-1"
             value={state.q}
             onChange={(e) => on.onQ(e.target.value)}
             onKeyDown={(e) => {
@@ -173,7 +173,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
       </div>
       <div className="grid gap-1.5">
         <label htmlFor={`${id}-c`} className="text-base font-medium text-stone-800">{copy.coordsLabel}</label>
-        <div className="flex gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row">
           <Input
             id={`${id}-c`}
             ref={coordsRef}
@@ -183,7 +183,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
             spellCheck={false}
             aria-invalid={state.coordsError ? true : undefined}
             aria-describedby={`${id}-ch${state.coordsError ? ` ${id}-ce` : ""}`}
-            className="min-w-0 flex-1"
+            className="min-w-0 sm:flex-1"
             value={state.coords}
             onChange={(e) => on.onCoords(e.target.value)}
             onKeyDown={(e) => {

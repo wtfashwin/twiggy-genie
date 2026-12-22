@@ -337,7 +337,7 @@ function Chat({ me }: { me: Me }) {
             </Link>
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <Badge tone="green">{DIET_LABEL[p.diet]}</Badge>
+            <Badge tone={p.food_set ? "green" : "neutral"}>{p.food_set ? DIET_LABEL[p.diet] : "Diet not set yet"}</Badge>
             {p.allergens.map((a) => (
               <Badge key={a} tone="red">
                 no {a.replace("_", " ")}

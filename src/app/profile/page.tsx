@@ -87,7 +87,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
   return (
     <form
       id="profile-form"
-      className="grid gap-6"
+      className="grid grid-cols-[minmax(0,1fr)] gap-6"
       onSubmit={(e) => {
         e.preventDefault();
         void save(form);
@@ -98,7 +98,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
         <h2 className="text-lg font-semibold">{copy.foodTitle}</h2>
         <FoodFields value={form} foodSet={me.profile.food_set} onChange={(next) => setForm((f) => ({ ...f, ...next }))} />
       </Card>
-      <Card className="grid gap-4 p-5 sm:p-6">
+      <Card className="grid grid-cols-[minmax(0,1fr)] gap-4 p-5 sm:p-6">
         <h2 className="text-lg font-semibold">{copy.placeTitle}</h2>
         <div className="grid gap-1 text-base">
           <p className="font-medium text-stone-900">{deliver.label}</p>
