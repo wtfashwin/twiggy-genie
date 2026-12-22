@@ -7,6 +7,7 @@ import type { CartView, MenuResult, PlaceResult, Preview, SearchResult } from "@
 import { resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { confirmations, orders, soldOutDishes } from "@/server/db/schema";
+import { swapCartDish } from "@/server/services/cart";
 import { getCatalogue } from "@/server/services/catalogue";
 import { setDishStock } from "@/server/services/stock";
 import { verifyApiToken } from "@/server/services/tokens";
@@ -77,6 +78,16 @@ describe("sold-out dishes", () => {
     expect((await expectError(client, "update_cart_item", { dish_id: target.id, quantity: 3 })).code).toBe("OUT_OF_STOCK");
     expect((await expectOk<CartView>(client, "update_cart_item", { dish_id: target.id, quantity: 1 })).items[0]!.qty).toBe(1);
     expect((await expectOk<CartView>(client, "update_cart_item", { dish_id: target.id, quantity: 0 })).items).toEqual([]);
+  });
+
+  it("refuses Genie's one-tap swap to a sold-out dish and leaves the cart as it was", async () => {
+    const { client, userId } = await signedIn();
+    const [kept, target] = [dishes[0]!, dishes[1]!];
+    await expectOk(client, "add_to_cart", { dish_id: kept.id, quantity: 2 });
+    await soldOut(target);
+    await expect(swapCartDish(userId, target.id)).rejects.toMatchObject({ code: "OUT_OF_STOCK" });
+    const view = await expectOk<CartView>(client, "view_cart");
+    expect(view.items.map((i) => [i.dish_id, i.qty])).toEqual([[kept.id, 2]]);
   });
 
   it("view_cart reports a sold-out item as a problem and preview_order refuses the cart", async () => {
