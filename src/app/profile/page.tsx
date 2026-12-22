@@ -8,7 +8,7 @@ import type { ProfileView } from "@/core/schemas";
 import { api } from "@/components/api";
 import { outOfAreaCity } from "@/components/form-errors";
 import { LocationPicker } from "@/components/location-picker";
-import { isCentreLabel, pendingPickLabel, reachLine } from "@/components/location-state";
+import { isCentreLabel, pendingPickLabel, savedReachLine } from "@/components/location-state";
 import { Nav } from "@/components/nav";
 import { profileChanged, showWelcome } from "@/components/food-state";
 import { FoodFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
@@ -49,9 +49,7 @@ function formOf(me: Me): ProfileForm {
 
 /** The saved reach line, from the pod the server worked out when the place was saved. */
 function savedReach(p: ProfileView): string {
-  const pod = p.deliver_to.pod;
-  if (!pod) return copy.noReach;
-  return reachLine({ serviceable: true, city: p.deliver_to.city, restaurants_in_reach: pod.restaurants_in_reach, nearest_restaurant: pod.nearest_restaurant, fastest_eta_min: pod.fastest_eta_min });
+  return savedReachLine(p.deliver_to, p.deliver_to.pod) ?? copy.noReach;
 }
 
 function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {

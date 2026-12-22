@@ -13,6 +13,7 @@ describe("location picker states", () => {
     const h = html();
     expect(h).toContain("Choose a place");
     expect(h).toContain("Delivering to Bengaluru city centre.");
+    expect(h).toContain("Set your own place to see which restaurants deliver to you and how fast.");
     expect(h).toContain('aria-live="polite"');
     expect(h).toContain("Your position is sent to Twiggy only. No map service sees it.");
     expect(h).toContain("Search sends only the text you type to Photon (OpenStreetMap data).");
@@ -44,15 +45,16 @@ describe("location picker states", () => {
     expect(html({ search: { status: "done", providerOk: false, results: [] } })).toContain("Search is unavailable. Use my location, paste coordinates, or use the city centre.");
   });
   it("out of area offers the nearest centre in one button", () => {
-    const h = html({ reach: { kind: "ok", reach: { serviceable: false, nearest_city: "Pune", distance_km: 41 } } });
-    expect(h).toContain("We do not deliver here yet. Nearest is Pune, 41 km away.");
-    expect(h).toContain("Use Pune city centre");
+    const h = html({ reach: { kind: "ok", reach: { serviceable: false, nearest_city: "Pune", distance_km: 41, delivery_radius_km: 15 } } });
+    expect(h).toContain("We do not deliver to this spot yet. The closest Twiggy restaurant is 41 km away, in Pune, and we deliver within 15 km.");
+    expect(h).not.toContain("Use the city centre instead");
+    expect(h).toContain("Look around Pune (sample address)");
   });
   it("out of area shows no 'Chosen' line and no second, opposite city-centre button", () => {
-    const h = html({ label: "Current location, Bengaluru", reach: { kind: "ok", reach: { serviceable: false, nearest_city: "Pune", distance_km: 41 } } });
+    const h = html({ label: "Current location, Bengaluru", reach: { kind: "ok", reach: { serviceable: false, nearest_city: "Pune", distance_km: 41, delivery_radius_km: 15 } } });
     expect(h).not.toContain("Chosen:");
     expect(h).not.toContain("Use Bengaluru city centre");
-    expect(h).toContain("Use Pune city centre");
+    expect(h).toContain("Look around Pune (sample address)");
   });
   it("in area still shows the chosen label and the dropdown city centre", () => {
     const h = html({ label: "Pinned location, Bengaluru" });

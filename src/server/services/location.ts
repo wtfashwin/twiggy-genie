@@ -2,6 +2,7 @@ import * as z from "zod";
 
 import type { City } from "@/core/constants";
 import { ADDRESS_LINE_MAX } from "@/core/constants";
+import { outOfAreaMessage } from "@/core/out-of-area";
 import { roundCoord } from "@/core/coords";
 import { haversineKm, type LatLng } from "@/core/eta";
 import { buildPodIndex, cellOf, inReach, podOf, type PodIndex } from "@/core/pods";
@@ -80,8 +81,9 @@ function outOfArea(cat: Catalogue, point: LatLng): DomainError {
   }
   const { city } = best!.restaurant;
   const km = Math.round(best!.km);
-  return new DomainError("OUT_OF_DELIVERY_AREA", `We do not deliver here yet. Nearest is ${city}, ${km} km away. Use the city centre instead.`, {
-    details: { nearest_city: city, distance_km: km },
+  const radiusKm = getConfig().rules.deliveryRadiusKm;
+  return new DomainError("OUT_OF_DELIVERY_AREA", outOfAreaMessage({ city, distanceKm: km, radiusKm }), {
+    details: { nearest_city: city, distance_km: km, delivery_radius_km: radiusKm },
   });
 }
 
@@ -158,7 +160,7 @@ export async function podView(point: LatLng, city: City): Promise<ReachSummary &
 
 export type Resolved =
   | { serviceable: true; city: City; restaurants_in_reach: number; nearest_restaurant?: { name: string; distance_km: number }; fastest_eta_min?: number }
-  | { serviceable: false; nearest_city: City; distance_km: number };
+  | { serviceable: false; nearest_city: City; distance_km: number; delivery_radius_km: number };
 
 /** POST /api/location/resolve: memory only, no database and no third party. */
 export async function describePoint(raw: LatLng): Promise<Resolved> {
@@ -166,7 +168,7 @@ export async function describePoint(raw: LatLng): Promise<Resolved> {
   const reach = await reachOf(point);
   if (!reach) {
     const { details } = outOfArea(await getCatalogue(), point);
-    return { serviceable: false, nearest_city: details.nearest_city as City, distance_km: details.distance_km as number };
+    return { serviceable: false, nearest_city: details.nearest_city as City, distance_km: details.distance_km as number, delivery_radius_km: details.delivery_radius_km as number };
   }
   return { serviceable: true, city: reach.city, ...(await summarise(point, reach.city)) };
 }

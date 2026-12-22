@@ -4,7 +4,7 @@ import { useId } from "react";
 
 import { ADDRESS_LINE_MAX, CITIES, SEARCH_QUERY_MAX, SEARCH_QUERY_MIN, type City } from "@/core/constants";
 
-import { addressCounter, reachLine, searchFoundLine, type GeoFailure, type Reach } from "./location-state";
+import { addressCounter, CENTRE_ASK, reachLine, searchFoundLine, type GeoFailure, type Reach } from "./location-state";
 import { Button, ErrorNote, Input, Select } from "./ui";
 
 export const copy = {
@@ -37,6 +37,7 @@ export const copy = {
   addressLabel: "Flat, house, street or landmark (optional)",
   addressHint: "Shown to your delivery partner. Genie never sees it.",
   centreButton: (city: string) => `Use ${city} city centre`,
+  sampleButton: (city: string) => `Look around ${city} (sample address)`,
 };
 
 type ReachState = { kind: "idle" } | { kind: "loading" } | { kind: "error" } | { kind: "ok"; reach: Reach };
@@ -81,7 +82,7 @@ function statusText(state: ViewState, city: City): string {
   if (state.reach.kind === "loading") return copy.checking;
   if (state.reach.kind === "error") return copy.checkFailed;
   if (state.reach.kind === "ok") return reachLine(state.reach.reach);
-  return state.idleLine ?? copy.centreStatus(city);
+  return state.idleLine ?? `${copy.centreStatus(city)} ${CENTRE_ASK}`;
 }
 
 /** Pure view: every state of the picker is a plain value, so tests can render each one. */
@@ -103,9 +104,9 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
       {outOfArea && (
         <div className="grid gap-2">
           <div role="alert">
-            <ErrorNote>{reachLine((state.reach as { kind: "ok"; reach: Reach }).reach)} Use the city centre instead.</ErrorNote>
+            <ErrorNote>{reachLine((state.reach as { kind: "ok"; reach: Reach }).reach)}</ErrorNote>
           </div>
-          <Button ref={centreRef} type="button" size="lg" onClick={() => on.onCentre(outOfArea)}>{copy.centreButton(outOfArea)}</Button>
+          <Button ref={centreRef} type="button" size="lg" onClick={() => on.onCentre(outOfArea)}>{copy.sampleButton(outOfArea)}</Button>
         </div>
       )}
       <label className="flex flex-col gap-1.5">

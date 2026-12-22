@@ -105,7 +105,7 @@ describe("the out-of-area message is announced once", () => {
     const h = renderToStaticMarkup(<LocationPickerView city="Pune" addressLine="" on={on} state={{ gps: "idle", reach, q: "", search: IDLE_SEARCH, active: -1, coords: "" }} />);
     expect(h).toContain('aria-live="off"');
     const alert = h.match(/<div role="alert">(.*?)<\/div>/)![1]!;
-    expect(alert).toContain("We do not deliver here yet");
+    expect(alert).toContain("We do not deliver to this spot yet");
     expect(alert).not.toContain("<button");
   });
 });

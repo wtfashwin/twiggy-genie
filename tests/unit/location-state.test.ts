@@ -15,7 +15,7 @@ describe("reachLine", () => {
     expect(reachLine({ serviceable: true, city: "Pune", restaurants_in_reach: 0 })).toBe("No restaurants deliver here yet.");
   });
   it("explains an out of area point", () => {
-    expect(reachLine({ serviceable: false, nearest_city: "Pune", distance_km: 41 })).toBe("We do not deliver here yet. Nearest is Pune, 41 km away.");
+    expect(reachLine({ serviceable: false, nearest_city: "Pune", distance_km: 41, delivery_radius_km: 15 })).toContain("The closest Twiggy restaurant is 41 km away, in Pune, and we deliver within 15 km.");
   });
 });
 

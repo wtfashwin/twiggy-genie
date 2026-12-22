@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { catalogueFromDataset } from "@/core/catalogue";
+import type { City } from "@/core/constants";
+import { outOfAreaMessage } from "@/core/out-of-area";
 import { cellOf } from "@/core/pods";
 import { resetConfig } from "@/server/config";
 import { loadDataset } from "@/server/dataset";
@@ -105,11 +107,13 @@ describe("signup location", () => {
     const r = await routes();
     const res = await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("away@example.com", { location: { source: "gps", ...MID_OCEAN } }) }));
     expect(res.status).toBe(422);
-    const { error } = (await res.json()) as { error: { code: string; message: string; nearest_city: string; distance_km: number } };
+    const { error } = (await res.json()) as { error: { code: string; message: string; nearest_city: string; distance_km: number; delivery_radius_km: number } };
     expect(error.code).toBe("OUT_OF_DELIVERY_AREA");
     expect(error.nearest_city).toMatch(/^(Bengaluru|Mumbai|Delhi|Hyderabad|Chennai|Pune)$/);
     expect(error.distance_km).toBeGreaterThan(1000);
-    expect(error.message).toBe(`We do not deliver here yet. Nearest is ${error.nearest_city}, ${error.distance_km} km away. Use the city centre instead.`);
+    expect(error.delivery_radius_km).toBe(15);
+    expect(error.message).toBe(outOfAreaMessage({ city: error.nearest_city as City, distanceKm: error.distance_km, radiusKm: 15 }));
+    expect(error.message).toContain("We do not deliver to this spot yet.");
     expect(await (await getDb()).select().from(users).where(eq(users.email, "away@example.com"))).toEqual([]);
   });
 
@@ -296,7 +300,7 @@ describe("POST /api/location/resolve", () => {
     expect(body.serviceable).toBe(false);
     expect(body.nearest_city).toMatch(/^[A-Z]/);
     expect(body.distance_km).toBeGreaterThan(1000);
-    expect(Object.keys(body).sort()).toEqual(["distance_km", "nearest_city", "serviceable"]);
+    expect(Object.keys(body).sort()).toEqual(["delivery_radius_km", "distance_km", "nearest_city", "serviceable"]);
   });
 
   it("rejects a bad point with 400 and a caller over the limit with 429", async () => {

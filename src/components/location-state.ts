@@ -1,3 +1,4 @@
+import { outOfAreaMessage } from "@/core/out-of-area";
 import { parseCoords } from "@/core/coords";
 import { ADDRESS_LINE_COUNTER_FROM, ADDRESS_LINE_MAX, GEOLOCATION_TIMEOUT_MS, GEOLOCATION_WATCHDOG_MARGIN_MS, type City } from "@/core/constants";
 
@@ -11,17 +12,29 @@ export type Pick =
 /** Answer of POST /api/location/resolve. */
 export type Reach =
   | { serviceable: true; city: City; restaurants_in_reach: number; nearest_restaurant?: { name: string; distance_km: number }; fastest_eta_min?: number }
-  | { serviceable: false; nearest_city: City; distance_km: number };
+  | { serviceable: false; nearest_city: City; distance_km: number; delivery_radius_km: number };
 
 export type GeoFailure = "denied" | "unavailable" | "timeout";
 
 export function reachLine(r: Reach): string {
-  if (!r.serviceable) return `We do not deliver here yet. Nearest is ${r.nearest_city}, ${r.distance_km} km away.`;
+  if (!r.serviceable) return outOfAreaMessage({ city: r.nearest_city, distanceKm: r.distance_km, radiusKm: r.delivery_radius_km });
   if (r.restaurants_in_reach === 0) return "No restaurants deliver here yet.";
   const parts = [r.restaurants_in_reach === 1 ? "1 restaurant delivers here." : `${r.restaurants_in_reach} restaurants deliver here.`];
   if (r.nearest_restaurant) parts.push(`Nearest: ${r.nearest_restaurant.name}, ${r.nearest_restaurant.distance_km} km.`);
   if (r.fastest_eta_min !== undefined) parts.push(`Fastest about ${r.fastest_eta_min} min.`);
   return parts.join(" ");
+}
+
+/** What stands where a number measured from the city centre would be: the centre is a sample address, not the user's spot. */
+export const CENTRE_ASK = "Set your own place to see which restaurants deliver to you and how fast.";
+
+/** True for a place the user chose themselves. The centre is never theirs, so nothing is measured from it. */
+export const ownPlace = (pick: Pick | undefined): boolean => pick !== undefined && pick.source !== "centre";
+
+/** The saved place's reach line: numbers only for the user's own place, the ask for the default centre. */
+export function savedReachLine(deliver: { label: string; city: string }, pod: { restaurants_in_reach: number; nearest_restaurant?: { name: string; distance_km: number }; fastest_eta_min?: number } | undefined): string | undefined {
+  if (isCentreLabel(deliver.label, deliver.city)) return CENTRE_ASK;
+  return pod && reachLine({ serviceable: true, city: deliver.city as City, ...pod });
 }
 
 /** The label the server will store for a pick. Shown before saving so the screen and the saved card agree. */

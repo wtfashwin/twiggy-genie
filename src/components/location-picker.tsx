@@ -7,7 +7,7 @@ import { RESOLVE_DEBOUNCE_MS, SEARCH_QUERY_MIN, type City } from "@/core/constan
 import { parseCoords } from "@/core/coords";
 
 import { api, ApiError } from "./api";
-import { COORDS_HELP, coordsProblem, createLatest, pickLabel, requestPosition, searchKeyAction, type Pick, type Reach } from "./location-state";
+import { COORDS_HELP, coordsProblem, createLatest, ownPlace, pickLabel, requestPosition, searchKeyAction, type Pick, type Reach } from "./location-state";
 import { copy, IDLE_SEARCH, LocationPickerView, type Handlers, type SearchResult, type SearchState, type ViewState } from "./location-view";
 
 export { IDLE_SEARCH, LocationPickerView, type Handlers, type SearchState, type ViewState } from "./location-view";
@@ -44,9 +44,11 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
   const gpsSeq = useRef(createLatest());
   const [savedCity] = useState(city);
 
-  // The point the live line describes: the pick, else the city centre. Skipped while the parent shows a saved line.
+  // The point the live line describes. The centre is never checked (see `skip`); it only keeps the hooks below steady.
   const point = pick && pick.source !== "centre" ? { lat: pick.lat, lng: pick.lng } : CITY_COORDS[city];
-  const skip = pick === undefined && idleLine !== undefined && city === savedCity;
+  // Nothing is measured from the centre: only a place the user chose is checked against the restaurants.
+  const skip = !ownPlace(pick);
+  const savedLine = pick === undefined && idleLine !== undefined && city === savedCity ? idleLine : undefined;
   const key = `${point.lat},${point.lng}`;
   const outOfArea = isOutOfArea(settled, key, skip);
   useEffect(() => {
@@ -196,7 +198,7 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
       coordsRef={coordsRef}
       centreRef={centreRef}
       searchRef={searchRef}
-      state={{ label: pick ? pickLabel(pick, city) : undefined, gps, reach, idleLine: skip ? idleLine : undefined, q, search, active, coords, coordsError }}
+      state={{ label: pick ? pickLabel(pick, city) : undefined, gps, reach, idleLine: savedLine, q, search, active, coords, coordsError }}
     />
   );
 }
