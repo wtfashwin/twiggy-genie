@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { eq } from "drizzle-orm";
 
@@ -159,6 +159,24 @@ describe("log out everywhere", () => {
     const { token } = (await (await r.tokens.POST(req("/api/tokens", { method: "POST", cookie, body: {} }))).json()) as { token: string };
     expect((await r.logoutAll.POST(req("/api/auth/logout-all", { method: "POST", headers: { authorization: `Bearer ${token}` } }))).status).toBe(403);
     expect(await meStatus(cookie)).toBe(200);
+  });
+});
+
+describe("signup limit per address", () => {
+  it("answers 429 with Retry-After once one IP passes its limit, and not before", async () => {
+    vi.stubEnv("RATE_LIMIT_SIGNUP_IP", "3/1m");
+    resetConfig();
+    const r = await routes();
+    const ip = "203.0.113.77";
+    const hit = () => r.signup.POST(req("/api/auth/signup", { method: "POST", headers: { "x-forwarded-for": ip }, body: {} }));
+    for (let i = 0; i < 3; i++) expect((await hit()).status).toBe(400);
+    const limited = await hit();
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBeTruthy();
+    expect(((await limited.json()) as { error: { code: string } }).error.code).toBe("RATE_LIMITED");
+    const elsewhere = await r.signup.POST(req("/api/auth/signup", { method: "POST", body: {} }));
+    expect(elsewhere.status).toBe(400);
+    vi.unstubAllEnvs();
   });
 });
 
