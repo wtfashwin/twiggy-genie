@@ -76,6 +76,19 @@ const geocoderUrl = z
   });
 // "auto" checks for bots only on Vercel, where BotID exists. Docker and local runs never call it.
 const botCheck = z.enum(["auto", "on", "off"]).default("auto");
+// The public origin of the site, for /llms.txt, robots.txt and the sitemap. Empty means "work it out from the request".
+const publicUrl = z
+  .string()
+  .default("")
+  .transform((value, ctx) => {
+    if (value === "") return undefined;
+    try {
+      const url = new URL(value);
+      if (/^https?:$/.test(url.protocol) && url.pathname === "/" && !url.search && !url.hash && !url.username) return url.origin;
+    } catch {}
+    ctx.addIssue({ code: "custom", message: 'expected an http:// or https:// address with no path, such as "https://twiggy.example"' });
+    return z.NEVER;
+  });
 const secret = z.string().min(16, "use at least 16 characters").optional();
 
 const EnvSchema = z.object({
@@ -150,6 +163,8 @@ const EnvSchema = z.object({
   BOT_CHECK: botCheck,
   // Network. Off by default: those headers are client-controlled without a proxy.
   TRUST_PROXY: flag,
+  // The site's own address, when the request cannot tell it (plain-http self-host, a proxy that does not forward the host).
+  PUBLIC_URL: publicUrl,
   // Secrets.
   CRON_SECRET: secret,
   EVAL_RUNNER_KEY: secret,
@@ -195,6 +210,8 @@ export interface Config {
   /** True when sign-up and login must pass the BotID check. */
   botCheck: boolean;
   trustProxy: boolean;
+  /** The configured public origin, if any. */
+  publicUrl?: string;
   secrets: { cronSecret?: string; evalRunnerKey?: string; adminKey?: string };
 }
 
@@ -264,6 +281,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     },
     botCheck: e.BOT_CHECK === "on" || (e.BOT_CHECK === "auto" && onVercel(env)),
     trustProxy: e.TRUST_PROXY === "1",
+    publicUrl: e.PUBLIC_URL,
     secrets: { cronSecret: e.CRON_SECRET, evalRunnerKey: e.EVAL_RUNNER_KEY, adminKey: e.ADMIN_KEY },
   };
 }

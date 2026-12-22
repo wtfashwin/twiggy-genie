@@ -101,4 +101,4 @@ _No scenario run recorded yet._
 
 ## For AI agents
 
-Read `/llms.txt` on the running site: it says what Twiggy is, how to get a token and which tools exist. Connect an assistant to `POST /mcp` with `Authorization: Bearer <token>`. `/robots.txt` and `/sitemap.xml` list what crawlers may read.
+Read `/llms.txt` on the running site: it says what Twiggy is, how to get a token and which tools exist. Connect an assistant to `POST /mcp` with `Authorization: Bearer <token>`. `/robots.txt` and `/sitemap.xml` list what crawlers may read. Serving plain http on a real host? Set `PUBLIC_URL` so their links use the right address.

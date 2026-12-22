@@ -70,6 +70,8 @@ export async function loadUserContext(ex: Executor, userId: string): Promise<Use
   const constraints = cart?.constraints ?? {};
   const { diet, allergens } = effectiveSafety(profile, constraints);
   const location = { lat: profile.lat, lng: profile.lng };
+  // Read once, here, so the catalogue lookup is not hidden inside the object below.
+  const sample = !row.isEval && (await isCentreDefault(location, profile.city));
   return {
     userId,
     isEval: row.isEval,
@@ -81,6 +83,6 @@ export async function loadUserContext(ex: Executor, userId: string): Promise<Use
     diet,
     allergens,
     safety: { diet, allergens, untracked: profile.untrackedAllergens },
-        searchUser: { city: profile.city, location, diet, allergens, untracked: profile.untrackedAllergens, ...(!row.isEval && (await isCentreDefault(location, profile.city)) ? { sample: true } : {}) },
+    searchUser: { city: profile.city, location, diet, allergens, untracked: profile.untrackedAllergens, ...(sample ? { sample: true } : {}) },
   };
 }

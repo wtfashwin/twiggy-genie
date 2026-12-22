@@ -99,6 +99,7 @@ Settings go in `.env.local`. [`.env.example`](../.env.example) lists every one w
 | `MODEL_ID` | `provider:model`, e.g. `openrouter:anthropic/claude-haiku-5.5` or `groq:openai/gpt-oss-120b`. |
 | `GENIE_FALLBACK_MODELS` | Comma-separated `provider:model` ids tried in order when the default model's daily quota is gone or its per-minute bucket is empty (default none; recommended on Groq: `groq:openai/gpt-oss-20b`). A client that names a model in the chat body is pinned to it: no fallback. |
 | `DATABASE_URL` | Postgres (Neon's pooled URL in production). Unset locally means PGlite. Boot rules below. |
+| `PUBLIC_URL` | Empty (default) or the site's own `http(s)://host` with no path. Sets the origin printed by `/llms.txt`, robots.txt and the sitemap. |
 | `TRUST_PROXY` | `0` (default) or `1`. Set `1` only behind a reverse proxy you control (see "Limits and HTTP hardening"). |
 | `EVAL_RUNNER_KEY` | Lets test users from `/api/eval/token` use Genie's LLM. Required in production. At least 16 characters. |
 | `CRON_SECRET` | Authorises the daily cleanup job. At least 16 characters. |
@@ -420,5 +421,5 @@ Multi-turn scenarios (`pnpm eval --suite scenarios`): "make it two", a swap for 
 - `src/app/robots.ts` allows every crawler on the public pages and disallows `/api/`, `/mcp` and the signed-in pages. `src/app/sitemap.ts` lists the public pages. Both read `src/server/public-site.ts` and use the request origin.
 - These are public GETs. BotID stays only on the two auth POST routes. The files hold no tokens, keys or user data.
 - `tests/integration/llms-txt.test.ts` compares `/llms.txt` against the real `tools/list`, so a new tool that is missing from it fails the suite.
-- `/llms.txt` is sent with `cache-control: no-store`, because its origin comes from the request host and a shared cache could hand one host's links to another. The host is the first entry of `x-forwarded-host` (chained proxies), else `host`.
+- `/llms.txt` is sent with `cache-control: no-store`, because its origin comes from the request host and a shared cache could hand one host's links to another. The origin comes from, in order: `PUBLIC_URL` when set; on Vercel, or with `TRUST_PROXY=1`, the first entry of `x-forwarded-host` and `x-forwarded-proto` (anyone can send them, so nowhere else); otherwise the `Host` header, with `http` for localhost, 127.0.0.1 and ::1 and `https` for any other host. The Docker app serves plain http, so `compose.yaml` sets `PUBLIC_URL` for it.
 - robots.txt closes `/mcp` to crawlers only. MCP clients are not crawlers and are not bound by it; `/llms.txt` still names `/mcp` as the endpoint.
