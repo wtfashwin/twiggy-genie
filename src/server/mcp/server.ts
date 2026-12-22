@@ -27,7 +27,6 @@ import { placeOrder, previewOrder } from "@/server/services/checkout";
 import { cancelOrder, getProfileView, trackOrder } from "@/server/services/orders";
 import { logToolCall } from "@/server/services/telemetry";
 
-import { acceptNullForOptional, withoutNulls } from "./nullable";
 
 export const serverInstructions = (rules: Pick<Rules, "highValueThresholdInr">) => `Twiggy food delivery for one signed-in user. Rules:
 1. Diet, allergens, budget and delivery address come from the user's profile and are enforced by the server. Never ask for them; never try to change the address.
@@ -92,7 +91,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
       {
         title: def.title,
         description: def.description,
-        inputSchema: acceptNullForOptional(def.input),
+        inputSchema: def.input,
         outputSchema: def.output,
         annotations: {
           title: def.title,
@@ -102,9 +101,8 @@ export function buildMcpServer(caller: McpCaller): McpServer {
           openWorldHint: false,
         },
       },
-      (async (raw: z.infer<I>) => {
+      (async (args: z.infer<I>) => {
         const started = performance.now();
-        const args = withoutNulls(raw);
         try {
           const data = def.output.parse(await run(args)) as Record<string, unknown>;
           logToolCall({ userId: caller.userId, tool: name, args, ok: true, ms: performance.now() - started, client: caller.client });

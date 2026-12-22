@@ -8,6 +8,33 @@ const handler = createMcpHandler(({ authInfo }) => {
   return buildMcpServer({ userId, client: authInfo?.clientId ?? "api" });
 });
 
+/**
+ * Some models (gpt-oss) send null for optional tool arguments they do not use. The advertised
+ * schemas stay portable (no null unions), so null means "not given": drop null-valued top-level
+ * arguments of tools/call before the SDK validates them. A required field sent as null is then
+ * missing, and still fails validation.
+ */
+function dropNullArguments(message: unknown): unknown {
+  if (Array.isArray(message)) return message.map(dropNullArguments);
+  const params = (message as { method?: unknown; params?: { arguments?: unknown } } | null)?.params;
+  if ((message as { method?: unknown } | null)?.method !== "tools/call" || !params?.arguments || typeof params.arguments !== "object") return message;
+  const given = Object.entries(params.arguments).filter(([, value]) => value !== null);
+  return { ...(message as object), params: { ...params, arguments: Object.fromEntries(given) } };
+}
+
+/** The request with nulls dropped from tool arguments. A body that is not JSON goes on unchanged, so the SDK answers with its own parse error. */
+async function withoutNullArguments(request: Request): Promise<Request> {
+  if (request.method !== "POST" || !request.body) return request;
+  const text = await request.text();
+  let body = text;
+  try {
+    body = JSON.stringify(dropNullArguments(JSON.parse(text)));
+  } catch {}
+  const headers = new Headers(request.headers);
+  headers.delete("content-length");
+  return new Request(request.url, { method: request.method, headers, body, signal: request.signal });
+}
+
 export interface McpPrincipal {
   userId: string;
   /** Who is calling: an API token id, or "genie" for Twiggy's own agent. Recorded in the tool-call log. */
@@ -20,12 +47,12 @@ export interface McpPrincipal {
  * The /mcp route authenticates bearer tokens; Genie calls this in-process for its session user.
  * The user id reaches tool handlers only through authInfo, never through tool arguments.
  */
-export function serveMcp(request: Request, principal: McpPrincipal): Promise<Response> {
+export async function serveMcp(request: Request, principal: McpPrincipal): Promise<Response> {
   const authInfo: AuthInfo = {
     token: principal.token ?? "in-process",
     clientId: principal.client,
     scopes: ["twiggy"],
     extra: { userId: principal.userId },
   };
-  return handler.fetch(request, { authInfo });
+  return handler.fetch(await withoutNullArguments(request), { authInfo });
 }

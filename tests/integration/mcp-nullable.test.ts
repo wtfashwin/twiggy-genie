@@ -1,23 +1,25 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { connect, expectOk, mintToken, setupDb } from "./helpers";
+import { appFetch, connect, expectOk, mintToken, setupDb } from "./helpers";
 
 beforeAll(async () => {
   await setupDb();
 });
 
-// gpt-oss on Groq fills unused optional fields with null, and Groq checks every tool call
-// against the schema the client advertises (it failed the 2026-12-22 eval pilot).
-describe("optional tool inputs accept null as not given", () => {
-  it("advertises null on optional fields only", async () => {
+const post = (token: string, body: string) =>
+  appFetch("http://twiggy.test/mcp", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body,
+  });
+
+// Portable schemas (docs/SPIKE.md decision 2) and gpt-oss on Groq, which sends null for unused optional fields.
+describe("null for an optional tool argument means not given", () => {
+  it("advertises no null in any input schema", async () => {
     const client = await connect(await mintToken({ diet: "veg", allergens: [], city: "Bengaluru" }));
     const { tools } = await client.listTools();
-    const search = tools.find((t) => t.name === "search_restaurants")!.inputSchema;
-    const props = search.properties as Record<string, { anyOf?: unknown[] }>;
-    expect(props.max_spice!.anyOf).toContainEqual({ type: "null" });
-    expect(props.exclude_allergens!.anyOf).toContainEqual({ type: "null" });
-    const menu = tools.find((t) => t.name === "get_menu")!.inputSchema;
-    expect((menu.properties as Record<string, { anyOf?: unknown[] }>).restaurant_id!.anyOf).toBeUndefined();
+    expect(tools.length).toBeGreaterThan(0);
+    for (const t of tools) expect(JSON.stringify(t.inputSchema), t.name).not.toContain('"null"');
   });
 
   it("answers a null-filled call exactly like the same call without those fields", async () => {
@@ -40,8 +42,26 @@ describe("optional tool inputs accept null as not given", () => {
     expect(nulls).toEqual(plain);
   });
 
+  it("drops nulls in every call of a batch", async () => {
+    const token = await mintToken({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const call = (id: number) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "search_restaurants", arguments: { query: "paneer", max_spice: null } } });
+    const res = await post(token, JSON.stringify([call(1), call(2)]));
+    // The reply is an event stream: one `data:` line per answer.
+    const replies = (await res.text()).split("\n").filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.slice(5)) as { result: { isError?: boolean } });
+    expect(replies).toHaveLength(2);
+    for (const r of replies) expect(r.result.isError).toBeUndefined();
+  });
+
   it("still rejects null for a required field", async () => {
     const client = await connect(await mintToken({ diet: "nonveg", allergens: [], city: "Bengaluru" }));
-    expect((await client.callTool({ name: "get_menu", arguments: { restaurant_id: null } })).isError).toBe(true);
+    const res = await client.callTool({ name: "get_menu", arguments: { restaurant_id: null } });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.content)).toContain("Input validation error");
+  });
+
+  it("leaves a body that is not JSON to the SDK, which answers with its parse error", async () => {
+    const res = await post(await mintToken({ diet: "veg", allergens: [], city: "Bengaluru" }), "{not json");
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: number } }).error.code).toBe(-32700);
   });
 });

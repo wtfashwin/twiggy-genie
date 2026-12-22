@@ -90,9 +90,15 @@ function strip(node: unknown): unknown {
 
 function compactSchema(name: string, schema: JSONSchema7): JSONSchema7 {
   const out = strip(schema) as JSONSchema7;
-  for (const [param, property] of Object.entries(out.properties ?? {})) {
+  const properties = out.properties ?? {};
+  for (const [param, property] of Object.entries(properties)) {
+    if (typeof property !== "object") continue;
+    // gpt-oss sends null for optional fields it does not use and Groq rejects that against a non-null type.
+    // The MCP server advertises plain optionals and treats null as not given (mcp/handler.ts).
+    const wrapped: JSONSchema7 = out.required?.includes(param) ? property : { anyOf: [property, { type: "null" }] };
     const hint = PARAMS[`${name}.${param}`];
-    if (hint && typeof property === "object") property.description = hint;
+    if (hint) wrapped.description = hint;
+    properties[param] = wrapped;
   }
   return out;
 }

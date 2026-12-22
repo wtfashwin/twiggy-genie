@@ -22,7 +22,7 @@ The 09:08 run, 19 tasks: 0 constraint violations; 3.6 tool calls per task; 29 mo
 
 - Error: `Tool call validation failed: parameters for tool search_restaurants did not match schema: /max_spice: expected integer, but got null`.
 - Cause: gpt-oss fills optional fields it does not use with `null`. Groq checks every tool call against the advertised JSON Schema, where those fields were optional integers that did not allow `null`.
-- Change (`41bf37d`): every optional MCP input also accepts `null`, which means "not given". Required fields still refuse it. Outside agents that send `null` work too.
+- Change (`41bf37d`, redesigned in COMMIT): the MCP server advertises plain optional fields again, so its schemas stay portable (`docs/SPIKE.md` decision 2). `serveMcp` drops null-valued tool arguments before validation, so outside agents that send `null` work. Genie's model-facing schemas (`diet.ts`) allow `null` on optional properties, which is what Groq checks. Required fields still refuse `null`.
 
 ### 2. A turn spent most of its time waiting for the token budget
 

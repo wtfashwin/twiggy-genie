@@ -51,7 +51,7 @@ const fakeTool = () =>
     inputSchema: jsonSchema(
       schemaWith({
         dish_id: { description: "Dish id long text", type: "string", maxLength: 40 },
-        quantity: { description: "How many", anyOf: [{ type: "integer", minimum: 1, maximum: 9 }, { type: "null" }] },
+        quantity: { description: "How many", type: "integer", minimum: 1, maximum: 9 },
         title: { description: "a parameter named title", type: "string" },
       }) as never,
     ),
@@ -68,7 +68,7 @@ describe("compactTool", () => {
     expect(schema.$schema).toBeUndefined();
     expect(schema.properties.dish_id).toEqual({ type: "string", maxLength: 40, description: "Id like D0001 from search_restaurants or get_menu" });
     expect(schema.properties.quantity).toEqual({ anyOf: [{ type: "integer", minimum: 1, maximum: 9 }, { type: "null" }] });
-    expect(schema.properties.title).toEqual({ type: "string" });
+    expect(schema.properties.title).toEqual({ anyOf: [{ type: "string" }, { type: "null" }] });
   });
 
   it("keeps the spice rules the model needs", async () => {
