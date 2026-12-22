@@ -130,7 +130,9 @@ describe("sold-out dishes", () => {
     const { client } = await signedIn();
     const db = (await getDb()) as unknown as { $client: { query: (...a: unknown[]) => Promise<unknown> } };
     const query = vi.spyOn(db.$client, "query");
-    const stockReads = () => query.mock.calls.filter(([sql]) => typeof sql === "string" && sql.includes("sold_out_dishes")).length;
+    // PGlite receives the SQL as a string; node-postgres (CI, production) receives a { text, values } object.
+    const sqlOf = (q: unknown) => (typeof q === "string" ? q : ((q as { text?: string } | null)?.text ?? ""));
+    const stockReads = () => query.mock.calls.filter(([q]) => sqlOf(q).includes("sold_out_dishes")).length;
 
     const menu = await menuOf(client);
     expect(menu.dishes.length).toBeGreaterThan(10);
