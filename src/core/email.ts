@@ -11,8 +11,14 @@ export const EMAIL_LOCAL_MAX = 64;
 export const EMAIL_MAX = 254;
 /** Most letters a typo may be off by and still get a "Did you mean" hint. */
 export const SUGGEST_MAX_DISTANCE = 2;
+/** Providers this short get only 1 edit: two edits from "aol.com" is often a real, different domain (aim.com). */
+export const SUGGEST_SHORT_PROVIDER = 8;
+
+/** Real mail domains that sit one edit from a provider (email.com is one letter from gmail.com). Never hinted. */
+export const REAL_NEAR_MISS_DOMAINS: readonly string[] = ["email.com", "mail.co", "aim.com"];
 
 const KNOWN = new Set(KNOWN_EMAIL_PROVIDERS);
+const REAL = new Set(REAL_NEAR_MISS_DOMAINS);
 const LOCAL_CHARS = /^[a-z0-9!#$%&'*+/=?^_`{|}~.-]+$/;
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const TLD = /^(?:xn--[a-z0-9-]{1,59}|[a-z]{2,63})$/;
@@ -63,7 +69,7 @@ export function suggestEmailFix(email: string): string | undefined {
   const at = normal.lastIndexOf("@");
   if (at < 1) return undefined;
   const domain = normal.slice(at + 1);
-  if (KNOWN.has(domain)) return undefined;
+  if (KNOWN.has(domain) || REAL.has(domain)) return undefined;
   const dot = domain.lastIndexOf(".");
   const tldFix = dot > 0 ? TLD_TYPOS[domain.slice(dot + 1)] : undefined;
   const candidate = tldFix ? `${domain.slice(0, dot)}.${tldFix}` : domain;
@@ -73,6 +79,7 @@ export function suggestEmailFix(email: string): string | undefined {
     for (const provider of KNOWN_EMAIL_PROVIDERS) {
       if (Math.abs(provider.length - candidate.length) > SUGGEST_MAX_DISTANCE) continue;
       const d = distance(candidate, provider);
+      if (d > (provider.length <= SUGGEST_SHORT_PROVIDER ? 1 : SUGGEST_MAX_DISTANCE)) continue;
       if (d < bestDistance) [best, bestDistance] = [provider, d];
     }
   }

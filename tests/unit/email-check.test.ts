@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DISPOSABLE_LIST_SHA256, DISPOSABLE_LIST_SOURCE } from "@/server/data/disposable-domains";
 import { DISPOSABLE_DOMAIN_LIST } from "@/server/data/disposable-domains";
-import { checkEmailDomain, isDisposableDomain, makeEmailChecker, type DnsResolver } from "@/server/services/email-check";
+import { suggestEmailFix } from "@/core/email";
+import { checkEmailDomain, setEmailResolver, isDisposableDomain, makeEmailChecker, type DnsResolver } from "@/server/services/email-check";
 
 const OPTIONS = { timeoutMs: 50, cacheTtlMs: 1000, cacheMax: 3 };
 
@@ -119,7 +120,28 @@ describe("email domain check", () => {
 });
 
 describe("checkEmailDomain", () => {
-  it("is exported for the sign-up path", () => {
-    expect(typeof checkEmailDomain).toBe("function");
+  afterEach(() => setEmailResolver());
+
+  it("offers the fix when a typo domain is also on the disposable list", async () => {
+    await expect(checkEmailDomain("sam@gmial.com")).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      message: expect.stringContaining("Did you mean sam@gmail.com?"),
+      details: { suggestion: "sam@gmail.com" },
+    });
+  });
+
+  it("still says temporary inbox when there is no fix", async () => {
+    const domain = DISPOSABLE_DOMAIN_LIST.find((d) => !suggestEmailFix(`a@${d}`))!;
+    await expect(checkEmailDomain(`a@${domain}`)).rejects.toMatchObject({ message: expect.stringContaining("Temporary inboxes") });
+  });
+
+  it("suggests the fix when the domain has no mail server", async () => {
+    setEmailResolver(fake({ mx: "ENOTFOUND" }));
+    await expect(checkEmailDomain("sam@gmail.con")).rejects.toMatchObject({ details: { suggestion: "sam@gmail.com" } });
+  });
+
+  it("allows a domain with a mail server", async () => {
+    setEmailResolver(fake({ mx: [{ exchange: "mx", priority: 1 }] }));
+    await expect(checkEmailDomain("sam@ok.example")).resolves.toBeUndefined();
   });
 });

@@ -15,6 +15,13 @@ describe("analytics redaction", () => {
     expect(redact("https://twiggy.example/u/usr_9f8e7d6c")?.url).toBe("https://twiggy.example/u/[id]");
   });
 
+  it("replaces short prefixed ids and survives bad percent escapes", () => {
+    expect(redact("https://twiggy.example/orders/ord_abc")?.url).toBe("https://twiggy.example/orders/[id]");
+    expect(redact("https://twiggy.example/orders/ORD_ABC")?.url).toBe("https://twiggy.example/orders/[id]");
+    expect(() => redact("https://twiggy.example/%")).not.toThrow();
+    expect(() => redact("https://twiggy.example/a%zz")).not.toThrow();
+  });
+
   it("leaves plain pages alone", () => {
     expect(redact("https://twiggy.example/signup")?.url).toBe("https://twiggy.example/signup");
     expect(redact("https://twiggy.example/")?.url).toBe("https://twiggy.example/");

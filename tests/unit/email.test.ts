@@ -30,6 +30,10 @@ describe("email syntax", () => {
 });
 
 describe("suggestEmailFix", () => {
+  it("does not nag on real domains that sit two edits from a short provider", () => {
+    for (const d of ["email.com", "aim.com", "mail.co"]) expect(suggestEmailFix(`a@${d}`), d).toBeUndefined();
+  });
+
   it("fixes typos in known providers", () => {
     expect(suggestEmailFix("sam@gmial.com")).toBe("sam@gmail.com");
     expect(suggestEmailFix("sam@gmail.con")).toBe("sam@gmail.com");

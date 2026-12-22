@@ -102,9 +102,11 @@ export function setEmailResolver(dns: DnsResolver = defaultResolver): void {
 /** Sign-up gate. Throws INVALID_INPUT for a throwaway inbox or a domain that cannot receive mail. The address is already normalised and valid. */
 export async function checkEmailDomain(email: string): Promise<void> {
   const domain = email.slice(email.lastIndexOf("@") + 1);
-  if (isDisposableDomain(domain)) throw new DomainError("INVALID_INPUT", "Use an email address you keep. Temporary inboxes are not allowed.", { details: { domain } });
-  if ((await check(domain, getConfig().emailDns)) !== "no-mail") return;
+  const disposable = isDisposableDomain(domain);
   const suggestion = suggestEmailFix(email);
+  // A typo of a big provider (gmial.com) can sit on the disposable list: say "typo", not "temporary inbox".
+  if (!suggestion && disposable) throw new DomainError("INVALID_INPUT", "Use an email address you keep. Temporary inboxes are not allowed.", { details: { domain } });
+  if (!disposable && (await check(domain, getConfig().emailDns)) !== "no-mail") return;
   throw new DomainError("INVALID_INPUT", `We could not find a mail server for ${domain}. Check the spelling.${suggestion ? ` Did you mean ${suggestion}?` : ""}`, {
     details: suggestion ? { domain, suggestion } : { domain },
   });
