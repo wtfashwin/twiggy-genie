@@ -2,13 +2,14 @@ import { resolveName } from "@/core/fuzzy";
 import { buildMenu } from "@/core/menu";
 import type { MenuResult, SearchResult } from "@/core/schemas";
 import { searchCatalogue, type SearchFilters } from "@/core/search";
-import { suggestDishes, type Suggestions } from "@/core/suggest";
+import { istHour, suggestDishes, type SuggestionLimits, type Suggestions } from "@/core/suggest";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { DomainError } from "@/server/errors";
 
 import { getCatalogue } from "./catalogue";
-import { loadUserContext } from "./context";
+import { loadUserContext, type UserContext } from "./context";
+import { currentWeather } from "./weather";
 
 /** Search in the user's city, with their diet and allergens always applied. */
 export async function searchForUser(userId: string, filters: SearchFilters): Promise<SearchResult> {
@@ -16,14 +17,17 @@ export async function searchForUser(userId: string, filters: SearchFilters): Pro
   return searchCatalogue(cat, ctx.searchUser, filters, getConfig().rules);
 }
 
-/** Dishes for the user's local hour, within their budget and this cart's limits (see suggestDishes). */
-export async function suggestForUser(userId: string, hour: number): Promise<Suggestions> {
-  const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(await getDb(), userId)]);
+/** Caps from the user's budget and this cart's limits; shared by suggestions and "can order" on usuals. */
+export function suggestionLimits(ctx: UserContext): SuggestionLimits {
   const caps = [ctx.profile.budgetInr ?? undefined, ctx.constraints.maxTotalInr].filter((n) => n !== undefined);
-  return suggestDishes(cat, ctx.searchUser, hour, getConfig().rules, {
-    maxPriceInr: caps.length > 0 ? Math.min(...caps) : undefined,
-    maxEtaMinutes: ctx.constraints.maxEtaMinutes,
-  });
+  return { maxPriceInr: caps.length > 0 ? Math.min(...caps) : undefined, maxEtaMinutes: ctx.constraints.maxEtaMinutes };
+}
+
+/** Dishes for the current India hour and weather, within the user's budget and this cart's limits (see suggestDishes). */
+export async function suggestForUser(userId: string, now = new Date()): Promise<Suggestions> {
+  const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(await getDb(), userId)]);
+  const weather = await currentWeather(ctx.city);
+  return suggestDishes(cat, ctx.searchUser, istHour(now), getConfig().rules, suggestionLimits(ctx), 3, weather);
 }
 
 /** A restaurant's menu for this user, by id (R001) or by a name that resolves unambiguously. */

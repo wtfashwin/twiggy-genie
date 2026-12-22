@@ -1,14 +1,14 @@
 import { and, desc, eq } from "drizzle-orm";
 
-import { deliversTo } from "@/core/eta";
-import { checkDishSafety } from "@/core/guardrails";
 import type { CancelResult, OrderView, ProfileView } from "@/core/schemas";
 import { deriveStatus } from "@/core/simulator";
+import { orderableCard } from "@/core/suggest";
 import { getConfig } from "../config";
 import { getDb } from "@/server/db/client";
 import { orders } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
 
+import { suggestionLimits } from "./browse";
 import { getCatalogue } from "./catalogue";
 import { fromOrderLine } from "./checkout";
 import { loadUserContext } from "./context";
@@ -96,26 +96,24 @@ export async function cancelOrder(userId: string, input: { orderId: string; reas
   });
 }
 
-/** Profile plus "your usuals": dishes from past, non-cancelled orders, most frequent first. */
+/** Profile plus "your usuals": dishes from past, non-cancelled orders, most units ordered first. */
 export async function getProfileView(userId: string): Promise<ProfileView> {
   const db = await getDb();
   const cat = await getCatalogue();
   const ctx = await loadUserContext(db, userId);
-  const { deliveryRadiusKm } = getConfig().rules;
+  const { rules } = getConfig();
+  const limits = suggestionLimits(ctx);
   const rows = await db.select().from(orders).where(eq(orders.userId, userId)).orderBy(desc(orders.placedAt)).limit(50);
-  const counts = new Map<string, { times: number; order: OrderRow }>();
+  const counts = new Map<string, number>();
   for (const o of rows) {
     if (o.cancelledAt) continue;
-    for (const line of o.items) {
-      const entry = counts.get(line.dishId) ?? { times: 0, order: o };
-      entry.times += 1;
-      counts.set(line.dishId, entry);
-    }
+    for (const line of o.items) counts.set(line.dishId, (counts.get(line.dishId) ?? 0) + line.qty);
   }
+  // Rows are newest first and the sort is stable, so equal counts keep the most recent dish first.
   const usuals = [...counts]
-    .sort((a, b) => b[1].times - a[1].times || b[1].order.placedAt.getTime() - a[1].order.placedAt.getTime())
+    .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
-    .flatMap(([dishId, { times, order }]) => {
+    .flatMap(([dishId, times]) => {
       const dish = cat.dishes.get(dishId);
       if (!dish) return [];
       const restaurant = cat.restaurants.get(dish.restaurantId)!;
@@ -124,9 +122,9 @@ export async function getProfileView(userId: string): Promise<ProfileView> {
           dish_id: dish.id,
           name: dish.name,
           restaurant_id: restaurant.id,
-          restaurant_name: order.restaurantName,
+          restaurant_name: restaurant.name,
           times_ordered: times,
-          can_order: restaurant.isOpen && deliversTo(ctx, restaurant, deliveryRadiusKm) && checkDishSafety(ctx.safety, dish).safe,
+          can_order: orderableCard(ctx.searchUser, restaurant, dish, rules, limits) !== undefined,
         },
       ];
     });

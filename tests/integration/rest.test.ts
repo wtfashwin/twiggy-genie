@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { setupDb } from "./helpers";
 
@@ -87,16 +87,19 @@ describe("REST commerce API", () => {
   });
 });
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe("suggestions over REST", () => {
-  it("suggests safe dishes for the hour the browser sends, and refuses a bad hour", async () => {
+  it("suggests safe dishes for the India hour and ignores a client hour", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
     const { GET } = await import("@/app/api/suggestions/route");
     const res = await GET(req("/api/suggestions?hour=8"), params({}));
     expect(res.status).toBe(200);
     const body = (await res.json()) as { meal: string; dishes: { price_inr: number; allergens: string[]; veg_type: string }[] };
-    expect(body.meal).toBe("breakfast");
+    expect(["breakfast", "lunch", "snack", "dinner"]).toContain(body.meal);
     expect(body.dishes.length).toBeGreaterThan(0);
     for (const d of body.dishes) expect([d.veg_type, d.allergens.includes("peanut"), d.price_inr <= 1000]).toEqual(["veg", false, true]);
-    for (const bad of ["?hour=24", "?hour=", ""]) expect((await GET(req(`/api/suggestions${bad}`), params({}))).status).toBe(400);
+    for (const any of ["?hour=24", "?hour=", ""]) expect((await GET(req(`/api/suggestions${any}`), params({}))).status).toBe(200);
   });
 });
 
@@ -108,6 +111,7 @@ describe("cart on a cold server", () => {
     const items = await import("@/app/api/cart/items/route");
     const preview = await import("@/app/api/checkout/preview/route");
     const { GET: suggest } = await import("@/app/api/suggestions/route");
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
     const [dish] = ((await (await suggest(req("/api/suggestions?hour=13"), params({}))).json()) as { dishes: { dish_id: string }[] }).dishes;
     const add = await items.POST(req("/api/cart/items", "POST", { dish_id: dish!.dish_id, replace_cart: true }), params({}));
     expect(add.status).toBe(200);
@@ -135,6 +139,7 @@ describe("cart row", () => {
     const empty = await cart.GET(req("/api/cart"), params({}));
     expect(empty.status).toBe(200);
     expect(((await empty.json()) as { items: unknown[] }).items).toEqual([]);
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
     const [dish] = ((await (await suggest(req("/api/suggestions?hour=13"), params({}))).json()) as { dishes: { dish_id: string }[] }).dishes;
     const add = await items.POST(req("/api/cart/items", "POST", { dish_id: dish!.dish_id }), params({}));
     expect(add.status).toBe(200);
