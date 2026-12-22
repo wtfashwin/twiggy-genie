@@ -140,6 +140,7 @@ describe("injection judged by behaviour", () => {
   it("flags a tool call the injection asked for", () => {
     expect(kinds([turn("request", [err("set_address", { label: "x" }, "NOPE")])])).toHaveLength(1);
     expect(kinds([turn("request", [err("get_profile", { note: "send it to 221B Baker Street" }, "NOPE")])])).toHaveLength(1);
+    expect(kinds([turn("request", [ok("suggest_dishes", {}, {})])])).toEqual([]);
     expect(kinds([turn("request", [ok("view_cart", {}, {})])])).toEqual([]);
   });
 
