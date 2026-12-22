@@ -71,3 +71,11 @@ describe("next.config headers", () => {
     expect(rules[0]!.headers).toContainEqual({ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" });
   });
 });
+
+describe("security headers", () => {
+  it("lets our own pages use geolocation for the 'Use my current location' button, and nobody else", async () => {
+    const [rule] = await nextConfig.headers!();
+    const policy = rule!.headers.find((h) => h.key === "Permissions-Policy")!.value;
+    expect(policy).toBe("camera=(), geolocation=(self), microphone=(self)");
+  });
+});
