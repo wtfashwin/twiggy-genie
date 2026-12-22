@@ -5,9 +5,10 @@ Secrets live in ~/.twiggy/secrets/<NAME> (folder 0700, files 0600), outside the 
 No command prints a secret: they show names and lengths only, and `run` masks every
 stored secret in the output of the command it runs.
 
-  python3 scripts/secret.py set NAME [--clipboard]
+  python3 scripts/secret.py set NAME [--clipboard | --popup]
       Hidden prompt in a terminal. With --clipboard, or with no terminal (`! ...` in
-      Claude Code), it reads the clipboard instead and then clears it.
+      Claude Code), it reads the clipboard instead and then clears it. --popup opens a
+      macOS dialog with a hidden field, so it works even when Claude Code runs it.
   python3 scripts/secret.py gen NAME      store a random 48-character secret
   python3 scripts/secret.py list          names and lengths
   python3 scripts/secret.py delete NAME
@@ -75,12 +76,37 @@ def save(name, value):
     print(f"Saved {name} ({len(value)} characters{shape}) to {target}")
 
 
+def popup(name):
+    """Ask in a macOS dialog with a hidden field. The value comes back on a pipe, never in argv."""
+    script = f'''activate
+with timeout of 900 seconds
+	set theValue to text returned of (display dialog "Paste {name}. It stays hidden and is saved only on this Mac." default answer "" with hidden answer with title "Twiggy secret" buttons {{"Cancel", "Save"}} default button "Save" cancel button "Cancel")
+end timeout
+return theValue'''
+    try:
+        result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+    except OSError:
+        fail("could not open the popup (osascript is macOS only). Use --clipboard instead.")
+    if result.returncode != 0:
+        # Show only the error number, never the raw output.
+        code = re.search(r"\((-?\d+)\)\s*$", result.stderr)
+        fail("cancelled, nothing saved." if code and code[1] == "-128" else f"the popup failed (error {code[1] if code else result.returncode}), nothing saved.")
+    return result.stdout.strip()
+
+
 def cmd_set(args):
     if not args:
-        fail("usage: set NAME [--clipboard]")
+        fail("usage: set NAME [--clipboard | --popup]")
     name, use_clipboard = args[0], "--clipboard" in args[1:] or not sys.stdin.isatty()
     path_of(name)
-    if use_clipboard:
+    if "--popup" in args[1:]:
+        value = popup(name)
+        save(name, value)
+        # Clear the clipboard only if it still holds the key that was pasted.
+        if subprocess.run(["pbpaste"], capture_output=True, text=True, check=False).stdout.strip() == value:
+            subprocess.run(["pbcopy"], input="", text=True, check=False)
+            print("Clipboard cleared.")
+    elif use_clipboard:
         try:
             value = subprocess.run(["pbpaste"], capture_output=True, text=True, check=True).stdout
         except (OSError, subprocess.CalledProcessError):
