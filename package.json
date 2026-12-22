@@ -36,6 +36,7 @@
     "@modelcontextprotocol/server": "^2.6.0",
     "@node-rs/argon2": "^2.2.2",
     "@openrouter/ai-sdk-provider": "^3.1.0",
+    "@vercel/analytics": "2.0.1",
     "ai": "^7.1.15",
     "drizzle-orm": "0.45.4",
     "h3-js": "4.5.0",
