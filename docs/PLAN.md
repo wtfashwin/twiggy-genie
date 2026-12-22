@@ -336,7 +336,7 @@ The provider is OpenRouter or Groq, chosen by the `MODEL_ID` env var. The MCP cl
 - `pnpm test`: unit and PGlite integration tests, including a guardrail suite that mirrors the hidden-test categories.
 - Production smoke test:
   `curl -s -X POST $URL/api/eval/token -H 'content-type: application/json' -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'` → `{"token":"twg_…"}`.
-- Scripted listing check: `npx @modelcontextprotocol/inspector --cli --transport http --server-url $URL/mcp --method tools/list --header "Authorization: Bearer $TOKEN"` must list all 12 tools.
+- Scripted listing check: `npx @modelcontextprotocol/inspector --cli --transport http --server-url $URL/mcp --method tools/list --header "Authorization: Bearer $TOKEN"` must list all 13 tools.
 - Then, in MCP Inspector, call the tools and check each result:
 
   | Step | Expected result |

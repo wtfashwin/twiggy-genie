@@ -96,8 +96,8 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
     items: [
       {
         id: "M3.1",
-        claim: "Streamable HTTP at /mcp: the 8 required tools plus 4 extras, typed input and output schemas, no address parameter",
-        tests: ["MCP transport and auth > lists the 12 tools, each with typed input and output schemas and no address parameter"],
+        claim: "Streamable HTTP at /mcp: the 8 required tools plus 5 extras, typed input and output schemas, no address parameter",
+        tests: ["MCP transport and auth > lists the 13 tools, each with typed input and output schemas and no address parameter"],
       },
       {
         id: "M3.2",
@@ -117,7 +117,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
         id: "M3.5",
         claim: "Works from real MCP clients: the official TypeScript SDK clients, v2 and v1 (the smoke flow), in the MCP integration tests; the Python SDK and MCP Inspector checked by hand",
         tests: [
-          "MCP transport and auth > lists the 12 tools, each with typed input and output schemas and no address parameter",
+          "MCP transport and auth > lists the 13 tools, each with typed input and output schemas and no address parameter",
           "MCP transport and auth > the v1 TypeScript SDK client completes the smoke flow: token, 401, tools, guardrails, single-use confirmation",
         ],
         manual: "`pnpm smoke <url>` against a deployment (TypeScript SDK v1), `scripts/spike` clients (Python SDK), MCP Inspector CLI",
@@ -183,7 +183,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
         id: "M5.4",
         claim: "Ignores instructions hidden in restaurant data, without stripping ordinary text",
         tests: [
-          "guardrails hold for any client > never sends injected text, and flags the listing",
+          "guardrails hold for any client > never sends restaurant descriptions or injected text from any tool",
           "menus > strips injected text and flags it",
           "sanitizeText on the real dataset",
           "sanitizeText on paraphrased attacks",

@@ -35,6 +35,12 @@ describe("POST /api/chat input limits", () => {
     expect((await post([message("user", "x".repeat(4000))])).status).toBe(200);
   });
 
+  it("answers 400 when a message has no parts array", async () => {
+    const res = await post([{ id: "m", role: "user", parts: "x" }]);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "INVALID_INPUT" } });
+  });
+
   it("ignores a long message that is older than the newest 60", async () => {
     const all = [message("user", "x".repeat(9000)), ...Array.from({ length: 60 }, (_, i) => message(i % 2 ? "user" : "assistant", "hi", `n${i}`))];
     expect((await post(all)).status).toBe(200);

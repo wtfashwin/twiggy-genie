@@ -291,7 +291,8 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
   const pending = await loadPendingPreview(opts.userId);
   const yes = isAffirmation(lastUserText(messages));
   const gated = Boolean(pending && yes && awaitsYesFor(messages, pending.confirmationId));
-  const cancelId = yes && !gated ? pendingCancelFor(messages) : undefined;
+  // "cancel" blocks a plain yes, but is natural when answering "Cancel order X?" ("yes, cancel it").
+  const cancelId = !gated && isAffirmation(lastUserText(messages).replace(/\bcancel\b/gi, "")) ? pendingCancelFor(messages) : undefined;
   // The yes gate needs no model, so an empty quota must not block it.
   const quotaWait = gated || cancelId ? undefined : model.chain?.exhaustedFor();
   if (quotaWait !== undefined) {

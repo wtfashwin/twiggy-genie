@@ -253,6 +253,20 @@ describe("Genie cancel gate", () => {
     expect(later.calls).toHaveLength(1);
   });
 
+  it.each(["Yes, cancel it.", "haan cancel kar do"])("cancels on %j, and not on a refusal that says cancel", async (reply) => {
+    const { userId, client, orderId } = await withOrder();
+    const first = await turn(userId, [user("cancel my order")], scripted([callTool("cancel_order", { order_id: orderId })]).model);
+    const refused = scripted([say("Okay, keeping it.")]);
+    await turn(userId, [user("cancel my order"), first.message, user("no, don't cancel")], refused.model);
+    expect(refused.calls).toHaveLength(1);
+    expect(await status(client)).not.toBe("CANCELLED");
+
+    const { model, calls } = scripted([]);
+    await turn(userId, [user("cancel my order"), first.message, user(reply)], model);
+    expect(calls).toHaveLength(0);
+    expect(await status(client)).toBe("CANCELLED");
+  });
+
   it("sends a yes after an unrelated assistant message to the model and cancels nothing", async () => {
     const { userId, client, orderId } = await withOrder();
     const first = await turn(userId, [user("cancel my order")], scripted([callTool("cancel_order", { order_id: orderId })]).model);
