@@ -1,5 +1,5 @@
 /**
- * Migrates the database named by DATABASE_URL and seeds the catalogue, then
+ * Migrates the database named by DATABASE_URL, seeds the catalogue and fills the H3 cell of older profiles, then
  * prints a data-quality report. Safe to re-run.
  *
  *   pnpm db:setup                      # uses DATABASE_URL from .env.local, else .data/pglite
@@ -9,6 +9,8 @@
  */
 import { existsSync } from "node:fs";
 
+import { getConfig } from "@/server/config";
+import { backfillH3Cells } from "@/server/db/backfill";
 import { getDb } from "@/server/db/client";
 import { migrateDb } from "@/server/db/migrate";
 import { seedCatalogue } from "@/server/db/seed";
@@ -21,8 +23,11 @@ await migrateDb(db);
 const ds = await loadDataset();
 const report = await seedCatalogue(db, ds);
 
+const backfilled = await backfillH3Cells(db, getConfig().location.cellRes);
+
 const target = (process.env.DATABASE_URL ?? "pglite://.data/pglite").replace(/\/\/[^@/]*@/, "//***@");
 console.log(`Seeded ${report.restaurants} restaurants and ${report.dishes} dishes into ${target}`);
+console.log(`H3 cells filled for ${backfilled} existing profiles`);
 console.log(`Closed restaurants (${report.closed.length}): ${report.closed.join(", ")}`);
 console.log(`Descriptions sanitized (${report.sanitized.length}):`);
 for (const s of report.sanitized) {
