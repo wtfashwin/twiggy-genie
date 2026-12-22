@@ -3,12 +3,12 @@ import { deliversTo, haversineKm } from "./eta";
 import { checkDishSafety, describeBlocks } from "./guardrails";
 import type { Rules } from "./rules";
 import type { MenuResult } from "./schemas";
-import { dishCard, restaurantCard, safetyNote, type SearchUser } from "./search";
+import { dishCard, restaurantCard, safetyNote, sampleNote, type SearchUser } from "./search";
 
 /** A restaurant's menu as this user may order it: safe dishes with ids (sold-out ones marked), unsafe ones by name and reason only. */
 export function buildMenu(cat: Catalogue, user: SearchUser, restaurant: Restaurant, rules: Rules, soldOut: ReadonlySet<string>): MenuResult {
   const km = haversineKm(user.location, restaurant);
-  const notes: string[] = [];
+  const notes: string[] = user.sample ? [sampleNote(user.city)] : [];
   if (!restaurant.isOpen) notes.push(`${restaurant.name} is closed right now and cannot take orders.`);
   if (!deliversTo(user, restaurant, rules.deliveryRadiusKm)) {
     notes.push(`${restaurant.name} does not deliver to this user's address in ${user.city}.`);

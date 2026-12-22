@@ -80,7 +80,7 @@ function outOfArea(cat: Catalogue, point: LatLng): DomainError {
     if (!best || km < best.km) best = { restaurant, km };
   }
   const { city } = best!.restaurant;
-  const km = Math.round(best!.km);
+  const km = Math.ceil(best!.km); // up, so "15 km away" never sits beside "we deliver within 15 km"
   const radiusKm = getConfig().rules.deliveryRadiusKm;
   return new DomainError("OUT_OF_DELIVERY_AREA", outOfAreaMessage({ city, distanceKm: km, radiusKm }), {
     details: { nearest_city: city, distance_km: km, delivery_radius_km: radiusKm },
@@ -150,6 +150,12 @@ async function summarise(point: LatLng, city: City): Promise<ReachSummary> {
     ...(nearest ? { nearest_restaurant: { name: nearest.restaurant.name, distance_km: tenth(nearest.km) } } : {}),
     ...(etas.length > 0 ? { fastest_eta_min: Math.min(...etas) } : {}),
   };
+}
+
+/** True when the saved point is the sample address in the middle of the city (the default), not a place the user chose. */
+export async function isCentreDefault(point: LatLng, city: City): Promise<boolean> {
+  const centre = (await getCatalogue()).centroids.get(city)!;
+  return point.lat === roundCoord(centre.lat) && point.lng === roundCoord(centre.lng);
 }
 
 /** The profile's pod: its cell (computed from the coordinates, so it never waits on the backfill) and what is in reach. */

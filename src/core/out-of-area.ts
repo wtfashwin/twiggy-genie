@@ -5,5 +5,5 @@ import type { City } from "./constants";
  * restaurant, never to the city centre; the server and the location picker both say it with this.
  */
 export function outOfAreaMessage(a: { city: City; distanceKm: number; radiusKm: number }): string {
-  return `We do not deliver to this spot yet. The closest Twiggy restaurant is ${a.distanceKm} km away, in ${a.city}, and we deliver within ${a.radiusKm} km. Try another address, or look around ${a.city}'s menus with a sample address in the middle of the city.`;
+  return `We do not deliver to this spot yet. The closest Twiggy restaurant is ${a.distanceKm} km away, in ${a.city}. We deliver within ${a.radiusKm} km. Try another address, or look around ${a.city} with a sample address.`;
 }

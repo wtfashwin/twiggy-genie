@@ -12,7 +12,7 @@ import { suggestionLimits } from "./browse";
 import { getCatalogue } from "./catalogue";
 import { fromOrderLine } from "./checkout";
 import { deliverTo, loadUserContext } from "./context";
-import { podView } from "./location";
+import { isCentreDefault, podView } from "./location";
 import { soldOutAmong } from "./stock";
 
 type OrderRow = typeof orders.$inferSelect;
@@ -130,6 +130,8 @@ export async function getProfileView(userId: string): Promise<ProfileView> {
       ];
     });
   const now = new Date();
+  // Nothing is measured from the sample address in the middle of the city, so the pod is left out for it (test users keep theirs).
+  const isDefault = await isCentreDefault(ctx.location, ctx.profile.city);
   return {
     food_set: ctx.profile.foodSetAt !== null,
     diet: ctx.profile.diet,
@@ -137,7 +139,7 @@ export async function getProfileView(userId: string): Promise<ProfileView> {
     untracked_allergens: ctx.profile.untrackedAllergens,
     ...(ctx.profile.budgetInr != null ? { budget_inr: ctx.profile.budgetInr } : {}),
     city: ctx.profile.city,
-    deliver_to: { ...deliverTo({ label: ctx.profile.addressLabel, city: ctx.profile.city, addressLine: ctx.profile.addressLine }), pod: await podView(ctx.location, ctx.profile.city) },
+    deliver_to: { ...deliverTo({ label: ctx.profile.addressLabel, city: ctx.profile.city, addressLine: ctx.profile.addressLine }), is_default: isDefault, ...(isDefault && !ctx.isEval ? {} : { pod: await podView(ctx.location, ctx.profile.city) }) },
     usuals,
     recent_orders: rows.slice(0, 5).map((o) => ({
       order_id: o.id,

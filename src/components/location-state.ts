@@ -32,9 +32,14 @@ export const CENTRE_ASK = "Set your own place to see which restaurants deliver t
 export const ownPlace = (pick: Pick | undefined): boolean => pick !== undefined && pick.source !== "centre";
 
 /** The saved place's reach line: numbers only for the user's own place, the ask for the default centre. */
-export function savedReachLine(deliver: { label: string; city: string }, pod: { restaurants_in_reach: number; nearest_restaurant?: { name: string; distance_km: number }; fastest_eta_min?: number } | undefined): string | undefined {
-  if (isCentreLabel(deliver.label, deliver.city)) return CENTRE_ASK;
+export function savedReachLine(deliver: { is_default: boolean; city: string }, pod: { restaurants_in_reach: number; nearest_restaurant?: { name: string; distance_km: number }; fastest_eta_min?: number } | undefined): string | undefined {
+  if (deliver.is_default) return CENTRE_ASK;
   return pod && reachLine({ serviceable: true, city: deliver.city as City, ...pod });
+}
+
+/** Chat times run from the delivery place; for the default centre that is a sample address, and the note says so. */
+export function sampleTimesNote(deliver: { is_default: boolean; city: string }): string | undefined {
+  return deliver.is_default ? `Times are for the sample address in the middle of ${deliver.city}. Set your own place for real times.` : undefined;
 }
 
 /** The label the server will store for a pick. Shown before saving so the screen and the saved card agree. */
@@ -43,11 +48,6 @@ export function pickLabel(pick: Pick, city: string): string {
   if (pick.source === "gps") return `Current location, ${city}`;
   if (pick.source === "pasted") return `Pinned location, ${city}`;
   return `${city} city centre`;
-}
-
-/** True when the saved place is the middle of the city: the default, or a deliberate centre pick. Either way it is not the user's own spot. */
-export function isCentreLabel(label: string, city: string): boolean {
-  return label === pickLabel({ source: "centre" }, city);
 }
 
 /** `location` for the request body. Nothing picked means nothing sent, so the saved point is kept. */

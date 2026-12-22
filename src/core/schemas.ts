@@ -214,7 +214,10 @@ export const ProfileViewSchema = z.object({
     .describe("Allergens the user named that Twiggy's data does not track. The server matches them by dish name only, so warn the user that other dishes may still contain them."),
   budget_inr: int().optional(),
   city: z.enum(CITIES),
-  deliver_to: DeliverToSchema.extend({ pod: PodSchema.optional() }),
+  deliver_to: DeliverToSchema.extend({
+    is_default: z.boolean().describe("true while the place is the sample address in the middle of the city, not the user's own spot"),
+    pod: PodSchema.optional().describe("What delivers to the user's own place. Left out while is_default is true, because nothing may be measured from the city centre."),
+  }),
   usuals: z.array(
     z.object({
       dish_id: z.string(),

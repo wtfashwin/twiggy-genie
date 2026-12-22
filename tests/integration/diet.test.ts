@@ -49,7 +49,7 @@ const PROFILE: ProfileView = {
   untracked_allergens: [],
   budget_inr: 500,
   city: "Bengaluru",
-  deliver_to: { label: "Bengaluru city centre (test address)", city: "Bengaluru" },
+  deliver_to: { label: "Bengaluru city centre (test address)", city: "Bengaluru", is_default: true },
   usuals: [{ dish_id: "D1815", name: "Kadai Paneer (Regular)", restaurant_id: "R073", restaurant_name: "Tadka Cafe 73", times_ordered: 3, can_order: true }],
   recent_orders: [],
 };

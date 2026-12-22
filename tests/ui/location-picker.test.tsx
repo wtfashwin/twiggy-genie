@@ -12,12 +12,12 @@ describe("location picker states", () => {
   it("starts at the city centre with the reason under the GPS button and no permission asked", () => {
     const h = html();
     expect(h).toContain("Choose a place");
-    expect(h).toContain("Delivering to Bengaluru city centre.");
+    expect(h).toContain("Delivering to the sample address in the middle of Bengaluru.");
     expect(h).toContain("Set your own place to see which restaurants deliver to you and how fast.");
     expect(h).toContain('aria-live="polite"');
     expect(h).toContain("Your position is sent to Twiggy only. No map service sees it.");
     expect(h).toContain("Search sends only the text you type to Photon (OpenStreetMap data).");
-    expect(h).toContain("Use Bengaluru city centre");
+    expect(h).toContain("Use a sample address in Bengaluru");
   });
   it("shows the live reach line", () => {
     const h = html({ reach: { kind: "ok", reach: { serviceable: true, city: "Bengaluru", restaurants_in_reach: 18, nearest_restaurant: { name: "Dosa Camp", distance_km: 1.2 }, fastest_eta_min: 24 } } });
@@ -42,11 +42,11 @@ describe("location picker states", () => {
   });
   it("explains empty and down search", () => {
     expect(html({ search: { status: "done", providerOk: true, results: [] } })).toContain("No match.");
-    expect(html({ search: { status: "done", providerOk: false, results: [] } })).toContain("Search is unavailable. Use my location, paste coordinates, or use the city centre.");
+    expect(html({ search: { status: "done", providerOk: false, results: [] } })).toContain("Search is unavailable. Use my location, paste coordinates, or use a sample address.");
   });
   it("out of area offers the nearest centre in one button", () => {
     const h = html({ reach: { kind: "ok", reach: { serviceable: false, nearest_city: "Pune", distance_km: 41, delivery_radius_km: 15 } } });
-    expect(h).toContain("We do not deliver to this spot yet. The closest Twiggy restaurant is 41 km away, in Pune, and we deliver within 15 km.");
+    expect(h).toContain("We do not deliver to this spot yet. The closest Twiggy restaurant is 41 km away, in Pune. We deliver within 15 km.");
     expect(h).not.toContain("Use the city centre instead");
     expect(h).toContain("Look around Pune (sample address)");
   });
@@ -57,13 +57,13 @@ describe("location picker states", () => {
   it("out of area shows no 'Chosen' line and no second, opposite city-centre button", () => {
     const h = html({ label: "Current location, Bengaluru", reach: { kind: "ok", reach: { serviceable: false, nearest_city: "Pune", distance_km: 41, delivery_radius_km: 15 } } });
     expect(h).not.toContain("Chosen:");
-    expect(h).not.toContain("Use Bengaluru city centre");
+    expect(h).not.toContain("Use a sample address in Bengaluru");
     expect(h).toContain("Look around Pune (sample address)");
   });
   it("in area still shows the chosen label and the dropdown city centre", () => {
     const h = html({ label: "Pinned location, Bengaluru" });
     expect(h).toContain("Chosen: Pinned location, Bengaluru");
-    expect(h).toContain("Use Bengaluru city centre");
+    expect(h).toContain("Use a sample address in Bengaluru");
   });
   it("shows a coordinates error and the address counter near the limit", () => {
     expect(html({ coordsError: "Type latitude and longitude, like 12.9716, 77.5946." })).toContain('aria-invalid="true"');

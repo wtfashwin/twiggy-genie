@@ -69,3 +69,9 @@ describe("a late reply never beats a newer choice", () => {
     expect(render().state.search.results.map((r) => r.label)).toEqual(["new"]);
   });
 });
+
+describe("the city-centre default", () => {
+  it("asks the server nothing: its reach state stays idle", () => {
+    expect(render().state.reach).toEqual({ kind: "idle" });
+  });
+});

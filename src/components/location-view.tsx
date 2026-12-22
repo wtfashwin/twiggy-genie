@@ -9,7 +9,7 @@ import { Button, ErrorNote, Input, Select } from "./ui";
 
 export const copy = {
   heading: "Choose a place",
-  centreStatus: (city: string) => `Delivering to ${city} city centre.`,
+  centreStatus: (city: string) => `Delivering to the sample address in the middle of ${city}.`,
   checking: "Checking delivery here…",
   checkFailed: "We could not check delivery here. You can still save.",
   chosen: (label: string) => `Chosen: ${label}`,
@@ -18,8 +18,8 @@ export const copy = {
   gpsAsking: "Finding you…",
   gpsReason: "Your position is sent to Twiggy only. No map service sees it.",
   gpsProblem: {
-    denied: "Location is blocked for this site. Search, paste coordinates, or use the city centre.",
-    unavailable: "We could not find your position. Search, paste coordinates, or use the city centre.",
+    denied: "Location is blocked for this site. Search, paste coordinates, or use a sample address.",
+    unavailable: "We could not find your position. Search, paste coordinates, or use a sample address.",
     timeout: "Finding you took too long. Tap the button to try again, or paste coordinates below.",
   } satisfies Record<GeoFailure, string>,
   searchLabel: "Search your area or landmark",
@@ -27,8 +27,8 @@ export const copy = {
   searching: "Searching…",
   searchShort: `Type at least ${SEARCH_QUERY_MIN} letters, then tap Search.`,
   searchDisclosure: "Search sends only the text you type to Photon (OpenStreetMap data).",
-  searchNone: "No match. Try a nearby landmark or use the city centre.",
-  searchDown: "Search is unavailable. Use my location, paste coordinates, or use the city centre.",
+  searchNone: "No match. Try a nearby landmark or use a sample address.",
+  searchDown: "Search is unavailable. Use my location, paste coordinates, or use a sample address.",
   searchFailed: "Search did not work. Check your connection, then tap Search again.",
   results: "Search results",
   coordsLabel: "Or paste coordinates",
@@ -36,7 +36,7 @@ export const copy = {
   coordsButton: "Use these coordinates",
   addressLabel: "Flat, house, street or landmark (optional)",
   addressHint: "Shown to your delivery partner. Genie never sees it.",
-  centreButton: (city: string) => `Use ${city} city centre`,
+  centreButton: (city: string) => `Use a sample address in ${city}`,
   sampleButton: (city: string) => `Look around ${city} (sample address)`,
 };
 

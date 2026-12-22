@@ -30,7 +30,7 @@ export const POST = authed(
     // The shared allowance protects the provider, so an answer already in memory does not spend it.
     if (!isCached(body.q, city)) {
       const all = await hitRateLimit("loc-search:all", rateLimits.locationSearchGlobal);
-      if (!all.allowed) return rateLimited("Search is busy. Try again in a minute, or use the city centre.", all.retryAfterSeconds);
+      if (!all.allowed) return rateLimited("Search is busy. Try again in a minute, or use a sample address.", all.retryAfterSeconds);
     }
     const { results, providerOk } = await searchArea(body.q, city);
     return json({ results, attribution: ATTRIBUTION, provider_ok: providerOk });

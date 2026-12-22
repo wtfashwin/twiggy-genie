@@ -3,6 +3,7 @@
 import { Chat as ChatState, useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import Link from "next/link";
+import { sampleTimesNote } from "@/components/location-state";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "@/components/api";
@@ -354,6 +355,7 @@ function Chat({ me }: { me: Me }) {
             {p.budget_inr !== undefined && <Badge tone="blue">budget {inr(p.budget_inr)}</Badge>}
           </div>
           <p className="mt-2">Delivers to {p.deliver_to.label}</p>
+          {sampleTimesNote(p.deliver_to) && <p className="mt-1">{sampleTimesNote(p.deliver_to)}</p>}
           {messages.length > 0 && (
             <button
               className="mt-3 inline-flex min-h-11 items-center text-base text-stone-600 hover:text-stone-800"

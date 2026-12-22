@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { catalogueFromDataset } from "@/core/catalogue";
 import type { City } from "@/core/constants";
 import { outOfAreaMessage } from "@/core/out-of-area";
+import { haversineKm } from "@/core/eta";
 import { cellOf } from "@/core/pods";
 import { resetConfig } from "@/server/config";
 import { loadDataset } from "@/server/dataset";
@@ -101,6 +102,16 @@ describe("signup location", () => {
       expect(row.addressLabel).toBe(`${city} city centre`);
       expect(row.h3Cell).toBe(cellOf(row.lat, row.lng, 8));
     }
+  });
+
+  it("rounds the distance up, so it never reads as inside the radius", async () => {
+    const cat = catalogueFromDataset((await loadDataset()).restaurants, []);
+    const point = { lat: 28.98, lng: 77.71 };
+    const exact = Math.min(...[...cat.restaurants.values()].map((x) => haversineKm(point, x)));
+    const res = await (await routes()).resolve.POST(req("/api/location/resolve", { method: "POST", body: point, cookie: await session() }));
+    const body = (await res.json()) as { distance_km: number };
+    expect(body.distance_km).toBe(Math.ceil(exact));
+    expect(body.distance_km).toBeGreaterThanOrEqual(exact);
   });
 
   it("refuses a point no restaurant can reach with 422 and the nearest city, and creates no user", async () => {
@@ -222,17 +233,21 @@ describe("profile edits", () => {
     expect(pod.restaurants_in_reach).toBeGreaterThan(5);
     expect(pod.nearest_restaurant.distance_km).toBeGreaterThanOrEqual(0);
     expect(pod.fastest_eta_min).toBeGreaterThan(0);
+    expect(deliver_to.is_default).toBe(false);
     expect(JSON.stringify(me.profile)).not.toContain("null");
     const plain = await signedIn("plain@example.com");
     const view = (await (await plain.r.profile.GET(req("/api/profile", { cookie: plain.cookie }))).json()) as { deliver_to: Record<string, unknown> };
     expect(view.deliver_to).not.toHaveProperty("address_line");
+    // The default place is the middle of the city: no count, nearest restaurant or time measured from it.
+    expect(view.deliver_to).toMatchObject({ is_default: true });
+    expect(view.deliver_to).not.toHaveProperty("pod");
   });
 
   it("shows the address line on the MCP profile and keeps the pod's key set", async () => {
     const { r, cookie } = await signedIn("mcp@example.com", { location: { source: "gps", ...BLR }, address_line: "Flat 4" });
     const { token } = (await (await r.tokens.POST(req("/api/tokens", { method: "POST", cookie, body: {} }))).json()) as { token: string };
     const profile = await expectOk<{ deliver_to: Record<string, unknown> }>(await connect(token), "get_profile");
-    expect(Object.keys(profile.deliver_to).sort()).toEqual(["address_line", "city", "label", "pod"]);
+    expect(Object.keys(profile.deliver_to).sort()).toEqual(["address_line", "city", "is_default", "label", "pod"]);
     expect(Object.keys(profile.deliver_to.pod as object).sort()).toEqual(["cell", "fastest_eta_min", "nearest_restaurant", "restaurants_in_reach"]);
     expect(JSON.stringify(profile)).not.toContain("null");
   });
@@ -266,6 +281,15 @@ describe("isolation", () => {
 });
 
 describe("eval token user", () => {
+  it("keeps its pod and gets no sample-address note: graders see what they saw before", async () => {
+    const token = await mintToken({ diet: "veg", allergens: [], city: "Pune" });
+    const client = await connect(token);
+    const profile = await expectOk<{ deliver_to: { pod?: unknown } }>(client, "get_profile");
+    expect(profile.deliver_to.pod).toBeDefined();
+    const found = await expectOk<{ notes: string[] }>(client, "search_restaurants", { query: "dosa" });
+    expect(found.notes.filter((n) => n.includes("sample address"))).toEqual([]);
+  });
+
   it("keeps the contract label and centre, and gets an H3 cell", async () => {
     const token = await mintToken({ diet: "veg", allergens: [], city: "Pune" });
     expect(token).toMatch(/^twg_/);

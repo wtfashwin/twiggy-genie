@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { GEOLOCATION_TIMEOUT_MS, GEOLOCATION_WATCHDOG_MARGIN_MS } from "@/core/constants";
 
-import { addressCounter, coordsProblem, geoFailure, isCentreLabel, pickBody, pickLabel, reachLine, requestPosition } from "@/components/location-state";
+import { addressCounter, coordsProblem, geoFailure, pickBody, pickLabel, reachLine, requestPosition } from "@/components/location-state";
 
 describe("reachLine", () => {
   it("writes the full line", () => {
@@ -15,7 +15,7 @@ describe("reachLine", () => {
     expect(reachLine({ serviceable: true, city: "Pune", restaurants_in_reach: 0 })).toBe("No restaurants deliver here yet.");
   });
   it("explains an out of area point", () => {
-    expect(reachLine({ serviceable: false, nearest_city: "Pune", distance_km: 41, delivery_radius_km: 15 })).toContain("The closest Twiggy restaurant is 41 km away, in Pune, and we deliver within 15 km.");
+    expect(reachLine({ serviceable: false, nearest_city: "Pune", distance_km: 41, delivery_radius_km: 15 })).toContain("The closest Twiggy restaurant is 41 km away, in Pune. We deliver within 15 km.");
   });
 });
 
@@ -71,14 +71,6 @@ describe("form errors", () => {
   });
 });
 
-describe("isCentreLabel", () => {
-  it("is true only for the city-centre label of that city", () => {
-    expect(isCentreLabel("Pune city centre", "Pune")).toBe(true);
-    expect(isCentreLabel("Pune city centre", "Mumbai")).toBe(false);
-    expect(isCentreLabel("Current location, Pune", "Pune")).toBe(false);
-    expect(isCentreLabel("Indiranagar, Bengaluru", "Bengaluru")).toBe(false);
-  });
-});
 
 describe("requestPosition", () => {
   it("says timeout when the browser never answers, and ignores a late answer", () => {

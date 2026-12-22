@@ -7,7 +7,7 @@ import { buildMenu } from "@/core/menu";
 import type { SearchResult } from "@/core/schemas";
 import { DEFAULT_RULES } from "@/core/rules";
 import { parseQuery } from "@/core/query";
-import { dishEta, searchCatalogue, type SearchFilters, type SearchUser } from "@/core/search";
+import { dishEta, sampleNote, searchCatalogue, type SearchFilters, type SearchUser } from "@/core/search";
 import { MIN_DELIVERY_MINUTES } from "@/core/simulator";
 import { loadDataset } from "@/server/dataset";
 
@@ -282,5 +282,18 @@ describe("sold-out dishes", () => {
     expect(menu.dishes.find((d) => d.dish_id === dishes[0]!.id)?.sold_out).toBe(true);
     expect(menu.dishes.filter((d) => d.sold_out)).toHaveLength(1);
     expect(buildMenu(cat, u, r, DEFAULT_RULES, NONE).dishes.every((d) => d.sold_out === false)).toBe(true);
+  });
+});
+
+describe("a sample address is said out loud", () => {
+  const sample = () => ({ ...user("Bengaluru", "nonveg"), sample: true });
+  const note = (n: string[]) => n.filter((x) => x.includes("sample address"));
+  it("search and menu notes say distances and times come from the sample address, not from the user", () => {
+    expect(note(search(sample(), { query: "dosa" }).notes)).toEqual([sampleNote("Bengaluru")]);
+    const r = [...cat.restaurants.values()].find((x) => x.city === "Bengaluru")!;
+    expect(note(buildMenu(cat, sample(), r, DEFAULT_RULES, NONE).notes)).toEqual([sampleNote("Bengaluru")]);
+  });
+  it("an own place gets no such note", () => {
+    expect(note(search(user("Bengaluru", "nonveg"), { query: "dosa" }).notes)).toEqual([]);
   });
 });

@@ -87,7 +87,7 @@ describe("round 4 fixes", () => {
   });
 
   it("a held Save says why", () => {
-    expect(renderToStaticMarkup(<SaveBar busy={false} blocked />)).toContain("Pick a place we deliver to, or use the city centre, to save.");
+    expect(renderToStaticMarkup(<SaveBar busy={false} blocked />)).toContain("Pick a place we deliver to, or use a sample address, to save.");
     expect(renderToStaticMarkup(<SaveBar busy={false} blocked={false} />)).not.toContain("city centre");
   });
 

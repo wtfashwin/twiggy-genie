@@ -1,6 +1,6 @@
 import { Button } from "./ui";
 
-const copy = { save: "Save changes", saving: "Saving…", held: "Pick a place we deliver to, or use the city centre, to save." };
+const copy = { save: "Save changes", saving: "Saving…", held: "Pick a place we deliver to, or use a sample address, to save." };
 
 /** Sticks to the bottom and clears the home bar on notched phones. Save waits while a save runs or the place is out of area. */
 export function SaveBar({ busy, blocked }: { busy: boolean; blocked: boolean }) {

@@ -8,7 +8,7 @@ import type { ProfileView } from "@/core/schemas";
 import { api } from "@/components/api";
 import { outOfAreaCity } from "@/components/form-errors";
 import { LocationPicker } from "@/components/location-picker";
-import { isCentreLabel, pendingPickLabel, savedReachLine } from "@/components/location-state";
+import { pendingPickLabel, savedReachLine } from "@/components/location-state";
 import { Nav } from "@/components/nav";
 import { profileChanged, showWelcome } from "@/components/food-state";
 import { FoodFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
@@ -30,7 +30,7 @@ const copy = {
   noReach: "We could not work out what delivers here yet.",
   saved: "Saved. Genie and your connected AI assistants use it from the next message.",
   failed: "Could not save. Check your connection and try again. Your changes are still here.",
-  centreFix: (city: string) => `Use ${city} city centre`,
+  centreFix: (city: string) => `Use a sample address in ${city}`,
   pendingPick: (label: string) => `New place, saved when you tap Save: ${label}`,
 };
 
@@ -107,7 +107,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
         <h2 className="text-lg font-semibold">{copy.placeTitle}</h2>
         <div className="grid gap-1 text-base">
           <p className="font-medium text-stone-900">{deliver.label}</p>
-          {isCentreLabel(deliver.label, deliver.city) && <p className="text-stone-800">{copy.centreNote}</p>}
+          {deliver.is_default && <p className="text-stone-800">{copy.centreNote}</p>}
           {deliver.address_line && <p className="text-stone-800">{deliver.address_line}</p>}
           {!open && <p className="text-stone-700">{savedReach(me.profile)}</p>}
           {pending && <p className="text-stone-900">{copy.pendingPick(pending)}</p>}

@@ -34,7 +34,12 @@ export interface SearchUser {
   diet: Diet;
   allergens: readonly Allergen[];
   untracked: readonly string[];
+  /** True while the place is the sample address in the middle of the city: distances and times are from it, not from the user. */
+  sample?: boolean;
 }
+
+/** The note that goes with every distance and time measured from a sample address. */
+export const sampleNote = (city: string): string => `Distances and times are from the sample address in the middle of ${city}, not from the user's own place. Ask the user to set their own place for real ones.`;
 
 interface Candidate {
   dish: Dish;
@@ -113,7 +118,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
   const parsed = parseQuery([input.query, input.cuisine && !cuisine ? input.cuisine : undefined].filter(Boolean).join(" "));
   // Caps stated only in the free text ("under ₹300 in 30 minutes") apply when the fields are unset.
   const f: SearchFilters = { ...input };
-  const notes: string[] = [];
+  const notes: string[] = user.sample ? [sampleNote(user.city)] : [];
   const read: string[] = [];
   if (f.max_price === undefined && parsed.maxPrice !== undefined) read.push(`a ₹${(f.max_price = parsed.maxPrice)} price cap`);
   if (f.max_eta_minutes === undefined && parsed.maxEtaMinutes !== undefined) read.push(`a ${(f.max_eta_minutes = parsed.maxEtaMinutes)}-minute delivery cap`);

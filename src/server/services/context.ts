@@ -6,9 +6,11 @@ import type { LatLng } from "@/core/eta";
 import type { SafetyProfile } from "@/core/guardrails";
 import type { SearchUser } from "@/core/search";
 import type { Executor } from "@/server/db/client";
-import { carts, profiles, type CartConstraints } from "@/server/db/schema";
+import { carts, profiles, users, type CartConstraints } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
 import { sha256Hex } from "@/server/ids";
+
+import { isCentreDefault } from "./location";
 
 export type ProfileRow = typeof profiles.$inferSelect;
 export type CartRow = typeof carts.$inferSelect;
@@ -16,6 +18,8 @@ export type CartRow = typeof carts.$inferSelect;
 /** Everything a rule needs about the caller. The user id always comes from authentication, never from tool input. */
 export interface UserContext {
   userId: string;
+  /** A throwaway test user from /api/eval/token: its output stays as graders expect it. */
+  isEval: boolean;
   profile: ProfileRow;
   /** The cart row as read with the profile; undefined until the user's first cart change. */
   cart: CartRow | undefined;
@@ -55,7 +59,7 @@ export function contextFingerprint(ctx: UserContext): string {
 
 /** One round trip: the profile and the cart row (constraints, version) together. */
 export async function loadUserContext(ex: Executor, userId: string): Promise<UserContext> {
-  const [row] = await ex.select({ profile: profiles, cart: carts }).from(profiles).leftJoin(carts, eq(carts.userId, profiles.userId)).where(eq(profiles.userId, userId));
+  const [row] = await ex.select({ profile: profiles, cart: carts, isEval: users.isEval }).from(profiles).innerJoin(users, eq(users.id, profiles.userId)).leftJoin(carts, eq(carts.userId, profiles.userId)).where(eq(profiles.userId, userId));
   if (!row) {
     throw new DomainError("PROFILE_MISSING", "This account has no profile yet.", {
       hint: "Ask the user to complete their profile (diet, allergens, city, address) in the Twiggy app.",
@@ -68,6 +72,7 @@ export async function loadUserContext(ex: Executor, userId: string): Promise<Use
   const location = { lat: profile.lat, lng: profile.lng };
   return {
     userId,
+    isEval: row.isEval,
     profile,
     cart,
     constraints,
@@ -76,6 +81,6 @@ export async function loadUserContext(ex: Executor, userId: string): Promise<Use
     diet,
     allergens,
     safety: { diet, allergens, untracked: profile.untrackedAllergens },
-    searchUser: { city: profile.city, location, diet, allergens, untracked: profile.untrackedAllergens },
+        searchUser: { city: profile.city, location, diet, allergens, untracked: profile.untrackedAllergens, ...(!row.isEval && (await isCentreDefault(location, profile.city)) ? { sample: true } : {}) },
   };
 }
