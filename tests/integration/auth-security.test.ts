@@ -123,6 +123,15 @@ describe("change password", () => {
   });
 });
 
+describe("change password rate limit", () => {
+  it("does not count requests that fail validation", async () => {
+    const cookie = await signup("pw5@example.com");
+    for (let i = 0; i < 6; i++) expect((await changePassword(cookie, { current_password: PASSWORD, new_password: "short" })).status).toBe(400);
+    const ok = await changePassword(cookie, { current_password: PASSWORD, new_password: "a brand new passphrase" });
+    expect(ok.status).toBe(204);
+  });
+});
+
 describe("log out everywhere", () => {
   it("ends every session and the cookie, and says API tokens stay", async () => {
     const r = { ...(await routes()), logoutAll: await import("@/app/api/auth/logout-all/route") };
