@@ -55,6 +55,12 @@ const PROFILE: ProfileView = {
 const CART: CartView = { items: [], item_count: 0, total_inr: 0, within_budget: true, high_value: false, reconfirmation_needed_for: [], constraints: {}, version: 1, notes: [] };
 const context = () => `<${CONTEXT_TAG}>\n${turnContext({ profile: PROFILE, cart: CART, clarificationsUsed: 0, now: new Date("2026-12-22T13:00:00+05:30"), highValueThresholdInr: 1000 })}\n</${CONTEXT_TAG}>`;
 
+describe("turn context", () => {
+  it("presents the profile budget as a default the user's own request can exceed", () => {
+    expect(context()).toContain("Default budget per order: ₹500. A default, not a limit");
+  });
+});
+
 describe("token diet", () => {
   it("cuts tool definitions and results by 40% or more", async () => {
     const turnTools = subset(selectModelTools(Object.keys(tools), { text: "something spicy under 300", hasActiveOrder: false }), tools);

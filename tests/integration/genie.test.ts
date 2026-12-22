@@ -343,7 +343,7 @@ describe("Genie prompt cache", () => {
     await turn(veg.userId, [user("hi")], a.model);
     await turn(nonveg.userId, [user("hello")], b.model);
     expect(systemText(a.calls[0]!)).toBe(systemText(b.calls[0]!));
-    expect(systemText(a.calls[0]!)).not.toMatch(/Bengaluru|Mumbai|peanut|vegetarian \(no egg|Budget per order|It is \w+ \(/);
+    expect(systemText(a.calls[0]!)).not.toMatch(/Bengaluru|Mumbai|peanut|vegetarian \(no egg|budget per order|It is \w+ \(/i);
     expect(a.calls[0]!.tools).toEqual(b.calls[0]!.tools);
     expect(userTexts(a.calls[0]!)[0]![0]).toMatch(/^<twiggy_context>[\s\S]*peanut[\s\S]*Bengaluru[\s\S]*<\/twiggy_context>$/);
     expect(userTexts(b.calls[0]!)[0]![0]).toContain("Mumbai");
