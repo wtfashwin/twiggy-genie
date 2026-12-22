@@ -50,6 +50,10 @@ describe("location picker states", () => {
     expect(h).not.toContain("Use the city centre instead");
     expect(h).toContain("Look around Pune (sample address)");
   });
+  it("out of area says the message once, in the alert", () => {
+    const h = html({ reach: { kind: "ok", reach: { serviceable: false, nearest_city: "Pune", distance_km: 41, delivery_radius_km: 15 } } });
+    expect(h.split("We do not deliver to this spot yet").length - 1).toBe(1);
+  });
   it("out of area shows no 'Chosen' line and no second, opposite city-centre button", () => {
     const h = html({ label: "Current location, Bengaluru", reach: { kind: "ok", reach: { serviceable: false, nearest_city: "Pune", distance_km: 41, delivery_radius_km: 15 } } });
     expect(h).not.toContain("Chosen:");

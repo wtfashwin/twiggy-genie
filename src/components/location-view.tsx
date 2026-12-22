@@ -98,7 +98,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
     <section aria-labelledby={`${id}-h`} className="grid grid-cols-[minmax(0,1fr)] gap-4 rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:p-5">
       <div className="grid gap-1.5">
         <h3 id={`${id}-h`} className="text-lg font-semibold tracking-tight">{copy.heading}</h3>
-        <p aria-live={outOfArea ? "off" : "polite"} className="text-base text-stone-800">{statusText(state, city)}</p>
+        <p aria-live={outOfArea ? "off" : "polite"} className="text-base text-stone-800">{outOfArea ? "" : statusText(state, city)}</p>
         {state.label && !outOfArea && <p className="text-base text-stone-700">{copy.chosen(state.label)}</p>}
       </div>
       {outOfArea && (
