@@ -148,6 +148,11 @@ describe("waitLine", () => {
     const running = outputKey([msg(tool("add_to_cart", "input-available"))]);
     expect(waitLine(waitAt(running), outputKey([msg(tool("add_to_cart", "output-available"))]), "streaming")).toBeUndefined();
   });
+  it("shows a wait that comes before any output, while the chat still says submitted", () => {
+    // The AI SDK keeps status "submitted" until the first part is written; a start chunk and a transient part write none.
+    const key = outputKey([msg()]);
+    expect(waitLine(waitAt(key), key, "submitted")).toBe("Waiting for the free model quota, about 20 s");
+  });
   it("hides when the turn is over or nothing waited", () => {
     const key = outputKey([msg()]);
     expect(waitLine(waitAt(key), key, "ready")).toBeUndefined();

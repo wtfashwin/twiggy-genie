@@ -62,9 +62,12 @@ export function outputKey(messages: UIMessage[]): string {
   return `${messages.length}:${parts.map((p) => `${p.type}${"state" in p ? p.state : ""}${"text" in p ? p.text.length : ""}`).join(",")}`;
 }
 
-/** The line to show: only while streaming, and only until the newest message changes from what it was when the wait began. */
+/**
+ * The line to show: only while a turn is running, and only until the newest message changes from what it was when the wait began.
+ * "submitted" counts: the AI SDK keeps it until the first part is written, so a wait before any output arrives in that state.
+ */
 export function waitLine(wait: { seconds: number; key: string } | undefined, key: string, status: string): string | undefined {
-  if (!wait || status !== "streaming" || wait.key !== key) return undefined;
+  if (!wait || (status !== "submitted" && status !== "streaming") || wait.key !== key) return undefined;
   return `Waiting for the free model quota, about ${wait.seconds} s`;
 }
 

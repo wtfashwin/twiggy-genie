@@ -153,7 +153,7 @@ function Chat({ me }: { me: Me }) {
           {messages.map((m, i) => (
             <Message key={m.id} message={m} latest={i === messages.length - 1 && !busy} actions={actions} />
           ))}
-          {status === "submitted" && <p className="pl-10 text-sm text-stone-400">Genie is thinking…</p>}
+          {status === "submitted" && !waiting && <p className="pl-10 text-sm text-stone-400">Genie is thinking…</p>}
           {waiting && (
             <p aria-live="polite" className="pl-10 text-sm text-stone-400">
               {waiting}
