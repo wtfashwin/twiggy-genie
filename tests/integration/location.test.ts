@@ -30,6 +30,13 @@ const routes = async () => ({
   search: await import("@/app/api/location/search/route"),
 });
 
+let sessions = 0;
+/** A fresh signed-in user's session cookie. */
+async function session(): Promise<string> {
+  const res = await (await routes()).signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody(`loc${sessions++}@example.com`) }));
+  return cookieOf(res);
+}
+
 const cookieOf = (res: Response) => res.headers.get("set-cookie")!.split(";")[0]!;
 const signupBody = (email: string, profile: Record<string, unknown> = {}) => ({
   email,
@@ -258,10 +265,14 @@ describe("eval token user", () => {
 });
 
 describe("POST /api/location/resolve", () => {
-  const resolve = async (body: unknown, headers: Record<string, string> = {}) => (await routes()).resolve.POST(req("/api/location/resolve", { method: "POST", body, headers }));
+  const resolve = async (body: unknown, cookie?: string) => (await routes()).resolve.POST(req("/api/location/resolve", { method: "POST", body, cookie }));
 
-  it("tells an anonymous caller what delivers to a point, from memory", async () => {
-    const res = await resolve(BLR);
+  it("refuses a caller with no session", async () => {
+    expect((await resolve(BLR)).status).toBe(401);
+  });
+
+  it("tells a signed-in caller what delivers to a point, from memory", async () => {
+    const res = await resolve(BLR, await session());
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown> & { nearest_restaurant: { name: string; distance_km: number } };
     expect(body).toMatchObject({ serviceable: true, city: "Bengaluru" });
@@ -271,7 +282,7 @@ describe("POST /api/location/resolve", () => {
   });
 
   it("says a far point is not serviceable and names the nearest city", async () => {
-    const body = (await (await resolve(MID_OCEAN)).json()) as { serviceable: boolean; nearest_city: string; distance_km: number };
+    const body = (await (await resolve(MID_OCEAN, await session())).json()) as { serviceable: boolean; nearest_city: string; distance_km: number };
     expect(body.serviceable).toBe(false);
     expect(body.nearest_city).toMatch(/^[A-Z]/);
     expect(body.distance_km).toBeGreaterThan(1000);
@@ -279,14 +290,15 @@ describe("POST /api/location/resolve", () => {
   });
 
   it("rejects a bad point with 400 and a caller over the limit with 429", async () => {
-    expect((await resolve({ lat: 91, lng: 0 })).status).toBe(400);
-    expect((await resolve({ lat: "12", lng: 77 })).status).toBe(400);
+    const cookie = await session();
+    expect((await resolve({ lat: 91, lng: 0 }, cookie)).status).toBe(400);
+    expect((await resolve({ lat: "12", lng: 77 }, cookie)).status).toBe(400);
     vi.stubEnv("RATE_LIMIT_LOCATION_RESOLVE", "2/1m");
     resetConfig();
-    const headers = { "x-forwarded-for": "198.51.100.77" };
-    expect((await resolve(BLR, headers)).status).toBe(200);
-    expect((await resolve(BLR, headers)).status).toBe(200);
-    const limited = await resolve(BLR, headers);
+    const mine = await session();
+    expect((await resolve(BLR, mine)).status).toBe(200);
+    expect((await resolve(BLR, mine)).status).toBe(200);
+    const limited = await resolve(BLR, mine);
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBeTruthy();
   });
@@ -295,17 +307,24 @@ describe("POST /api/location/resolve", () => {
 describe("POST /api/location/search", () => {
   const photon = (features: unknown[]) => new Response(JSON.stringify({ features }), { status: 200 });
   const place = (name: string, lat: number, lng: number) => ({ geometry: { coordinates: [lng, lat] }, properties: { name, type: "district", city: "Bengaluru" } });
-  const search = async (body: unknown, headers: Record<string, string> = {}) => (await routes()).search.POST(req("/api/location/search", { method: "POST", body, headers }));
+  const search = async (body: unknown, cookie?: string) => (await routes()).search.POST(req("/api/location/search", { method: "POST", body, cookie }));
+  let cookie: string;
   let fetchMock: ReturnType<typeof vi.fn>;
   beforeEach(async () => {
     // Earlier tests in this file count against the shared window.
     await (await getDb()).execute("delete from rate_limits");
+    cookie = await session();
     fetchMock = vi.fn(async () => photon([place("Indiranagar", 12.9719, 77.6412), place("Pune place", 18.5, 73.8)]));
     vi.stubGlobal("fetch", fetchMock);
   });
 
-  it("answers places inside the city's box with the attribution, to a visitor with no account", async () => {
-    const res = await search({ q: "Indiranagar", city: "Bangalore" });
+  it("refuses a caller with no session and makes no provider call", async () => {
+    expect((await search({ q: "Indiranagar", city: "Bengaluru" })).status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("answers places inside the city's box with the attribution", async () => {
+    const res = await search({ q: "Indiranagar", city: "Bangalore" }, cookie);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       results: [{ label: "Indiranagar, Bengaluru", lat: 12.9719, lng: 77.6412 }],
@@ -318,14 +337,14 @@ describe("POST /api/location/search", () => {
 
   it("answers 200 with an empty list and provider_ok false when the provider is down", async () => {
     fetchMock.mockResolvedValue(new Response("", { status: 503 }));
-    const res = await search({ q: "Koramangala", city: "Bengaluru" });
+    const res = await search({ q: "Koramangala", city: "Bengaluru" }, cookie);
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ results: [], provider_ok: false });
   });
 
   it("rejects a short or long query, an unknown city and a bad body with 400", async () => {
     for (const body of [{ q: "ab", city: "Pune" }, { q: "x".repeat(81), city: "Pune" }, { q: "Baner", city: "Atlantis" }, { q: "Baner" }, { q: 5, city: "Pune" }]) {
-      expect((await search(body)).status, JSON.stringify(body)).toBe(400);
+      expect((await search(body, cookie)).status, JSON.stringify(body)).toBe(400);
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -336,29 +355,29 @@ describe("POST /api/location/search", () => {
     resetConfig();
     // A different text each time, so every call needs the provider.
     let n = 0;
-    const as = (ip: string) => search({ q: `Indiranagar ${n++}`, city: "Bengaluru" }, { "x-forwarded-for": ip });
-    expect((await as("198.51.100.10")).status).toBe(200);
-    expect((await as("198.51.100.10")).status).toBe(200);
-    expect((await as("198.51.100.10")).status).toBe(429);
-    expect((await as("198.51.100.11")).status).toBe(200);
-    expect((await as("198.51.100.12")).status).toBe(200);
-    expect((await as("198.51.100.13")).status).toBe(429);
+    const as = (who: string) => search({ q: `Indiranagar ${n++}`, city: "Bengaluru" }, who);
+    const [u1, u2, u3, u4] = [await session(), await session(), await session(), await session()];
+    expect((await as(u1)).status).toBe(200);
+    expect((await as(u1)).status).toBe(200);
+    expect((await as(u1)).status).toBe(429);
+    expect((await as(u2)).status).toBe(200);
+    expect((await as(u3)).status).toBe(200);
+    expect((await as(u4)).status).toBe(429);
   });
 
   it("spends no quota on a bad body, and no shared quota on an answer already cached", async () => {
     vi.stubEnv("RATE_LIMIT_LOCATION_SEARCH_USER", "20/1m");
     vi.stubEnv("RATE_LIMIT_LOCATION_SEARCH_GLOBAL", "2/1m");
     resetConfig();
-    const ip = (n: number) => ({ "x-forwarded-for": `198.51.100.${n}` });
-    for (let i = 0; i < 5; i++) expect((await search({ q: "ab", city: "Pune" }, ip(20))).status).toBe(400);
-    for (let i = 0; i < 6; i++) expect((await search({ q: "Indiranagar cached", city: "Bengaluru" }, ip(30 + i))).status).toBe(200);
+    for (let i = 0; i < 5; i++) expect((await search({ q: "ab", city: "Pune" }, cookie)).status).toBe(400);
+    for (let i = 0; i < 6; i++) expect((await search({ q: "Indiranagar cached", city: "Bengaluru" }, await session())).status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("makes no provider call when place search is off", async () => {
     vi.stubEnv("GEOCODER_URL", "off");
     resetConfig();
-    const res = await search({ q: "Indiranagar", city: "Bengaluru" });
+    const res = await search({ q: "Indiranagar", city: "Bengaluru" }, cookie);
     expect(await res.json()).toMatchObject({ results: [], provider_ok: false });
     expect(fetchMock).not.toHaveBeenCalled();
   });
