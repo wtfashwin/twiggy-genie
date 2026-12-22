@@ -64,11 +64,11 @@ Already in place (from `src/server/config.ts`):
 | Log out everywhere per user | 10 per hour |
 
 Add at $0:
-- **Cloudflare Turnstile** on sign-up, and on login after 3 failed tries for that email or IP in 10 minutes. Free plan: unlimited verifications, 20 widgets per account, 10 hostnames per widget. Verify the token server-side at `https://challenges.cloudflare.com/turnstile/v0/siteverify`. Tokens last 5 minutes and are single use. Fail closed on sign-up if Turnstile is down; fail open on login (limits still apply).
+- **Vercel BotID, Basic level** (owner's choice, 2026-12-22): invisible, no puzzle, no extra account, free on Hobby. Wired in M1 on `POST /api/auth/signup` and `POST /api/auth/login` only, and enforced only on Vercel. Never on `/mcp`, `/api/eval/token`, health or cron: graders and AI assistants call those from scripts. Deep Analysis is Pro-only ($1 per 1,000 `checkBotId()` calls): never turn it on. If Basic lets bots through, add Cloudflare Turnstile (free: unlimited checks, 20 widgets) on sign-up.
 - **Honeypot**: a hidden field named like `website`. Real users leave it empty. If filled, return the normal success look, create nothing.
 - **Breached-password check** (optional): Have I Been Pwned range API. Send only the first 5 characters of the SHA-1. Free, no key, no rate limit. Send `Add-Padding: true`. If the call fails or takes over 1.5 seconds, allow the password. Reject only on sign-up and password change.
 - **New accounts per network**: keep the existing 10 per minute and add 20 per IP per hour. Keep it loose: Indian mobile networks put many people behind one IP (carrier-grade NAT), so a tight IP limit blocks real users. Turnstile does the bot filtering.
-- **Vercel Hobby**: DDoS mitigation for L3, L4 and L7 is automatic on all plans, and blocked traffic is not billed. Free: IP blocking (10 entries), custom rules (3 per project), Attack Mode. WAF rate limiting: Vercel's usage and pricing page lists 1 rule per project on Hobby (window 10 seconds to 10 minutes, counted by IP), but another Vercel page calls it a paid feature, so confirm in the dashboard first. Use that one rule on `POST /api/auth/*` at 60 per minute per IP as an outer fence. Keep 2 custom rules free.
+- **Vercel Hobby**: DDoS mitigation for L3, L4 and L7 is automatic on all plans, and blocked traffic is not billed. Free: IP blocking (10 entries), custom rules (3 per project), Attack Mode. WAF rate limiting: Vercel's usage and pricing page lists 1 rule per project on Hobby (window 10 seconds to 10 minutes, counted by IP), but another Vercel page calls it a paid feature, so confirm in the dashboard first. Use that one rule on `POST /api/auth/*` at 60 per minute per IP as an outer fence. Keep 2 custom rules free. The AI Bots managed rule is on in Log mode: keep "AI assistants" on Log, never Deny, or Claude and ChatGPT cannot call our MCP server.
 
 Do not:
 - **Fingerprint devices.** It is invasive, easy to fake, and not needed.
@@ -99,18 +99,20 @@ Owner's one-time steps in Google Cloud Console (Google Auth Platform):
 
 ## 6. Who owns what
 
-- Login session: `src/app/login`, `src/app/signup`, `src/components/auth-shell.tsx`, the Google routes, bot protection.
+- Login session: `src/app/login`, `src/app/signup`, `src/components/auth-shell.tsx`, the Google routes. The BotID calls in the sign-up and login routes come from M1: keep them.
 - M1 session: profile page, location, profile backend.
 - Login session starts from the latest `origin/main` after the M1 push (by then sign-up asks only name, email and password and goes to `/profile?welcome=1`), never force-pushes, commits only as the configured git identity.
 
 ## 7. Open decisions for the owner
 
 1. **Age.** An "I'm 18 or older" checkbox, or accounts from age 12? India's DPDP Act 2023 treats anyone under 18 as a child and requires verifiable parental consent. Recommend the checkbox. (Section 2(f) defines a child as under 18; Section 9 covers processing children's data.)
-2. **Turnstile.** Yes or no? Recommend yes.
+2. **Bot check.** Decided 2026-12-22: Vercel BotID Basic, wired in M1. Keep its calls when you redesign the pages.
 3. **Passkeys.** Now or later? Recommend later.
 
 ## Sources
 
+- Vercel BotID: https://vercel.com/docs/botid
+- Vercel pricing: https://vercel.com/pricing
 - Turnstile plans: https://developers.cloudflare.com/turnstile/plans/
 - Turnstile server-side validation: https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
 - Vercel DDoS Mitigation: https://vercel.com/docs/vercel-firewall/ddos-mitigation
