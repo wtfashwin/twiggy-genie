@@ -2,11 +2,13 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { catalogueFromDataset, type Catalogue } from "@/core/catalogue";
 import type { Allergen, City, Diet } from "@/core/constants";
+import { computeEta } from "@/core/eta";
 import { buildMenu } from "@/core/menu";
 import type { SearchResult } from "@/core/schemas";
 import { DEFAULT_RULES } from "@/core/rules";
 import { parseQuery } from "@/core/query";
-import { searchCatalogue, type SearchFilters, type SearchUser } from "@/core/search";
+import { dishEta, searchCatalogue, type SearchFilters, type SearchUser } from "@/core/search";
+import { MIN_DELIVERY_MINUTES } from "@/core/simulator";
 import { loadDataset } from "@/server/dataset";
 
 let cat: Catalogue;
@@ -220,5 +222,13 @@ describe("caps written in the request text", () => {
       expect(d.veg_type).toBe("veg");
       expect(d.allergens).not.toContain("peanut");
     }
+  });
+});
+
+describe("search ETA", () => {
+  it("is floored like the cart quote and matches computeEta for one dish", () => {
+    const here = { lat: 0, lng: 0 };
+    expect(dishEta(1, 0.1, DEFAULT_RULES)).toBe(MIN_DELIVERY_MINUTES);
+    expect(dishEta(10, 2.1, DEFAULT_RULES)).toBe(computeEta([10], here, { lat: 0.0189, lng: 0 }, DEFAULT_RULES.travelMinutesPerKm).totalMinutes);
   });
 });

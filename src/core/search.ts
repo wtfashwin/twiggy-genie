@@ -2,6 +2,7 @@ import { normalizeAllergens } from "./allergens";
 import type { Catalogue, Dish, Restaurant } from "./catalogue";
 import type { Allergen, City, Cuisine, Diet } from "./constants";
 import { haversineKm, travelMinutes, type LatLng } from "./eta";
+import { MIN_DELIVERY_MINUTES } from "./simulator";
 import { resolveName } from "./fuzzy";
 import { checkDishSafety, type SafetyProfile } from "./guardrails";
 import { parseQuery } from "./query";
@@ -81,6 +82,11 @@ export function restaurantCard(r: Restaurant, distanceKm: number, rules: Pick<Ru
   };
 }
 
+/** Single-dish quote, floored like computeEta; a cart quotes its longest prep, so it can exceed this. */
+export function dishEta(prepMinutes: number, distanceKm: number, rules: Pick<Rules, "travelMinutesPerKm">): number {
+  return Math.max(prepMinutes + travelMinutes(distanceKm, rules.travelMinutesPerKm), MIN_DELIVERY_MINUTES);
+}
+
 export function dishCard(d: Dish, distanceKm: number, rules: Pick<Rules, "travelMinutesPerKm">): DishCard {
   return {
     dish_id: d.id,
@@ -92,7 +98,7 @@ export function dishCard(d: Dish, distanceKm: number, rules: Pick<Rules, "travel
     allergens: d.allergens,
     rating: d.rating,
     prep_minutes: d.prepMinutes,
-    eta_minutes: d.prepMinutes + travelMinutes(distanceKm, rules.travelMinutesPerKm),
+    eta_minutes: dishEta(d.prepMinutes, distanceKm, rules),
   };
 }
 
@@ -137,7 +143,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
         dish,
         restaurant: r,
         distanceKm: km,
-        eta: dish.prepMinutes + travelMinutes(km, rules.travelMinutesPerKm),
+        eta: dishEta(dish.prepMinutes, km, rules),
         relevance: food.filter((t) => vocab.has(t)).length,
       };
     }),
