@@ -15,12 +15,13 @@ import {
 import * as z from "zod";
 
 import { getConfig } from "@/server/config";
+import { DomainError } from "@/server/errors";
 import { serveMcp } from "@/server/mcp/handler";
 import { viewCart } from "@/server/services/cart";
 import { getProfileView } from "@/server/services/orders";
 
 import { isAffirmation } from "./affirm";
-import { resolveModel, type ResolvedModel } from "./models";
+import { requestsLeft, resolveChain, type ResolvedModel } from "./models";
 import { CONTEXT_TAG, genieInstructions, turnContext } from "./policy";
 import { awaitsYesFor, clarificationsUsed, lastUserText, loadPendingPreview, type PendingPreview } from "./state";
 
@@ -35,6 +36,11 @@ export interface TurnStats {
   cachedInputTokens?: number;
   /** Exact cost reported by OpenRouter, when the provider reports one. */
   costUsd?: number;
+  /** Requests the provider says are left today for modelId. */
+  requestsLeft?: number;
+  /** Set when the turn ended because every allowed model is out of quota. */
+  errorCode?: "LLM_QUOTA_EXHAUSTED";
+  retryAfterSeconds?: number;
 }
 
 /** What the client (and the eval runner) learns about a turn: which path ran, tokens and cost. */
@@ -46,6 +52,9 @@ export interface TurnMetadata {
   outputTokens?: number;
   cachedInputTokens?: number;
   costUsd?: number;
+  requestsLeft?: number;
+  errorCode?: "LLM_QUOTA_EXHAUSTED";
+  retryAfterSeconds?: number;
 }
 
 function metadataOf(stats: TurnStats): TurnMetadata {
@@ -57,6 +66,8 @@ function metadataOf(stats: TurnStats): TurnMetadata {
     ...(stats.usage?.outputTokens !== undefined ? { outputTokens: stats.usage.outputTokens } : {}),
     ...(stats.cachedInputTokens !== undefined ? { cachedInputTokens: stats.cachedInputTokens } : {}),
     ...(stats.costUsd !== undefined ? { costUsd: stats.costUsd } : {}),
+    ...(stats.requestsLeft !== undefined ? { requestsLeft: stats.requestsLeft } : {}),
+    ...(stats.errorCode ? { errorCode: stats.errorCode, retryAfterSeconds: stats.retryAfterSeconds } : {}),
   };
 }
 
@@ -123,6 +134,10 @@ function errorOf(result: CallResult): ToolError {
     return {};
   }
 }
+
+/** "try again after 14:05 IST" for a wait of `seconds` from now. */
+const quotaReply = (seconds: number) =>
+  `Genie's free model quota is used up for now. Your cart is saved; try again after ${new Date(Date.now() + seconds * 1000).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })} IST.`;
 
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
@@ -218,15 +233,27 @@ async function placeConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClient
   writeText(writer, `I couldn't place the order: ${error.message ?? "unknown error"}`);
 }
 
+/** The model-path stats every turn has: which model served the last request and what it has left today. */
+function turnStats(model: ResolvedModel, steps: number): TurnStats {
+  const modelId = model.chain?.served() ?? model.id;
+  const left = requestsLeft(modelId);
+  return { modelId, path: "model", steps, ...(left !== undefined ? { requestsLeft: left } : {}) };
+}
+
 export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<UIMessageChunk>> {
   const { genie, rules } = getConfig();
   // One deadline for the whole turn, set before any work: the code gate and the model loop both stop at it.
   const deadline = AbortSignal.timeout(opts.turnTimeoutMs ?? genie.turnTimeoutMs);
   const signal = opts.abortSignal ? AbortSignal.any([opts.abortSignal, deadline]) : deadline;
   const messages = opts.messages.slice(-genie.maxHistoryMessages);
-  const model = opts.model ?? (await resolveModel(opts.modelId));
+  const model = opts.model ?? (await resolveChain(opts.modelId));
   const pending = await loadPendingPreview(opts.userId);
   const gated = Boolean(pending && isAffirmation(lastUserText(messages)) && awaitsYesFor(messages, pending.confirmationId));
+  // The yes gate needs no model, so an empty quota must not block it.
+  const quotaWait = gated ? undefined : model.chain?.exhaustedFor();
+  if (quotaWait !== undefined) {
+    throw new DomainError("LLM_QUOTA_EXHAUSTED", "Genie's free model quota is used up for now.", { details: { retry_after_seconds: quotaWait } });
+  }
   const mcp = await connectMcp(opts.userId);
 
   return createUIMessageStream({
@@ -271,16 +298,27 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
       // The outer stream owns start/finish, so per-turn stats can ride along as message metadata.
       // Written chunk by chunk, not merged, so code's reply is guaranteed to follow the last tool output.
       const reader = toUIMessageStream({ stream: result.stream, sendStart: false, sendFinish: false, sendReasoning: false }).getReader();
-      for (let r = await reader.read(); !r.done; r = await reader.read()) writer.write(r.value);
+      let exhaustedFor: number | undefined;
+      for (let r = await reader.read(); !r.done; r = await reader.read()) {
+        // A quota error becomes one clear reply below, not an error part.
+        if (r.value.type === "error" && (exhaustedFor ??= model.chain?.exhaustedFor()) !== undefined) continue;
+        writer.write(r.value);
+      }
+      if (exhaustedFor !== undefined) {
+        writeText(writer, quotaReply(exhaustedFor));
+        const stats: TurnStats = { ...turnStats(model, (await Promise.resolve(result.steps).catch(() => [])).length), errorCode: "LLM_QUOTA_EXHAUSTED", retryAfterSeconds: exhaustedFor };
+        opts.onStats?.(stats);
+        writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
+        writer.write({ type: "finish", finishReason: "stop" });
+        return;
+      }
       const [steps, usage, finishReason] = await Promise.all([result.steps, result.totalUsage, result.finishReason]);
       const preview = appWritesReply ? previewOf(steps.at(-1)!) : undefined;
       if (preview) writeText(writer, String(preview.structuredContent?.message_for_user ?? ""));
       const costs = steps.map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost);
       const known = costs.filter((c): c is number => typeof c === "number");
       const stats: TurnStats = {
-        modelId: model.id,
-        path: "model",
-        steps: steps.length,
+        ...turnStats(model, steps.length),
         usage,
         ...(usage.inputTokenDetails.cacheReadTokens !== undefined ? { cachedInputTokens: usage.inputTokenDetails.cacheReadTokens } : {}),
         ...(known.length > 0 ? { costUsd: known.reduce((a, b) => a + b, 0) } : {}),

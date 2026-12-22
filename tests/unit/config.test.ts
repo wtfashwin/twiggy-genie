@@ -33,6 +33,12 @@ describe("config", () => {
     expect(() => loadConfig({ DATABASE_STATEMENT_TIMEOUT_MS: "1" })).toThrow(/DATABASE_STATEMENT_TIMEOUT_MS/);
   });
 
+  it("validates GENIE_FALLBACK_MODELS as provider:model ids", () => {
+    expect(() => loadConfig({ GENIE_FALLBACK_MODELS: "groq:openai/gpt-oss-20b, groq:qwen/qwen3.8-27b" })).not.toThrow();
+    expect(() => loadConfig({ GENIE_FALLBACK_MODELS: "groq:openai/gpt-oss-20b,gpt-oss" })).toThrow(/got "gpt-oss"[\s\S]*GENIE_FALLBACK_MODELS/);
+    expect(() => loadConfig({ GENIE_FALLBACK_MODELS: "mystery:model" })).toThrow(/GENIE_FALLBACK_MODELS/);
+  });
+
   it.each([
     ["40/10m", { limit: 40, windowMs: 600_000 }],
     ["1500 / 1h", { limit: 1500, windowMs: 3_600_000 }],

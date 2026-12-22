@@ -21,7 +21,10 @@ export function rateLimited(message: string, retryAfterSeconds: number, headers:
 }
 
 export function errorResponse(error: unknown): Response {
-  if (error instanceof DomainError) return json({ error: error.toJSON() }, HTTP_STATUS[error.code]);
+  if (error instanceof DomainError) {
+    const wait = error.details.retry_after_seconds;
+    return json({ error: error.toJSON() }, HTTP_STATUS[error.code], typeof wait === "number" ? { "retry-after": String(Math.max(1, wait)) } : {});
+  }
   if (error instanceof z.ZodError) {
     const issues = error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`);
     return json({ error: { code: "INVALID_INPUT", message: issues.join("; ") } }, 400);

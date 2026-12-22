@@ -25,6 +25,7 @@ export type ErrorCode =
   | "CANNOT_CANCEL"
   | "ALREADY_CANCELLED"
   | "LLM_UNAVAILABLE"
+  | "LLM_QUOTA_EXHAUSTED"
   | "INTERNAL";
 
 /** An expected business-rule failure. Its message and hint are written for the agent that called the tool. */
@@ -73,5 +74,6 @@ export const HTTP_STATUS: Record<ErrorCode, number> = {
   CANNOT_CANCEL: 409,
   ALREADY_CANCELLED: 409,
   LLM_UNAVAILABLE: 503,
+  LLM_QUOTA_EXHAUSTED: 429,
   INTERNAL: 500,
 };

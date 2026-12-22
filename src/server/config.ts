@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { isModelId } from "@/server/agent/models";
 import { DEFAULT_RULES, type Rules } from "@/core/rules";
 
 /**
@@ -39,6 +40,15 @@ const rate = (fallback: string) =>
       }
       return parsed;
     });
+// Read by src/server/agent/models.ts; validated here so a typo stops the boot.
+const modelIds = z
+  .string()
+  .default("")
+  .superRefine((value, ctx) => {
+    for (const id of value.split(",").map((s) => s.trim()).filter(Boolean)) {
+      if (!isModelId(id)) ctx.addIssue({ code: "custom", message: `expected "provider:model", got "${id}"` });
+    }
+  });
 const secret = z.string().min(16, "use at least 16 characters").optional();
 
 const EnvSchema = z.object({
@@ -66,6 +76,8 @@ const EnvSchema = z.object({
   // Genie agent.
   GENIE_MAX_STEPS: int(10, 2, 50),
   GENIE_MAX_HISTORY_MESSAGES: int(40, 4, 400),
+  // Tried in order after MODEL_ID when its daily quota is gone, e.g. "groq:openai/gpt-oss-20b".
+  GENIE_FALLBACK_MODELS: modelIds,
   // A turn the model has not finished by then ends with a clear message, before the chat route's 120 s limit.
   GENIE_TURN_TIMEOUT_SECONDS: num(90, 10, 110),
   // Live order tracking (server-sent events). The stream must end before the route's 60 s limit.
