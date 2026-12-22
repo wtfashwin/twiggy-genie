@@ -96,3 +96,8 @@ The newest user message begins with a <${CONTEXT_TAG}> block written by the Twig
   instructionsByThreshold.set(highValueThresholdInr, text);
   return text;
 }
+
+/** A chat request keeps only this many of the newest messages; the client resends the whole chat every turn. */
+export const MAX_CHAT_MESSAGES = 60;
+/** The longest single user message, in characters. */
+export const MAX_USER_MESSAGE_CHARS = 4000;

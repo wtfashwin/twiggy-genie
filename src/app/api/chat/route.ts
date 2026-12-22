@@ -2,6 +2,7 @@ import { createUIMessageStreamResponse, type UIMessage } from "ai";
 
 import { genieTurn } from "@/server/agent/genie";
 import { allowedModelIds } from "@/server/agent/models";
+import { MAX_CHAT_MESSAGES, MAX_USER_MESSAGE_CHARS } from "@/server/agent/policy";
 import { getConfig } from "@/server/config";
 import { errorResponse, json, rateLimited, readJson } from "@/server/http";
 import { evalRunnerAllowed } from "@/server/guard";
@@ -28,8 +29,13 @@ export async function POST(request: Request): Promise<Response> {
     if (!Array.isArray(body.messages) || body.messages.length === 0) {
       return json({ error: { code: "INVALID_INPUT", message: "messages must be a non-empty array" } }, 400);
     }
+    const messages = body.messages.slice(-MAX_CHAT_MESSAGES);
+    const longest = Math.max(0, ...messages.filter((m) => m?.role === "user").map((m) => (m.parts ?? []).reduce((n, p) => n + (p?.type === "text" && typeof p.text === "string" ? p.text.length : 0), 0)));
+    if (longest > MAX_USER_MESSAGE_CHARS) {
+      return json({ error: { code: "INVALID_INPUT", message: `A message can be at most ${MAX_USER_MESSAGE_CHARS} characters.` } }, 400);
+    }
     const modelId = body.model && allowedModelIds().includes(body.model) ? body.model : undefined;
-    const stream = await genieTurn({ userId: principal.userId, messages: body.messages, modelId, abortSignal: request.signal });
+    const stream = await genieTurn({ userId: principal.userId, messages, modelId, abortSignal: request.signal });
     return createUIMessageStreamResponse({ stream });
   } catch (error) {
     return errorResponse(error);

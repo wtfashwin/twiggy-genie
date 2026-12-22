@@ -71,13 +71,25 @@ export function awaitsYesFor(messages: readonly UIMessage[], confirmationId: str
   );
 }
 
-/** Clarifying questions asked since the last placed order. Genie gets one per task. */
+/** Status of a cancel_order result that only asks the user; nothing is cancelled yet. */
+export const CANCEL_PENDING = "CANCEL_PENDING";
+
+/** The order whose cancellation the latest assistant message asked the user to confirm, so a "yes" answers it. */
+export function pendingCancelFor(messages: readonly UIMessage[]): string | undefined {
+  const last = [...messages].reverse().find((m) => m.role === "assistant");
+  const hit = last && toolParts(last).findLast((p) => p.toolName === "cancel_order" && p.output?.structuredContent?.status === CANCEL_PENDING);
+  const id = hit?.output?.structuredContent?.order_id;
+  return typeof id === "string" ? id : undefined;
+}
+
+/** Clarifying questions asked since the last placed or cancelled order. Genie gets one per task. */
 export function clarificationsUsed(messages: readonly UIMessage[]): number {
   let count = 0;
   for (const m of messages) {
     if (m.role !== "assistant") continue;
     for (const p of toolParts(m)) {
-      if (p.toolName === "place_order" && p.output?.structuredContent?.status === "PLACED") count = 0;
+      const status = p.output?.structuredContent?.status;
+      if ((p.toolName === "place_order" && status === "PLACED") || (p.toolName === "cancel_order" && status === "CANCELLED")) count = 0;
       if (p.toolName === "ask_user") count += 1;
     }
   }

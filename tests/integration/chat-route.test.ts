@@ -1,0 +1,42 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+import { setupDb } from "./helpers";
+
+const genieTurn = vi.hoisted(() => vi.fn(async () => new ReadableStream({ start: (c) => c.close() })));
+vi.mock("@/server/agent/genie", () => ({ genieTurn }));
+vi.mock("@/server/services/auth", () => ({ authenticateRequest: async () => ({ userId: "u1", isEval: false }) }));
+
+import { POST } from "@/app/api/chat/route";
+
+const message = (role: "user" | "assistant", text: string, id = "m") => ({ id, role, parts: [{ type: "text", text }] });
+const post = (messages: unknown) =>
+  POST(new Request("http://twiggy.test/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages }) }));
+
+beforeAll(async () => {
+  await setupDb();
+});
+
+describe("POST /api/chat input limits", () => {
+  it("keeps only the newest 60 messages", async () => {
+    const all = Array.from({ length: 150 }, (_, i) => message(i % 2 ? "assistant" : "user", `m${i}`, `m${i}`));
+    expect((await post(all)).status).toBe(200);
+    const sent = (genieTurn.mock.calls.at(-1) as unknown as [{ messages: Array<{ id: string }> }])[0].messages;
+    expect(sent).toHaveLength(60);
+    expect(sent[0]!.id).toBe("m90");
+    expect(sent.at(-1)!.id).toBe("m149");
+  });
+
+  it("rejects a user message over 4,000 characters, and accepts exactly 4,000", async () => {
+    const calls = genieTurn.mock.calls.length;
+    const res = await post([message("user", "x".repeat(4001))]);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "INVALID_INPUT", message: expect.stringContaining("4000") } });
+    expect(genieTurn.mock.calls).toHaveLength(calls);
+    expect((await post([message("user", "x".repeat(4000))])).status).toBe(200);
+  });
+
+  it("ignores a long message that is older than the newest 60", async () => {
+    const all = [message("user", "x".repeat(9000)), ...Array.from({ length: 60 }, (_, i) => message(i % 2 ? "user" : "assistant", "hi", `n${i}`))];
+    expect((await post(all)).status).toBe(200);
+  });
+});

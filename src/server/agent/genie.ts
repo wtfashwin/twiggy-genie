@@ -14,6 +14,7 @@ import {
 } from "ai";
 import * as z from "zod";
 
+import type { OrderView } from "@/core/schemas";
 import { getConfig } from "@/server/config";
 import { DomainError } from "@/server/errors";
 import { serveMcp } from "@/server/mcp/handler";
@@ -22,13 +23,13 @@ import { getProfileView } from "@/server/services/orders";
 
 import { isAffirmation } from "./affirm";
 import { DAILY_LIMIT_FALLBACK_SECONDS, requestsLeft, resolveChain, type ResolvedModel } from "./models";
-import { CONTEXT_TAG, genieInstructions, turnContext } from "./policy";
-import { awaitsYesFor, clarificationsUsed, lastUserText, loadPendingPreview, type PendingPreview } from "./state";
+import { CONTEXT_TAG, genieInstructions, MAX_CHAT_MESSAGES, turnContext } from "./policy";
+import { awaitsYesFor, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, pendingCancelFor, type PendingPreview } from "./state";
 
 
 export interface TurnStats {
   modelId: string;
-  /** "gate" when code handled the turn (placing a confirmed order) without calling the model. */
+  /** "gate" when code handled the turn (placing or cancelling a confirmed order) without calling the model. */
   path: "gate" | "model";
   steps: number;
   usage?: LanguageModelUsage;
@@ -92,6 +93,26 @@ const askUser = tool({
   }),
   execute: async () => ({ asked: true }),
 });
+
+/**
+ * The model's cancel_order never cancels. It looks the order up (read-only) and returns the question
+ * for the user; code cancels only on the user's next plain yes. The facts come from the order, not the model.
+ */
+function cancelRequest(mcp: MCPClient, signal: AbortSignal) {
+  return tool({
+    description: "Ask to cancel an order. This never cancels: the app asks the user to confirm and cancels only after their yes. This ends your turn.",
+    inputSchema: z.object({ order_id: z.string().min(1).max(40) }),
+    execute: async ({ order_id }): Promise<CallResult> => {
+      const tracked = (await mcp.callTool({ name: "track_order", arguments: { order_id }, options: { signal } })) as CallResult;
+      if (tracked.isError) return tracked;
+      const order = tracked.structuredContent as unknown as OrderView;
+      const message_for_user = order.can_cancel
+        ? `Cancel order ${order.order_id} from ${order.restaurant.name} (${inr(order.total_inr)})? Reply yes to cancel.`
+        : `Order ${order.order_id} is ${order.status.toLowerCase().replaceAll("_", " ")}, so it can't be cancelled.`;
+      return { structuredContent: { status: order.can_cancel ? CANCEL_PENDING : "NOT_CANCELLABLE", order_id: order.order_id, message_for_user } };
+    },
+  });
+}
 
 /** Genie talks to Twiggy through the same MCP tools as any client, served in-process for the session user. */
 async function connectMcp(userId: string): Promise<MCPClient> {
@@ -157,6 +178,11 @@ const defuseContextTag = (text: string) => text.replace(FORGED_TAG, `<$1${CONTEX
 function previewOf(step: { toolResults: ReadonlyArray<{ toolName: string; output: unknown }> }): CallResult | undefined {
   const hit = step.toolResults.find((r) => r.toolName === "preview_order" && !(r.output as CallResult).isError);
   return hit && (hit.output as CallResult);
+}
+
+/** The cancel_order result of a step: the question for the user, or why there is none. */
+function cancelOf(step: { toolResults: ReadonlyArray<{ toolName: string; output: unknown }> }): CallResult | undefined {
+  return step.toolResults.find((r) => r.toolName === "cancel_order")?.output as CallResult | undefined;
 }
 
 /** Letters outside Latin script: the reply must then be in the user's language, so the model writes it. */
@@ -233,6 +259,14 @@ async function placeConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClient
   writeText(writer, `I couldn't place the order: ${error.message ?? "unknown error"}`);
 }
 
+/** The cancel gate: the user said yes to the question code wrote, so code cancels that order. */
+async function cancelConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClient, orderId: string, signal: AbortSignal): Promise<void> {
+  writer.write({ type: "start-step" });
+  const result = await codeToolCall(writer, mcp, "cancel_order", { order_id: orderId }, signal);
+  writer.write({ type: "finish-step" });
+  writeText(writer, result.isError ? `I couldn't cancel the order: ${errorOf(result).message ?? "unknown error"}` : String(result.structuredContent?.message_for_user ?? "Order cancelled."));
+}
+
 /** The model-path stats every turn has: which model served the last request and what it has left today. */
 function turnStats(model: ResolvedModel, steps: number): TurnStats {
   const modelId = model.chain?.served() ?? model.id;
@@ -245,12 +279,15 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
   // One deadline for the whole turn, set before any work: the code gate and the model loop both stop at it.
   const deadline = AbortSignal.timeout(opts.turnTimeoutMs ?? genie.turnTimeoutMs);
   const signal = opts.abortSignal ? AbortSignal.any([opts.abortSignal, deadline]) : deadline;
-  const messages = opts.messages.slice(-genie.maxHistoryMessages);
+  const history = opts.messages.slice(-MAX_CHAT_MESSAGES);
+  const messages = history.slice(-genie.maxHistoryMessages);
   const model = opts.model ?? (await resolveChain(opts.modelId));
   const pending = await loadPendingPreview(opts.userId);
-  const gated = Boolean(pending && isAffirmation(lastUserText(messages)) && awaitsYesFor(messages, pending.confirmationId));
+  const yes = isAffirmation(lastUserText(messages));
+  const gated = Boolean(pending && yes && awaitsYesFor(messages, pending.confirmationId));
+  const cancelId = yes && !gated ? pendingCancelFor(messages) : undefined;
   // The yes gate needs no model, so an empty quota must not block it.
-  const quotaWait = gated ? undefined : model.chain?.exhaustedFor();
+  const quotaWait = gated || cancelId ? undefined : model.chain?.exhaustedFor();
   if (quotaWait !== undefined) {
     throw new DomainError("LLM_QUOTA_EXHAUSTED", "Genie's free model quota is used up for now.", { details: { retry_after_seconds: quotaWait } });
   }
@@ -259,95 +296,100 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
   return createUIMessageStream({
     originalMessages: messages,
     execute: async ({ writer }) => {
-      writer.write({ type: "start" });
-      if (gated) {
-        await placeConfirmedOrder(writer, mcp, pending!, signal);
-        const stats: TurnStats = { modelId: model.id, path: "gate", steps: 0 };
-        opts.onStats?.(stats);
-        writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
-        writer.write({ type: "finish", finishReason: "stop" });
-        return;
-      }
-
-      const [mcpTools, profile, cart] = await Promise.all([mcp.tools(), getProfileView(opts.userId), viewCart(opts.userId)]);
-      const { place_order: _placeOrder, ...modelTools } = mcpTools;
-      void _placeOrder;
-      const asked = clarificationsUsed(messages);
-      const tools = { ...modelTools, ask_user: askUser };
-      const context = turnContext({ profile, cart, pending, clarificationsUsed: asked, now: new Date(), highValueThresholdInr: rules.highValueThresholdInr });
-      const modelMessages = await convertToModelMessages(historyForModel(messages), { tools, ignoreIncompleteToolCalls: true });
-      // Only the newest user message carries the context; older turns stay byte-identical so the provider can cache them.
-      const newest = modelMessages.findLastIndex((m) => m.role === "user");
-      const newestMessage = modelMessages[newest];
-      if (newestMessage?.role === "user") {
-        const content = typeof newestMessage.content === "string" ? [{ type: "text" as const, text: newestMessage.content }] : newestMessage.content;
-        modelMessages[newest] = { ...newestMessage, content: [{ type: "text", text: `<${CONTEXT_TAG}>\n${context}\n</${CONTEXT_TAG}>` }, ...content] };
-      }
-      // A successful preview ends the loop: code writes the reply, unless the user's language needs the model.
-      // Untracked allergens need the model's warning, which the app-written summary lacks.
-      const appWritesReply = !NON_LATIN_LETTER.test(lastUserText(messages)) && profile.untracked_allergens.length === 0;
-      const result = streamText({
-        model: model.model,
-        instructions: genieInstructions(rules.highValueThresholdInr),
-        messages: modelMessages,
-        tools,
-        activeTools: asked >= 1 ? (Object.keys(modelTools) as Array<keyof typeof tools>) : undefined,
-        stopWhen: [isStepCount(genie.maxSteps), hasToolCall("ask_user"), ({ steps }) => appWritesReply && previewOf(steps.at(-1)!) !== undefined],
-        // On abort the SDK rejects the result promises with the signal's reason, so the turn ends in onError.
-        abortSignal: signal,
-      });
-      // The outer stream owns start/finish, so per-turn stats can ride along as message metadata.
-      // Written chunk by chunk, not merged, so code's reply is guaranteed to follow the last tool output.
-      let quotaError = false;
-      const reader = toUIMessageStream({
-        stream: result.stream,
-        sendStart: false,
-        sendFinish: false,
-        sendReasoning: false,
-        // Only the chain's own quota error gets the quota reply; any other error stays an error part.
-        onError: (error) => {
-          quotaError = error instanceof DomainError && error.code === "LLM_QUOTA_EXHAUSTED";
-          return error instanceof Error ? error.message : String(error);
-        },
-      }).getReader();
-      let exhaustedFor: number | undefined;
-      for (let r = await reader.read(); !r.done; r = await reader.read()) {
-        // A quota error becomes one clear reply below, not an error part.
-        if (r.value.type === "error" && quotaError) {
-          exhaustedFor = model.chain?.exhaustedFor() ?? DAILY_LIMIT_FALLBACK_SECONDS;
-          continue;
+      // Closed here, not only in onEnd: onEnd runs once a reader pulls the stream, so a consumer that never reads would leak the client.
+      try {
+        writer.write({ type: "start" });
+        if (gated || cancelId) {
+          if (cancelId) await cancelConfirmedOrder(writer, mcp, cancelId, signal);
+          else await placeConfirmedOrder(writer, mcp, pending!, signal);
+          const stats: TurnStats = { modelId: model.id, path: "gate", steps: 0 };
+          opts.onStats?.(stats);
+          writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
+          writer.write({ type: "finish", finishReason: "stop" });
+          return;
         }
-        writer.write(r.value);
-      }
-      if (exhaustedFor !== undefined) {
-        writeText(writer, quotaReply(exhaustedFor));
-        const stats: TurnStats = { ...turnStats(model, (await Promise.resolve(result.steps).catch(() => [])).length), errorCode: "LLM_QUOTA_EXHAUSTED", retryAfterSeconds: exhaustedFor };
+
+        const [mcpTools, profile, cart] = await Promise.all([mcp.tools(), getProfileView(opts.userId), viewCart(opts.userId)]);
+        const { place_order: _placeOrder, ...modelTools } = mcpTools;
+        void _placeOrder;
+        const asked = clarificationsUsed(history);
+        const tools = { ...modelTools, cancel_order: cancelRequest(mcp, signal), ask_user: askUser };
+        const context = turnContext({ profile, cart, pending, clarificationsUsed: asked, now: new Date(), highValueThresholdInr: rules.highValueThresholdInr });
+        const modelMessages = await convertToModelMessages(historyForModel(messages), { tools, ignoreIncompleteToolCalls: true });
+        // Only the newest user message carries the context; older turns stay byte-identical so the provider can cache them.
+        const newest = modelMessages.findLastIndex((m) => m.role === "user");
+        const newestMessage = modelMessages[newest];
+        if (newestMessage?.role === "user") {
+          const content = typeof newestMessage.content === "string" ? [{ type: "text" as const, text: newestMessage.content }] : newestMessage.content;
+          modelMessages[newest] = { ...newestMessage, content: [{ type: "text", text: `<${CONTEXT_TAG}>\n${context}\n</${CONTEXT_TAG}>` }, ...content] };
+        }
+        // A successful preview ends the loop: code writes the reply, unless the user's language needs the model.
+        // Untracked allergens need the model's warning, which the app-written summary lacks.
+        const appWritesReply = !NON_LATIN_LETTER.test(lastUserText(messages)) && profile.untracked_allergens.length === 0;
+        const result = streamText({
+          model: model.model,
+          instructions: genieInstructions(rules.highValueThresholdInr),
+          messages: modelMessages,
+          tools,
+          activeTools: asked >= 1 ? (Object.keys(modelTools) as Array<keyof typeof tools>) : undefined,
+          stopWhen: [isStepCount(genie.maxSteps), hasToolCall("ask_user"), hasToolCall("cancel_order"), ({ steps }) => appWritesReply && previewOf(steps.at(-1)!) !== undefined],
+          // On abort the SDK rejects the result promises with the signal's reason, so the turn ends in onError.
+          abortSignal: signal,
+        });
+        // The outer stream owns start/finish, so per-turn stats can ride along as message metadata.
+        // Written chunk by chunk, not merged, so code's reply is guaranteed to follow the last tool output.
+        let quotaError = false;
+        const reader = toUIMessageStream({
+          stream: result.stream,
+          sendStart: false,
+          sendFinish: false,
+          sendReasoning: false,
+          // Only the chain's own quota error gets the quota reply; any other error stays an error part.
+          onError: (error) => {
+            quotaError = error instanceof DomainError && error.code === "LLM_QUOTA_EXHAUSTED";
+            return error instanceof Error ? error.message : String(error);
+          },
+        }).getReader();
+        let exhaustedFor: number | undefined;
+        for (let r = await reader.read(); !r.done; r = await reader.read()) {
+          // A quota error becomes one clear reply below, not an error part.
+          if (r.value.type === "error" && quotaError) {
+            exhaustedFor = model.chain?.exhaustedFor() ?? DAILY_LIMIT_FALLBACK_SECONDS;
+            continue;
+          }
+          writer.write(r.value);
+        }
+        if (exhaustedFor !== undefined) {
+          writeText(writer, quotaReply(exhaustedFor));
+          const stats: TurnStats = { ...turnStats(model, (await Promise.resolve(result.steps).catch(() => [])).length), errorCode: "LLM_QUOTA_EXHAUSTED", retryAfterSeconds: exhaustedFor };
+          opts.onStats?.(stats);
+          writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
+          writer.write({ type: "finish", finishReason: "stop" });
+          return;
+        }
+        const [steps, usage, finishReason] = await Promise.all([result.steps, result.totalUsage, result.finishReason]);
+        const preview = appWritesReply ? previewOf(steps.at(-1)!) : undefined;
+        if (preview) writeText(writer, String(preview.structuredContent?.message_for_user ?? ""));
+        const cancel = cancelOf(steps.at(-1)!);
+        if (cancel) writeText(writer, String(cancel.structuredContent?.message_for_user ?? errorOf(cancel).message ?? "I couldn't find that order."));
+        const costs = steps.map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost);
+        const known = costs.filter((c): c is number => typeof c === "number");
+        const stats: TurnStats = {
+          ...turnStats(model, steps.length),
+          usage,
+          ...(usage.inputTokenDetails.cacheReadTokens !== undefined ? { cachedInputTokens: usage.inputTokenDetails.cacheReadTokens } : {}),
+          ...(known.length > 0 ? { costUsd: known.reduce((a, b) => a + b, 0) } : {}),
+        };
         opts.onStats?.(stats);
         writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
-        writer.write({ type: "finish", finishReason: "stop" });
-        return;
+        writer.write({ type: "finish", finishReason: preview || cancel ? "stop" : finishReason });
+      } finally {
+        await mcp.close();
       }
-      const [steps, usage, finishReason] = await Promise.all([result.steps, result.totalUsage, result.finishReason]);
-      const preview = appWritesReply ? previewOf(steps.at(-1)!) : undefined;
-      if (preview) writeText(writer, String(preview.structuredContent?.message_for_user ?? ""));
-      const costs = steps.map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost);
-      const known = costs.filter((c): c is number => typeof c === "number");
-      const stats: TurnStats = {
-        ...turnStats(model, steps.length),
-        usage,
-        ...(usage.inputTokenDetails.cacheReadTokens !== undefined ? { cachedInputTokens: usage.inputTokenDetails.cacheReadTokens } : {}),
-        ...(known.length > 0 ? { costUsd: known.reduce((a, b) => a + b, 0) } : {}),
-      };
-      opts.onStats?.(stats);
-      writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
-      writer.write({ type: "finish", finishReason: preview ? "stop" : finishReason });
     },
     onError: (error) => {
       console.error("genie turn failed", error);
       return deadline.aborted ? "Genie took too long to answer. Check your cart and orders before trying again." : "Genie hit a problem. Please try again.";
-    },
-    onEnd: async () => {
-      await mcp.close();
     },
   });
 }

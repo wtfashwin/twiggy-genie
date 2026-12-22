@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { GUARDRAIL_CODES, toolError, toolView } from "@/components/chat/parts";
 import { genieTurn } from "@/server/agent/genie";
-import { awaitsYesFor } from "@/server/agent/state";
+import { awaitsYesFor, pendingCancelFor } from "@/server/agent/state";
 import type { ResolvedModel } from "@/server/agent/models";
 import { getCatalogue } from "@/server/services/catalogue";
 import { verifyApiToken } from "@/server/services/tokens";
@@ -209,6 +209,82 @@ describe("Genie agent", () => {
     expect(toolNamesInHistory).toContain("preview_order");
     expect(toolNamesInHistory).not.toContain("place_order");
     expect(JSON.stringify(prompt)).toContain("Order placed");
+  });
+});
+
+describe("Genie cancel gate", () => {
+  /** A user with one freshly placed order. */
+  async function withOrder() {
+    const u = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    await expectOk(u.client, "add_to_cart", { dish_id: (await safeDish(100, 400)).id });
+    const preview = await expectOk<{ confirmation_id: string }>(u.client, "preview_order");
+    const placed = await expectOk<{ order_id: string }>(u.client, "place_order", { confirmation_id: preview.confirmation_id });
+    return { ...u, orderId: placed.order_id };
+  }
+  const status = async (client: Awaited<ReturnType<typeof connect>>) => (await expectOk<{ status: string }>(client, "track_order")).status;
+
+  it("never cancels on the model's call: it asks the user, and the model gets no second step", async () => {
+    const { userId, client, orderId } = await withOrder();
+    const { model, calls } = scripted([callTool("cancel_order", { order_id: orderId }), say("Cancelled it!")]);
+    const { text, message } = await turn(userId, [user("what's my order status?")], model);
+    expect(await status(client)).not.toBe("CANCELLED");
+    expect(calls).toHaveLength(1);
+    expect(text).toContain(`Cancel order ${orderId}`);
+    expect(text).toContain("Reply yes to cancel.");
+    expect(text).not.toContain("Cancelled it");
+    expect(pendingCancelFor([message])).toBe(orderId);
+  });
+
+  it("cancels on the next plain yes with zero model calls, and a later yes cancels nothing", async () => {
+    const { userId, client, orderId } = await withOrder();
+    const first = await turn(userId, [user("cancel my order")], scripted([callTool("cancel_order", { order_id: orderId })]).model);
+    expect(await status(client)).not.toBe("CANCELLED");
+
+    const { model, calls } = scripted([]);
+    const history = [user("cancel my order"), first.message, user("yes")];
+    const second = await turn(userId, history, model);
+    expect(calls).toHaveLength(0);
+    expect(second.text).toContain("cancelled");
+    expect(await status(client)).toBe("CANCELLED");
+
+    // The pending question is no longer the last assistant message, so a yes goes to the model.
+    const later = scripted([say("Anything else?")]);
+    await turn(userId, [...history, second.message, user("yes")], later.model);
+    expect(later.calls).toHaveLength(1);
+  });
+
+  it("sends a yes after an unrelated assistant message to the model and cancels nothing", async () => {
+    const { userId, client, orderId } = await withOrder();
+    const first = await turn(userId, [user("cancel my order")], scripted([callTool("cancel_order", { order_id: orderId })]).model);
+    const other: UIMessage = { id: "a-other", role: "assistant", parts: [{ type: "text", text: "Anything else?" }] };
+    const { model, calls } = scripted([say("Okay.")]);
+    await turn(userId, [user("cancel my order"), first.message, user("no, wait"), other, user("yes")], model);
+    expect(calls).toHaveLength(1);
+    expect(await status(client)).not.toBe("CANCELLED");
+  });
+
+  it("does not ask when the order is not the user's", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const { text } = await turn(userId, [user("cancel ord_nope")], scripted([callTool("cancel_order", { order_id: "ord_nope" })]).model);
+    expect(text).toContain("ord_nope");
+    expect(text).not.toContain("Reply yes");
+  });
+
+  it("keeps the single-call cancel_order for external MCP clients", async () => {
+    const { client, orderId } = await withOrder();
+    expect((await expectOk<{ status: string }>(client, "cancel_order", { order_id: orderId })).status).toBe("CANCELLED");
+  });
+});
+
+describe("Genie clarification count", () => {
+  it("counts the one question over the whole capped chat, not only the model's window", async () => {
+    const { userId } = await newUser({ diet: "nonveg", city: "Mumbai" });
+    const first = scripted([callTool("ask_user", { question: "Biryani or pizza?" })]);
+    const asked = await turn(userId, [user("something nice")], first.model);
+    const filler = Array.from({ length: 50 }, (_, i) => user(`filler ${i}`));
+    const next = scripted([say("Going with biryani.")]);
+    await turn(userId, [user("something nice"), asked.message, ...filler], next.model);
+    expect(toolNames(next.calls[0]!)).not.toContain("ask_user");
   });
 });
 
