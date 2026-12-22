@@ -16,13 +16,13 @@ export function PasswordField({ label, hint, ...props }: { label: string; hint?:
         {label}
       </label>
       <div className="relative">
-        <Input id={id} type={shown ? "text" : "password"} autoCapitalize="none" spellCheck={false} className="w-full pr-14" aria-describedby={hint ? hintId : undefined} {...props} />
+        <Input id={id} type={shown ? "text" : "password"} autoCapitalize="none" spellCheck={false} className="w-full pr-16" aria-describedby={hint ? hintId : undefined} {...props} />
         <button
           type="button"
           aria-pressed={shown}
           aria-label="Show password"
           onClick={() => setShown((s) => !s)}
-          className="absolute inset-y-0 right-0 flex min-w-12 items-center justify-center rounded-r-lg px-2 text-sm font-medium text-stone-700 transition-colors hover:text-stone-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-orange-500"
+          className="absolute inset-y-0 right-0 flex min-w-12 items-center justify-center rounded-r-lg px-2 text-base font-medium text-stone-700 transition-colors hover:text-stone-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-orange-500"
         >
           {shown ? "Hide" : "Show"}
         </button>

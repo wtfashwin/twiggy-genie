@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "@/components/api";
 import { CartPanel } from "@/components/chat/cart-panel";
-import { FoodPrompt } from "@/components/chat/food-prompt";
+import { DietBadge, FoodPrompt } from "@/components/chat/food-prompt";
 import { Message } from "@/components/chat/message";
 import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly, onWaitData, outputKey, waitLine, type ChatMessage } from "@/components/chat/live";
 import { buildTypeahead, detail, insertText, replaceFragment } from "@/components/chat/typeahead";
@@ -19,7 +19,6 @@ import { useMe, type Me } from "@/components/use-me";
 import type { SearchIndex } from "@/core/search-index";
 import { istHour, type Suggestions } from "@/core/suggest";
 
-const DIET_LABEL: Record<string, string> = { veg: "Vegetarian", eggetarian: "Eggetarian", jain: "Jain", nonveg: "Non-veg" };
 
 /** The chat route answers errors as JSON; show its message, not the raw body. */
 function errorText(error: Error): string {
@@ -276,7 +275,7 @@ function Chat({ me }: { me: Me }) {
                 }
               }}
               placeholder="e.g. paneer biryani for two under ₹600"
-              className="max-h-32 min-h-10 w-full resize-none rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
+              className="max-h-32 min-h-11 w-full resize-none rounded-lg border border-stone-300 px-3 py-2 text-base focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
             />
           </div>
           {voice.canListen && (
@@ -337,7 +336,7 @@ function Chat({ me }: { me: Me }) {
             </Link>
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <Badge tone={p.food_set ? "green" : "neutral"}>{p.food_set ? DIET_LABEL[p.diet] : "Diet not set yet"}</Badge>
+            <DietBadge foodSet={p.food_set} diet={p.diet} />
             {p.allergens.map((a) => (
               <Badge key={a} tone="red">
                 no {a.replace("_", " ")}
@@ -348,7 +347,7 @@ function Chat({ me }: { me: Me }) {
           <p className="mt-2">Delivers to {p.deliver_to.label}</p>
           {messages.length > 0 && (
             <button
-              className="mt-3 text-xs text-stone-500 hover:text-stone-800"
+              className="mt-3 inline-flex min-h-11 items-center text-sm text-stone-600 hover:text-stone-800"
               onClick={() => {
                 setMessages([]);
                 localStorage.removeItem(storageKey);

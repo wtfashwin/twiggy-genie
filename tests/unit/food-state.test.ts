@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addCustomAllergen, foodChanged, profileChanged, type FoodValue } from "@/components/food-state";
+import { addCustomAllergen, foodKey, liveMessage, foodChanged, profileChanged, type FoodValue } from "@/components/food-state";
 import { searchKeyAction } from "@/components/location-state";
 import { toProfileBody, type ProfileForm } from "@/components/profile-fields";
 import { CUSTOM_ALLERGEN_MAX_LENGTH, CUSTOM_ALLERGENS_MAX } from "@/core/constants";
@@ -69,5 +69,15 @@ describe("search box keys", () => {
     expect(searchKeyAction("Escape", 2, 0)).toEqual({ kind: "close" });
     expect(searchKeyAction("Escape", 0, -1)).toEqual({ kind: "none" });
     expect(searchKeyAction("a", 2, 0)).toEqual({ kind: "none" });
+  });
+});
+
+describe("allergy messages go stale when the list changes", () => {
+  it("shows a message only while the list is the one it was about", () => {
+    const v = food({ custom: ["a"] });
+    const msg = { error: "full", at: foodKey(v) };
+    expect(liveMessage(msg, v)).toEqual({ error: "full" });
+    expect(liveMessage(msg, food({ custom: [] }))).toEqual({});
+    expect(liveMessage(msg, food({ custom: ["a"], allergens: ["peanut"] }))).toEqual({});
   });
 });

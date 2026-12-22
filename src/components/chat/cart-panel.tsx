@@ -44,7 +44,7 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
       <div className="flex items-center justify-between border-b border-stone-100 px-4 py-2.5">
         <h2 className="text-[13px] font-medium">Your cart</h2>
         {cart && cart.items.length > 0 && (
-          <button className="text-xs text-stone-500 hover:text-stone-800" onClick={async () => setCart(await api<CartView>("/api/cart", { method: "DELETE" }))}>
+          <button className="inline-flex min-h-11 items-center text-sm text-stone-600 hover:text-stone-800" onClick={async () => setCart(await api<CartView>("/api/cart", { method: "DELETE" }))}>
             Clear
           </button>
         )}

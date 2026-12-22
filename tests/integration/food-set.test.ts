@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { CUSTOM_ALLERGEN_MAX_LENGTH, CUSTOM_ALLERGENS_MAX, DEFAULT_CITY } from "@/core/constants";
@@ -79,10 +80,16 @@ describe("food not set yet", () => {
   });
 
   it("the column is null until set", async () => {
-    const { res } = await signup({});
+    const { res, cookie } = await signup({});
     expect(res.status).toBe(201);
-    const rows = await (await getDb()).select({ at: profiles.foodSetAt }).from(profiles);
-    expect(rows.some((r) => r.at === null)).toBe(true);
+    const { GET } = await import("@/app/api/me/route");
+    const { account } = (await (await GET(req("/api/me", { cookie }))).json()) as { account: { id: string } };
+    const db = await getDb();
+    const [row] = await db.select({ at: profiles.foodSetAt }).from(profiles).where(eq(profiles.userId, account.id));
+    expect(row!.at).toBeNull();
+    await put(cookie, { city: "Pune", diet: "veg" });
+    const [after] = await db.select({ at: profiles.foodSetAt }).from(profiles).where(eq(profiles.userId, account.id));
+    expect(after!.at).toBeInstanceOf(Date);
   });
 });
 
@@ -92,11 +99,20 @@ describe("custom allergy caps", () => {
     const many = Array.from({ length: CUSTOM_ALLERGENS_MAX + 1 }, (_, i) => `food${String.fromCharCode(97 + i)}`);
     const res = await put(cookie, { city: "Pune", diet: "veg", allergens: many });
     expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INVALID_INPUT");
+  });
+
+  it("accepts exactly the cap", async () => {
+    const { cookie } = await signup({});
+    const some = Array.from({ length: CUSTOM_ALLERGENS_MAX }, (_, i) => `food${String.fromCharCode(97 + i)}`);
+    expect((await put(cookie, { city: "Pune", diet: "veg", allergens: some })).status).toBe(200);
+    expect((await view(cookie)).untracked_allergens).toHaveLength(CUSTOM_ALLERGENS_MAX);
   });
 
   it("rejects a custom allergy longer than the cap", async () => {
     const { cookie } = await signup({});
     const res = await put(cookie, { city: "Pune", diet: "veg", allergens: ["a".repeat(CUSTOM_ALLERGEN_MAX_LENGTH + 1)] });
     expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INVALID_INPUT");
   });
 });

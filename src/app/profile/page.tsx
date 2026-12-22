@@ -57,6 +57,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
   const [base, setBase] = useState(() => formOf(me));
   const [form, setForm] = useState(base);
   const [open, setOpen] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [state, setState] = useState<{ busy?: boolean; error?: string; fixCity?: City; saved?: boolean }>({});
   const alertRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -64,7 +65,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
   }, [state.error]);
   const dirty = profileChanged(form, base);
   const deliver = me.profile.deliver_to;
-  const welcome = useSearchParams().get("welcome") === "1" || !me.profile.food_set;
+  const welcome = (useSearchParams().get("welcome") === "1" && !state.saved) || !me.profile.food_set;
   useEffect(() => {
     if (window.location.hash === "#food") document.getElementById("food")?.scrollIntoView();
   }, []);
@@ -96,23 +97,33 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
       {welcome && <p className="rounded-xl bg-orange-50 px-4 py-3 text-base text-stone-900 ring-1 ring-inset ring-orange-700/20">{copy.welcome}</p>}
       <Card id="food" className="grid scroll-mt-20 gap-5 p-5 sm:p-6">
         <h2 className="text-lg font-semibold">{copy.foodTitle}</h2>
-        <FoodFields value={form} foodSet={me.profile.food_set} onChange={(next) => setForm((f) => ({ ...f, ...next }))} />
+        <FoodFields value={form} foodSet={me.profile.food_set} onChange={(next) => {
+            setForm((f) => ({ ...f, ...next }));
+            setState((s) => ({ ...s, saved: false }));
+          }} />
       </Card>
       <Card className="grid grid-cols-[minmax(0,1fr)] gap-4 p-5 sm:p-6">
         <h2 className="text-lg font-semibold">{copy.placeTitle}</h2>
         <div className="grid gap-1 text-base">
           <p className="font-medium text-stone-900">{deliver.label}</p>
           {deliver.address_line && <p className="text-stone-800">{deliver.address_line}</p>}
-          <p className="text-stone-700">{savedReach(me.profile)}</p>
+          {!open && <p className="text-stone-700">{savedReach(me.profile)}</p>}
           {form.pick && <p className="text-stone-900">{copy.pendingPick(pickLabel(form.pick, form.city))}</p>}
         </div>
-        <Button type="button" variant="secondary" size="lg" className="justify-self-start" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Button type="button" variant="secondary" size="lg" className="justify-self-start" aria-expanded={open} onClick={() => {
+            setOpen((o) => !o);
+            setState((s) => ({ ...s, saved: false }));
+          }}>
           {open ? copy.closePicker : copy.change}
         </Button>
         {open && (
           <LocationPicker
             value={{ city: form.city, pick: form.pick, addressLine: form.addressLine }}
-            onChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
+            onChange={(patch) => {
+              setForm((f) => ({ ...f, ...patch }));
+              setState((s) => ({ ...s, saved: false }));
+            }}
+            onBlocked={setBlocked}
             idleLine={form.city === base.city ? savedReach(me.profile) : undefined}
           />
         )}
@@ -139,7 +150,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
       {/* Appears only when something changed. Sticks to the bottom and clears the home bar on notched phones. */}
       {dirty && (
         <div className="sticky bottom-0 -mx-4 border-t border-stone-200 bg-[#fbf8f4]/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
-          <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={state.busy} aria-busy={state.busy}>
+          <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={state.busy || blocked} aria-busy={state.busy}>
             {state.busy ? copy.saving : copy.save}
           </Button>
         </div>

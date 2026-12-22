@@ -101,7 +101,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
       <div className="grid gap-1.5">
         <h3 id={`${id}-h`} className="text-lg font-semibold tracking-tight">{copy.heading}</h3>
         <p aria-live="polite" className="text-base text-stone-800">{statusText(state, city)}</p>
-        {state.label && <p className="text-base text-stone-700">{copy.chosen(state.label)}</p>}
+        {state.label && !outOfArea && <p className="text-base text-stone-700">{copy.chosen(state.label)}</p>}
       </div>
       {outOfArea && (
         <div role="alert" className="grid gap-2">
@@ -206,7 +206,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
           {counter && <span aria-live="polite"> {counter}</span>}
         </span>
       </label>
-      <Button type="button" variant="ghost" size="lg" className="justify-start" onClick={() => on.onCentre(city)}>{copy.centreButton(city)}</Button>
+      {!outOfArea && <Button type="button" variant="ghost" size="lg" className="justify-start" onClick={() => on.onCentre(city)}>{copy.centreButton(city)}</Button>}
     </section>
   );
 }
@@ -222,7 +222,7 @@ function isOutOfArea(settled: Settled | undefined, key: string, skip: boolean): 
   return !skip && settled?.key === key && settled.state.kind === "ok" && !settled.state.reach.serviceable;
 }
 
-export function LocationPicker({ value, onChange, idleLine }: { value: LocationValue; onChange: (patch: Partial<LocationValue>) => void; idleLine?: string }) {
+export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value: LocationValue; onChange: (patch: Partial<LocationValue>) => void; idleLine?: string; /** True while the chosen point is outside every delivery area, so the page can hold Save back. */ onBlocked?: (blocked: boolean) => void }) {
   const { city, pick, addressLine } = value;
   const [gps, setGps] = useState<ViewState["gps"]>("idle");
   const [settled, setSettled] = useState<Settled>();
@@ -244,6 +244,12 @@ export function LocationPicker({ value, onChange, idleLine }: { value: LocationV
   const skip = pick === undefined && idleLine !== undefined && city === savedCity;
   const key = `${point.lat},${point.lng}`;
   const outOfArea = isOutOfArea(settled, key, skip);
+  useEffect(() => {
+    onBlocked?.(outOfArea);
+    return () => onBlocked?.(false);
+    // onBlocked is a fresh closure each render; only the flag matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outOfArea]);
   useEffect(() => {
     if (outOfArea) centreRef.current?.focus();
   }, [outOfArea]);
@@ -274,6 +280,7 @@ export function LocationPicker({ value, onChange, idleLine }: { value: LocationV
   }, [point.lat, point.lng, skip]);
 
   const choose = (next: Pick, nextCity?: City) => {
+    setCoordsError(undefined);
     setSearch(IDLE_SEARCH);
     setActive(-1);
     onChange({ pick: next, ...(nextCity ? { city: nextCity } : {}) });
@@ -287,6 +294,9 @@ export function LocationPicker({ value, onChange, idleLine }: { value: LocationV
         coordsRef.current?.focus();
         return;
       }
+      // A new attempt drops the old pick, so an old out-of-area answer cannot sit beside the new result.
+      onChange({ pick: undefined });
+      setCoordsError(undefined);
       setGps("asking");
       navigator.geolocation.getCurrentPosition(
         (p) => {
@@ -345,7 +355,10 @@ export function LocationPicker({ value, onChange, idleLine }: { value: LocationV
       const parsed = parseCoords(coords);
       setCoordsError(parsed ? undefined : COORDS_HELP);
       if (parsed) choose({ source: "pasted", ...parsed });
-      else coordsRef.current?.focus();
+      else {
+        onChange({ pick: undefined });
+        coordsRef.current?.focus();
+      }
     },
     onAddress: (text) => onChange({ addressLine: text }),
     onCentre: (c) => {

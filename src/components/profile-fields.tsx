@@ -13,7 +13,7 @@ import {
   type Diet,
 } from "@/core/constants";
 
-import { addCustomAllergen, type FoodValue } from "./food-state";
+import { addCustomAllergen, foodKey, liveMessage, type FoodValue } from "./food-state";
 import type { Pick } from "./location-state";
 import { Button, Field, Group, Input, cn } from "./ui";
 
@@ -81,10 +81,11 @@ export function FoodFields({
   onChange: (next: Partial<FoodValue>) => void;
 }) {
   const [text, setText] = useState("");
-  const [message, setMessage] = useState<{ error?: string; note?: string }>({});
+  const [message, setMessage] = useState<{ error?: string; note?: string; at: string }>({ at: "" });
+  const shown = liveMessage(message, value);
   const add = () => {
     const r = addCustomAllergen(value, text);
-    setMessage({ error: r.error, note: r.note });
+    setMessage({ error: r.error, note: r.note, at: foodKey(r.error ? value : r) });
     if (r.error) return;
     setText("");
     onChange({ allergens: r.allergens, custom: r.custom });
@@ -185,12 +186,12 @@ export function FoodFields({
           {copy.customHint}
         </p>
         <div role="alert">
-          {message.error && (
-            <p className="text-base text-red-800">{message.error}</p>
+          {shown.error && (
+            <p className="text-base text-red-800">{shown.error}</p>
           )}
         </div>
         <p aria-live="polite" className="text-base text-stone-800">
-          {message.note ?? ""}
+          {shown.note ?? ""}
         </p>
         <p className="text-base text-stone-800">{copy.customNote}</p>
         {value.custom.length > 0 && (

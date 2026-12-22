@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { FoodPrompt } from "@/components/chat/food-prompt";
+import { DietBadge, FoodPrompt } from "@/components/chat/food-prompt";
 import { FoodFields } from "@/components/profile-fields";
 import { ALLERGEN_INFO } from "@/core/allergens";
 import { ALLERGENS } from "@/core/constants";
@@ -55,5 +55,10 @@ describe("chat food prompt", () => {
   });
   it("shows nothing once food is set", () => {
     expect(renderToStaticMarkup(<FoodPrompt foodSet />)).toBe("");
+  });
+  it("sidebar badge never guesses a diet", () => {
+    expect(renderToStaticMarkup(<DietBadge foodSet={false} diet="nonveg" />)).toContain("Diet not set yet");
+    expect(renderToStaticMarkup(<DietBadge foodSet={false} diet="nonveg" />)).not.toContain("Non-veg");
+    expect(renderToStaticMarkup(<DietBadge foodSet diet="jain" />)).toContain("Jain");
   });
 });

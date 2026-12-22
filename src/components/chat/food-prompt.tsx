@@ -1,5 +1,10 @@
 import Link from "next/link";
 
+import { Badge } from "@/components/ui";
+
+const DIET_LABEL: Record<string, string> = { veg: "Vegetarian", eggetarian: "Eggetarian", jain: "Jain", nonveg: "Non-veg" };
+
+
 const copy = {
   text: "Set your diet and allergies so Genie never suggests something you can't eat.",
   href: "/profile#food",
@@ -15,4 +20,9 @@ export function FoodPrompt({ foodSet }: { foodSet: boolean }) {
       </Link>
     </p>
   );
+}
+
+/** The sidebar diet badge. Food not set yet shows as such, never as a guessed diet. */
+export function DietBadge({ foodSet, diet }: { foodSet: boolean; diet: string }) {
+  return <Badge tone={foodSet ? "green" : "neutral"}>{foodSet ? (DIET_LABEL[diet] ?? diet) : "Diet not set yet"}</Badge>;
 }

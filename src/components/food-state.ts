@@ -47,6 +47,14 @@ export function addCustomAllergen(value: Pick<FoodValue, "allergens" | "custom">
   return { allergens: value.allergens, custom: [...value.custom, word] };
 }
 
+/** Identifies the allergy list a message was written about. */
+export const foodKey = (v: Pick<FoodValue, "allergens" | "custom">): string => `${[...v.allergens].sort().join(",")}|${[...v.custom].sort().join(",")}`;
+
+/** A message belongs to one version of the list: once the list changes, the message no longer applies. */
+export function liveMessage(msg: { error?: string; note?: string; at: string }, value: Pick<FoodValue, "allergens" | "custom">): { error?: string; note?: string } {
+  return msg.at === foodKey(value) ? { error: msg.error, note: msg.note } : {};
+}
+
 const sorted = (xs: readonly string[]) => [...xs].sort().join(",");
 
 /** True when the food part of the form differs from what is saved. */

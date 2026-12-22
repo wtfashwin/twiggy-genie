@@ -48,6 +48,17 @@ describe("location picker states", () => {
     expect(h).toContain("We do not deliver here yet. Nearest is Pune, 41 km away.");
     expect(h).toContain("Use Pune city centre");
   });
+  it("out of area shows no 'Chosen' line and no second, opposite city-centre button", () => {
+    const h = html({ label: "Current location, Bengaluru", reach: { kind: "ok", reach: { serviceable: false, nearest_city: "Pune", distance_km: 41 } } });
+    expect(h).not.toContain("Chosen:");
+    expect(h).not.toContain("Use Bengaluru city centre");
+    expect(h).toContain("Use Pune city centre");
+  });
+  it("in area still shows the chosen label and the dropdown city centre", () => {
+    const h = html({ label: "Pinned location, Bengaluru" });
+    expect(h).toContain("Chosen: Pinned location, Bengaluru");
+    expect(h).toContain("Use Bengaluru city centre");
+  });
   it("shows a coordinates error and the address counter near the limit", () => {
     expect(html({ coordsError: "Type latitude and longitude, like 12.9716, 77.5946." })).toContain('aria-invalid="true"');
     expect(html({}, "x".repeat(160))).toContain("160 of 200");
