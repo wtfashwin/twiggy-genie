@@ -2,6 +2,7 @@ import { asSchema, dynamicTool, jsonSchema } from "ai";
 import { describe, expect, it } from "vitest";
 
 import { compactTool, modelView, selectModelTools } from "@/server/agent/diet";
+import { deliverTo } from "@/server/services/context";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
@@ -226,5 +227,24 @@ describe("modelView", () => {
   it("falls back to content text when there is no structured content", () => {
     expect(modelView("x", { content: [{ type: "text", text: '{"a":1,"_meta":2}' }] }).text).toBe('{"a":1}');
     expect(modelView("x", { content: [{ type: "text", text: "plain words" }] }).text).toBe("plain words");
+  });
+});
+
+describe("the address line stays out of what the model reads", () => {
+  const SECRET = "Flat 4 secret";
+  const place = deliverTo({ label: "Current location, Pune", city: "Pune", addressLine: SECRET });
+  const outputs: Record<string, Record<string, unknown>> = {
+    preview_order: { deliver_to: place, total_inr: 300 },
+    place_order: { order: { order_id: "ord_1", deliver_to: place, total_inr: 300 } },
+    get_orders: { orders: [{ order_id: "ord_1", deliver_to: place }] },
+    get_profile: { diet: "veg", city: "Pune", deliver_to: place },
+  };
+
+  it.each(Object.keys(outputs))("drops it from the %s result", (tool) => {
+    const raw = JSON.stringify(outputs[tool]);
+    expect(raw).toContain("address_line");
+    const { text } = modelView(tool, { structuredContent: outputs[tool], _meta: {} });
+    expect(text).not.toContain("address_line");
+    expect(text).not.toContain(SECRET);
   });
 });
