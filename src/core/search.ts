@@ -116,7 +116,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
   if (read.length > 0) notes.push(`Applied ${read.join(" and ")} read from the query text; set max_price or max_eta_minutes to change it.`);
   const extra = normalizeAllergens(f.exclude_allergens ?? []);
   const allergens = [...new Set([...user.allergens, ...extra.known, ...parsed.excludeAllergens])];
-  const safety: SafetyProfile = { diet: user.diet, allergens, untracked: user.untracked };
+  const safety: SafetyProfile = { diet: user.diet, allergens, untracked: [...new Set([...user.untracked, ...extra.unknown])] };
   const vegOnly = f.veg === true || parsed.veg === true;
   const jainOnly = f.jain === true || parsed.jain === true;
   const food = [...parsed.food];

@@ -68,6 +68,15 @@ describe("untracked allergens, matched by dish name", () => {
     expect(verdict(["mushroom"], "Mushroom Soup").blocks[0]).toMatchObject({ code: "ALLERGEN_CONFLICT", allergens: ["mushroom"] });
   });
 
+  it("matches -es and -ies plurals, plural allergens and accents", () => {
+    expect(verdict(["tomato"], "Tomatoes Soup").safe).toBe(false);
+    expect(verdict(["strawberry"], "Strawberries Cake").safe).toBe(false);
+    expect(verdict(["peach"], "Peaches Melba").safe).toBe(false);
+    expect(verdict(["mushrooms"], "Mushroom Biryani").safe).toBe(false);
+    expect(verdict(["sesame seeds"], "Sesame Seed Bagel").safe).toBe(false);
+    expect(verdict(["creme"], "Café Crème").safe).toBe(false);
+  });
+
   it("allows a name where the word is only part of another word", () => {
     expect(verdict(["corn"], "Cornflakes Chaat").safe).toBe(true);
     expect(verdict(["corn"], "Popcorn Chicken").safe).toBe(true);

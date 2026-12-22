@@ -166,6 +166,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
           "guardrails hold for any client > refuses to add a dish with the user's allergen, and offers safe alternatives",
           "allergen checks",
           "untracked allergens, matched by dish name",
+          "exclude_allergens the data does not track",
           "guardrails hold for any client > an allergen the data does not track (matched by dish name)",
           "normalizeAllergens",
         ],

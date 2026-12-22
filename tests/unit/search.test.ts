@@ -225,6 +225,15 @@ describe("caps written in the request text", () => {
   });
 });
 
+describe("exclude_allergens the data does not track", () => {
+  it("hides dishes whose name has the word, as a profile entry does", () => {
+    const base = search(user("Mumbai", "nonveg"), { limit: 20 });
+    const word = dishesOf(base)[0]!.name.split(/\s+/)[0]!.toLowerCase();
+    const r = search(user("Mumbai", "nonveg"), { limit: 20, exclude_allergens: [word] });
+    expect(dishesOf(r).some((d) => d.name.toLowerCase().split(/\s+/).includes(word))).toBe(false);
+  });
+});
+
 describe("search ETA", () => {
   it("is floored like the cart quote and matches computeEta for one dish", () => {
     const here = { lat: 0, lng: 0 };

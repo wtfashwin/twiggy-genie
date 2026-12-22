@@ -89,17 +89,26 @@ export function normalizeAllergens(input: readonly string[]): NormalizedAllergen
   };
 }
 
+/** Plain English singular: tomatoes, peaches, strawberries and mushrooms all reduce to one stem. */
+function stem(word: string): string {
+  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
+  if (word.length > 3 && /(?:[sxz]|ch|sh|o)es$/.test(word)) return word.slice(0, -2);
+  if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
+  return word;
+}
+
 /**
  * Untracked allergens have no dataset field, so the only evidence is the dish name: true when
- * `allergen` appears in it as a whole word, with a plain plural ("mushroom" matches "Mushrooms").
- * Spaces, hyphens and underscores count as the same separator on both sides.
+ * `allergen` appears in it as whole words, in singular or plural on either side ("mushrooms"
+ * matches "Mushroom Soup" and the reverse). Accents, spaces, hyphens and underscores are ignored.
  */
 export function nameMentions(dishName: string, allergen: string): boolean {
-  const squash = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
-  const word = squash(allergen).trim();
-  if (!word) return false;
-  const name = squash(dishName);
-  return name.includes(` ${word} `) || name.includes(` ${word}s `);
+  const words = (s: string) =>
+    s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(stem);
+  const wanted = words(allergen);
+  if (wanted.length === 0) return false;
+  const name = words(dishName);
+  return name.some((_, i) => wanted.every((w, j) => name[i + j] === w));
 }
 
 export function isAllergen(value: string): value is Allergen {
