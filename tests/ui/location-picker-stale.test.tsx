@@ -119,6 +119,12 @@ describe("a new location attempt after an out-of-area pick", () => {
     expect(onChange).toHaveBeenCalledWith({ pick: undefined });
   });
 
+  it("the failed paste's message does not claim the dropped pick is kept", () => {
+    render(out).on.onCoords("hello");
+    render(out).on.onCoordsApply();
+    expect(render().state.coordsError).toBe("Type latitude and longitude, like 12.9716, 77.5946.");
+  });
+
   it("a GPS try drops it", () => {
     vi.stubGlobal("navigator", { geolocation: { getCurrentPosition: () => undefined } });
     render(out).on.onGps();

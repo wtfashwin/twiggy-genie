@@ -185,7 +185,8 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
       dropOutOfArea();
       setGps("idle");
       const parsed = parseCoords(coords);
-      setCoordsError(parsed ? undefined : coordsHelp(keptLabel));
+      // A dropped out-of-area pick is not kept, so the message must not say it is.
+      setCoordsError(parsed ? undefined : coordsHelp(outOfArea ? undefined : keptLabel));
       if (parsed) choose({ source: "pasted", ...parsed });
       else {
         // The old pick stays, as on a failed GPS try: only the error shows.
