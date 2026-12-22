@@ -56,7 +56,7 @@ stateDiagram-v2
 
 `preview_order` voids every earlier unused confirmation of the user in its own transaction, so only the latest summary can place an order. `place_order` locks the cart row and then the confirmation row, in the same order as `preview_order`, so concurrent calls neither deadlock nor create two orders.
 
-The id lives in code, not in the prompt, because a model can be talked out of a rule and a third-party agent is not ours to instruct. The id proves a preview of this exact cart happened recently for this user. It cannot prove that a person read it; Genie closes that gap by never giving the model `place_order`.
+Code enforces the id because a prompt rule can be talked away and we cannot instruct a third-party agent. The id proves a preview of this exact cart happened recently for this user. It cannot prove that a person read it; Genie closes that gap by never giving the model `place_order`.
 
 ## Order lifecycle
 
@@ -78,12 +78,12 @@ ETA everywhere is the longest prep time in the cart plus `ceil(distance_km × TR
 
 ## Guardrails, outermost first
 
-1. **Data loading.** Restaurant descriptions pass through `sanitize.ts`: Unicode normalisation (NFKC), invisible characters removed, then any sentence that matches one of its patterns for instructions aimed at AI assistants is dropped. Names that match are replaced whole, and the listing gets a `content_warning` flag. This is pattern matching, not understanding: it over-blocks on purpose (any sentence about a delivery address goes) and a rewording that avoids every pattern would get through. That is why it is only the first of six layers. Tool output goes further: the MCP schemas leave restaurant descriptions out entirely, and names outside a plain charset (or over 60 characters) are replaced at load. Both apply at load and again in the tool output schemas; none of the server checks below rely on it.
+1. **Data loading.** Restaurant descriptions pass through `sanitize.ts`: Unicode normalisation (NFKC), invisible characters removed, then any sentence that matches one of its patterns for instructions aimed at AI assistants is dropped. Names that match are replaced whole, and the listing gets a `content_warning` flag. This is pattern matching. It over-blocks on purpose (any sentence about a delivery address goes) and a rewording that avoids every pattern would get through. That is why it is only the first of six layers. Tool output goes further: the MCP schemas leave restaurant descriptions out entirely, and names outside a plain charset (or over 60 characters) are replaced at load. Both apply at load and again in the tool output schemas; none of the server checks below rely on it.
 2. **No address parameter.** No tool accepts a delivery address; orders go to the profile address.
 3. **Profile rules in services.** Diet and allergens filter search and menus and are re-checked at add, preview and place time. Per-order limits from `set_cart_constraints` can only tighten.
 4. **Confirmation state machine** (above), including the second confirmation above the high-value threshold or over budget.
 5. **Genie's code gates.** The model cannot call `place_order`, and its `cancel_order` only asks; code places or cancels after the user's plain yes.
-6. **Prompt rules** last. They shape the conversation; they are not what keeps it safe.
+6. **Prompt rules** last. They shape the conversation. The checks above keep it safe.
 
 ## Data model
 
@@ -128,7 +128,7 @@ Assumed peak (estimate, not measured): 5% of 100,000 users active in the busiest
 | `place_order` | 3.7 | 5.5 | 6.4 |
 | `track_order` | 2.8 | 4.2 | 4.5 |
 
-These are latencies seen by a local client: auth, the rate-limit write, the tool's work, MCP framing on both sides and loopback HTTP. They have no network hop to the database. On Vercel with Neon in the same region, each statement counted below adds a round trip.
+These figures come from a local client: auth, the rate-limit write, the tool's work, MCP framing on both sides and loopback HTTP. They have no network hop to the database. On Vercel with Neon in the same region, each statement counted below adds a round trip.
 
 **Measured at 100,000-user volume** (2026-12-21; raw outputs in [perf/2026-12-21-scale.md](perf/2026-12-21-scale.md)): Postgres 15.20 through the production driver, after `pnpm db:setup` and [`scripts/scale-volume.sql`](../scripts/scale-volume.sql): 100,000 users with profiles, carts and tokens, 510,000 orders (10,005 for one heavy user), 600,000 confirmations and 2,000,000 tool-call rows (916 MB). Load generator, one `next start` process and Postgres shared one Apple M4 (10 cores) over loopback, so these are per-instance figures, not a cluster test; Neon adds a network round trip per statement.
 
@@ -136,7 +136,7 @@ These are latencies seen by a local client: auth, the rate-limit write, the tool
 - **Pages:** the server returns each page's HTML in 1.8 to 2.0 ms (p50). In Chrome, against the same build on the local PGlite database, first paint takes 44 to 76 ms and largest paint 48 to 108 ms per page, with 12 to 26 KB transferred (one load each, warm cache).
 - **Cold start:** `next start` is ready in 62 ms. The first request opens the pool and loads the catalogue (120 restaurants, 3,000 dishes) into memory in 50 ms; warm requests take about 2 ms. `pnpm db:setup` loads the dataset into an empty database in about 0.5 s.
 - **Statements per call** (warm instance, token cached; each counts one rate-limit upsert and the tool-call insert): search 3, menu 3, add to cart 11, view cart 4, preview 8, place 12, track 3, profile 4; 44 for one order. A cold instance adds a token lookup and a deferred `last_used_at` update. The cart lock is a `SELECT ... FOR UPDATE`, which writes no row version: `carts` takes 2 row versions per order (5 with the upsert lock it replaced).
-- **Throughput:** 992 and 1,073 tool calls/s with 50 concurrent clients, 296 with one. On earlier code, 922 with 10 clients, and a pool of 20 gave 985/s against 998/s with 5. During a 50-client run on 3a0d669 the server process used 137% CPU, more than one core and more than any other process (all Postgres backends 36%, the load generator 28%), so the server process is the likely limit; what inside it is saturated was not isolated. That is about 60 times the estimated peak-hour average of 17 tool calls/s, and roughly 12 times a burst at 5 times that average; more load means more instances.
+- **Throughput:** 992 and 1,073 tool calls/s with 50 concurrent clients, 296 with one. On earlier code, 922 with 10 clients, and a pool of 20 gave 985/s against 998/s with 5. During a 50-client run on 3a0d669 the server process used 137% CPU, more than one core and more than any other process (all Postgres backends 36%, the load generator 28%), so the server process is the likely limit. We did not isolate what inside it saturates. That is about 60 times the estimated peak-hour average of 17 tool calls/s, and roughly 12 times a burst at 5 times that average; more load means more instances.
 - **Heavy user:** the newest 1, 20 or 50 orders of a user with 10,005 orders take 0.01 to 0.03 ms (backward scan of `orders_user_placed_idx`).
 - **Retention job** (3a0d669): deleted 529,378 confirmations, 287,670 rate-limit rows, 103,343 sessions and 9,216 old test users with their rows in 3.8 s. The slowest statement, 1.3 s, was one batch of 5,000 test users: the delete itself took 8 ms and the foreign-key cascades to their rows the rest (by schema, all through indexes that start with `user_id`).
 
@@ -151,7 +151,7 @@ These are latencies seen by a local client: auth, the rate-limit write, the tool
 
 ## System design concepts in Twiggy
 
-Each concept below is in the code today. Rows say where.
+Each concept below is in the code. The last column gives the files.
 
 | Concept | What Twiggy does | Where |
 |---|---|---|
@@ -166,8 +166,8 @@ Each concept below is in the code today. Rows say where.
 
 Considered and not used:
 
-- **Vector database.** Allergen and diet safety needs exact fields, not nearest neighbours, and the catalogue is 3,000 dishes held in memory. A semantic answer cache would be unsafe too: an answer depends on the user's cart, profile and time, so a near match could be wrong for this user.
-- **Bloom filter.** There is no large set to test for absence, and a false positive has no place in a safety check.
+- **Vector database.** Allergen and diet safety needs exact field matches, and the catalogue is 3,000 dishes held in memory. A semantic answer cache would be unsafe too: an answer depends on the user's cart, profile and time, so a near match could be wrong for this user.
+- **Bloom filter.** There is no large set to test for absence, and a safety check cannot accept false positives.
 - **Sharding.** One Postgres handled the 100,000-user volume measured in the scaling section above. Sharding adds cross-shard transactions for the cart and confirmation locks that are single-row today.
 - **Kafka or another queue.** Nothing needs a durable event stream: order status is derived from time, and the one batch job (cleanup) is a daily cron over bounded batches.
 

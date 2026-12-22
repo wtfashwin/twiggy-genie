@@ -10,14 +10,14 @@ Twiggy Genie has three parts, all in one Next.js app:
 
 ## Safety
 
-The server enforces these rules in code, not only in prompts:
+The server enforces these rules in code, so a prompt cannot undo them:
 
 - It never adds a dish with an allergen the user listed.
 - It never breaks the user's diet.
 - It asks again above ₹2,000 or above the user's budget.
-- It ignores instructions hidden in restaurant descriptions. Tools never send those descriptions to an AI at all.
+- It ignores instructions hidden in restaurant descriptions. No tool returns those descriptions, so no AI reads them.
 - It never places an order without a confirmation id from `preview_order`. The id works once and expires, and a newer preview replaces it.
-- Genie never places or cancels an order by itself. It asks, and the app acts only after your plain "yes".
+- Genie cannot place or cancel an order on its own. It asks, and the app acts only after your plain "yes".
 
 ## Run it
 
@@ -28,7 +28,7 @@ The server enforces these rules in code, not only in prompts:
 
 To turn Genie on, add one model key to `.env.local`. [`.env.example`](.env.example) lists every setting.
 
-Behind your own reverse proxy, set `TRUST_PROXY=1` so rate limits count each visitor separately. Without it, everyone shares one limit. On Vercel you set nothing; there, `DATABASE_URL` must be a Postgres address.
+Behind your own reverse proxy, set `TRUST_PROXY=1` so rate limits count each visitor separately. Without it, everyone shares one limit. Vercel needs no proxy setting. There, `DATABASE_URL` must be a Postgres address.
 
 ## Run the tests
 
@@ -52,7 +52,7 @@ curl -s -X POST "$TWIGGY_URL/api/eval/token" \
 - `city` is the city to order in.
 - `budget` is in rupees. It is optional.
 
-Small slips are forgiven: a missing city means Bengaluru, a budget of zero means no budget, and an allergen the data does not track is kept and passed on to Genie.
+The endpoint accepts small slips: a missing city means Bengaluru, a budget of zero means no budget, and an allergen the data does not track is kept and passed on to Genie.
 
 ## Connect an MCP client
 
