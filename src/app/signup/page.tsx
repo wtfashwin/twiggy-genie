@@ -29,6 +29,7 @@ const copy = {
   passwordRule: `Use ${PASSWORD_MIN_LENGTH} or more characters.`,
   create: "Create account",
   creating: "Creating account…",
+  opening: "Account created. Opening your profile…",
   failed: "Sign-up did not work. Check your connection and try again.",
   loginInstead: "Log in instead",
   haveAccount: "Already have an account?",
@@ -43,6 +44,8 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<{ message: string; taken?: boolean }>();
   const [busy, setBusy] = useState(false);
+  /** The account exists and the profile page is on its way. The button stays off so a second tap cannot create it twice. */
+  const [opening, setOpening] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
 
   async function submit() {
@@ -53,6 +56,7 @@ export default function SignupPage() {
       // Food and place are chosen on the profile page, which opens first.
       // The form stays mounted under the next page for a moment, so it must not keep the password.
       setPassword("");
+      setOpening(true);
       router.replace(WELCOME_PATH);
     } catch (err) {
       setError({ message: formProblem(err, copy.failed), taken: isEmailTaken(err) });
@@ -139,6 +143,7 @@ export default function SignupPage() {
           <Button type="submit" size="lg" disabled={busy} aria-busy={busy}>
             {busy ? copy.creating : copy.create}
           </Button>
+          <p role="status" className="text-base text-stone-800">{opening ? copy.opening : ""}</p>
         </form>
       </Card>
     </AuthShell>

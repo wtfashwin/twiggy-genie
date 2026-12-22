@@ -40,6 +40,8 @@ export const users = pgTable(
     index("users_eval_created_idx").on(t.createdAt).where(sql`${t.isEval}`),
     // Login looks the email up in lower case; a mixed-case row would be unreachable.
     check("users_email_lower_chk", sql`${t.email} is null or ${t.email} = lower(${t.email})`),
+    // A password needs an email to log in with. Test users have neither; future Google users have an email and no password.
+    check("users_password_needs_email_chk", sql`${t.passwordHash} is null or ${t.email} is not null`),
   ],
 );
 
@@ -159,6 +161,7 @@ export const dishes = pgTable(
     index("dishes_restaurant_idx").on(t.restaurantId),
     check("dishes_veg_type_chk", sql`${t.vegType} in (${literals(VEG_TYPES)})`),
     check("dishes_allergens_chk", sql`${t.allergens} <@ array[${literals(ALLERGENS)}]::text[]`),
+    check("dishes_price_chk", sql`${t.priceInr} >= 0`),
   ],
 );
 
@@ -205,7 +208,7 @@ export const cartItems = pgTable(
     qty: integer("qty").notNull(),
     addedAt: ts("added_at").notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.dishId] })],
+  (t) => [primaryKey({ columns: [t.userId, t.dishId] }), check("cart_items_qty_chk", sql`${t.qty} > 0`)],
 );
 
 export interface OrderLine {
@@ -258,7 +261,11 @@ export const confirmations = pgTable(
     orderId: text("order_id"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
-  (t) => [index("confirmations_user_created_idx").on(t.userId, t.createdAt), index("confirmations_expires_idx").on(t.expiresAt)],
+  (t) => [
+    index("confirmations_user_created_idx").on(t.userId, t.createdAt),
+    index("confirmations_expires_idx").on(t.expiresAt),
+    check("confirmations_total_chk", sql`${t.totalInr} >= 0`),
+  ],
 );
 
 export const orders = pgTable(
@@ -283,7 +290,11 @@ export const orders = pgTable(
     cancelReason: text("cancel_reason"),
     refundInr: integer("refund_inr"),
   },
-  (t) => [index("orders_user_placed_idx").on(t.userId, t.placedAt)],
+  (t) => [
+    index("orders_user_placed_idx").on(t.userId, t.placedAt),
+    check("orders_total_chk", sql`${t.totalInr} >= 0`),
+    check("orders_refund_chk", sql`${t.refundInr} is null or ${t.refundInr} >= 0`),
+  ],
 );
 
 export const toolCalls = pgTable(

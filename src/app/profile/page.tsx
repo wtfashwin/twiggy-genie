@@ -64,6 +64,8 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
   const savedRef = useFocusWhen<HTMLParagraphElement>(state.saved && !dirty);
   const deliver = me.profile.deliver_to;
   const welcome = showWelcome({ fromSignup: useSearchParams().get("welcome") === "1", savedHere, foodSet: me.profile.food_set });
+  /** Any edit makes an earlier "Saved" line untrue. */
+  const clearSaved = () => setState((s) => ({ ...s, saved: false }));
   const pending = pendingPickLabel(form.pick, form.city, blocked);
   useEffect(() => {
     if (window.location.hash === "#food") document.getElementById("food")?.scrollIntoView();
@@ -100,7 +102,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
         <h2 className="text-lg font-semibold">{copy.foodTitle}</h2>
         <FoodFields value={form} foodSet={me.profile.food_set} onChange={(next) => {
             setForm((f) => ({ ...f, ...next }));
-            setState((s) => ({ ...s, saved: false }));
+            clearSaved();
           }} />
       </Card>
       <Card className="grid grid-cols-[minmax(0,1fr)] gap-4 p-5 sm:p-6">
@@ -114,7 +116,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
         </div>
         <Button type="button" variant="secondary" size="lg" className="justify-self-start" aria-expanded={open} onClick={() => {
             setOpen((o) => !o);
-            setState((s) => ({ ...s, saved: false }));
+            clearSaved();
           }}>
           {open ? copy.closePicker : copy.change}
         </Button>
@@ -123,7 +125,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
             value={{ city: form.city, pick: form.pick, addressLine: form.addressLine }}
             onChange={(patch) => {
               setForm((f) => ({ ...f, ...patch }));
-              setState((s) => ({ ...s, saved: false }));
+              clearSaved();
             }}
             onBlocked={setBlocked}
             idleLine={form.city === base.city ? savedReach(me.profile) : undefined}

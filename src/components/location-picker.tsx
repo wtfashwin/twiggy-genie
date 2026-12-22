@@ -7,7 +7,7 @@ import { RESOLVE_DEBOUNCE_MS, SEARCH_QUERY_MIN, type City } from "@/core/constan
 import { parseCoords } from "@/core/coords";
 
 import { api, ApiError } from "./api";
-import { COORDS_HELP, coordsProblem, createLatest, ownPlace, pickLabel, requestPosition, searchKeyAction, type Pick, type Reach } from "./location-state";
+import { coordsHelp, coordsProblem, createLatest, ownPlace, pickLabel, requestPosition, searchKeyAction, type Pick, type Reach } from "./location-state";
 import { copy, IDLE_SEARCH, LocationPickerView, type Handlers, type SearchResult, type SearchState, type ViewState } from "./location-view";
 
 export { IDLE_SEARCH, LocationPickerView, type Handlers, type SearchState, type ViewState } from "./location-view";
@@ -50,6 +50,8 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
   const skip = !ownPlace(pick);
   const savedLine = pick === undefined && idleLine !== undefined && city === savedCity ? idleLine : undefined;
   const key = `${point.lat},${point.lng}`;
+  /** What a bad paste leaves in place, so its message can say so. */
+  const keptLabel = pick && ownPlace(pick) ? pickLabel(pick, city) : undefined;
   const outOfArea = isOutOfArea(settled, key, skip);
   useEffect(() => {
     onBlocked?.(outOfArea);
@@ -168,12 +170,12 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
     onCoords: (text) => {
       setGps("idle");
       setCoords(text);
-      if (coordsError) setCoordsError(coordsProblem(text));
+      if (coordsError) setCoordsError(coordsProblem(text, keptLabel));
     },
     onCoordsApply: () => {
       setGps("idle");
       const parsed = parseCoords(coords);
-      setCoordsError(parsed ? undefined : COORDS_HELP);
+      setCoordsError(parsed ? undefined : coordsHelp(keptLabel));
       if (parsed) choose({ source: "pasted", ...parsed });
       else {
         // The old pick stays, as on a failed GPS try: only the error shows.

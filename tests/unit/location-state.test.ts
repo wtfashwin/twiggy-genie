@@ -38,6 +38,8 @@ describe("helpers", () => {
     expect(coordsProblem("12.9716, 77.5946")).toBeUndefined();
     expect(coordsProblem("hello")).toMatch(/latitude/i);
     expect(coordsProblem("95, 10")).toMatch(/latitude/i);
+    expect(coordsProblem("hello", "Current location, Pune")).toBe("Type latitude and longitude, like 12.9716, 77.5946. Your earlier choice, Current location, Pune, is kept.");
+    expect(coordsProblem("12.9716, 77.5946", "Current location, Pune")).toBeUndefined();
   });
   it("maps geolocation error codes", () => {
     expect(geoFailure(1)).toBe("denied");

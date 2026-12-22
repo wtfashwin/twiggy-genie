@@ -21,12 +21,13 @@ vi.mock("@/core/constants", async (importOriginal) => ({ ...(await importOrigina
 
 import { api } from "@/components/api";
 import { LocationPicker } from "@/components/location-picker";
+import type { Pick } from "@/components/location-state";
 import type { Handlers, ViewState } from "@/components/location-view";
 
 const onChange = vi.fn();
-function render(): { on: Handlers; state: ViewState } {
+function render(pick?: Pick): { on: Handlers; state: ViewState } {
   hooks.at = 0;
-  const el = LocationPicker({ value: { city: "Bengaluru", pick: undefined, addressLine: "" }, onChange }) as unknown as { props: { on: Handlers; state: ViewState } };
+  const el = LocationPicker({ value: { city: "Bengaluru", pick, addressLine: "" }, onChange }) as unknown as { props: { on: Handlers; state: ViewState } };
   return el.props;
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -73,5 +74,28 @@ describe("a late reply never beats a newer choice", () => {
 describe("the city-centre default", () => {
   it("asks the server nothing: its reach state stays idle", () => {
     expect(render().state.reach).toEqual({ kind: "idle" });
+  });
+});
+
+describe("a failed paste of coordinates", () => {
+  const earlier: Pick = { source: "search", lat: 12.97, lng: 77.64, label: "Indiranagar" };
+
+  it("keeps the earlier pick and says so", () => {
+    render(earlier);
+    render(earlier).on.onCoords("hello");
+    render(earlier).on.onCoordsApply();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(render(earlier).state.coordsError).toBe("Type latitude and longitude, like 12.9716, 77.5946. Your earlier choice, Indiranagar, is kept.");
+  });
+
+  it("keeps saying so while the user edits, and says nothing about a kept choice when there was none", () => {
+    render(earlier).on.onCoords("hello");
+    render(earlier).on.onCoordsApply();
+    render(earlier).on.onCoords("hello 2");
+    expect(render(earlier).state.coordsError).toContain("is kept");
+    hooks.slots = [];
+    render().on.onCoords("hello");
+    render().on.onCoordsApply();
+    expect(render().state.coordsError).toBe("Type latitude and longitude, like 12.9716, 77.5946.");
   });
 });

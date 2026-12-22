@@ -57,8 +57,11 @@ export function pickBody(pick: Pick | undefined): { location?: Pick } {
 
 export const COORDS_HELP = "Type latitude and longitude, like 12.9716, 77.5946.";
 
-export function coordsProblem(text: string): string | undefined {
-  return text.trim() === "" || parseCoords(text) ? undefined : COORDS_HELP;
+/** `keptLabel` is the earlier pick, which a bad paste leaves in place; the message says so. */
+export const coordsHelp = (keptLabel?: string): string => (keptLabel ? `${COORDS_HELP} Your earlier choice, ${keptLabel}, is kept.` : COORDS_HELP);
+
+export function coordsProblem(text: string, keptLabel?: string): string | undefined {
+  return text.trim() === "" || parseCoords(text) ? undefined : coordsHelp(keptLabel);
 }
 
 /** GeolocationPositionError.code: 1 denied, 2 unavailable, 3 timeout. */
