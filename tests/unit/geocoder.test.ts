@@ -172,4 +172,34 @@ describe("geocoder proxy", () => {
     expect(await searchPlaces(query())).toEqual({ providerOk: false, results: [] });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  describe("oversized answers", () => {
+    const CHUNK = "x".repeat(10_000);
+    /** A body that never ends. `pulled` counts how many chunks the reader asked for. */
+    const endless = (headers: Record<string, string> = {}) => {
+      const seen = { pulled: 0 };
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          seen.pulled++;
+          controller.enqueue(new TextEncoder().encode(CHUNK));
+        },
+      });
+      return { seen, res: new Response(body, { status: 200, headers }) };
+    };
+
+    it("stops reading a body that never ends, and counts it as a failure", async () => {
+      const { seen, res } = endless();
+      fetchMock.mockResolvedValue(res);
+      expect(await searchPlaces(query())).toEqual({ results: [], providerOk: false });
+      // 100,000 characters is 10 chunks; a little read-ahead is fine, reading on forever is not.
+      expect(seen.pulled).toBeLessThan(20);
+    });
+
+    it("refuses on the content-length header without reading the body", async () => {
+      const { seen, res } = endless({ "content-length": "5000000" });
+      fetchMock.mockResolvedValue(res);
+      expect(await searchPlaces(query())).toEqual({ results: [], providerOk: false });
+      expect(seen.pulled).toBeLessThan(3);
+    });
+  });
 });

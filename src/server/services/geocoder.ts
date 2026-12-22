@@ -87,6 +87,25 @@ function parse(body: unknown, query: PlaceQuery): Place[] {
   return sorted.filter((p) => !seen.has(p.label.toLowerCase()) && seen.add(p.label.toLowerCase())).slice(0, MAX_RESULTS);
 }
 
+/** The body as text, or null when it is longer than MAX_BODY_CHARS. Stops reading at the cap, so memory stays bounded. */
+async function readCapped(res: Response): Promise<string | null> {
+  const declared = Number(res.headers.get("content-length"));
+  if (declared > MAX_BODY_CHARS * 4) return null; // up to 4 bytes per character
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    text += decoder.decode(value, { stream: true });
+    if (text.length > MAX_BODY_CHARS) {
+      await reader.cancel();
+      return null;
+    }
+  }
+}
+
 const keyOf = (q: string, city: City) => `${q.trim().toLowerCase()}|${city}`;
 
 /** True when searchPlaces would answer from memory, so the caller need not spend shared provider quota. O(1). */
@@ -126,8 +145,8 @@ export async function searchPlaces(query: PlaceQuery): Promise<PlaceSearch> {
   try {
     const res = await fetch(url, { headers: { "user-agent": geocoder.userAgent }, signal: AbortSignal.timeout(geocoder.timeoutMs) });
     if (!res.ok) return noteFailure(now);
-    const text = await res.text();
-    if (text.length > MAX_BODY_CHARS) return noteFailure(now);
+    const text = await readCapped(res);
+    if (text === null) return noteFailure(now);
     const results = parse(JSON.parse(text), query);
     const search = { results, providerOk: true };
     // Only an empty answer gets the short "nothing found" memory; a real answer is kept for the full TTL.
