@@ -70,6 +70,9 @@ describe("user B never sees or changes user A", () => {
     expect(await (await profile.GET(req("/api/profile", { cookie: alice.cookie }))).json()).toEqual(before);
     expect(await (await profile.GET(req("/api/profile", { token: alice.token }))).json()).toEqual(before);
     expect(await (await profile.GET(req("/api/profile", { cookie: bob.cookie }))).json()).toMatchObject({ diet: "veg", city: "Mumbai" });
+    // Usuals come from past orders: Alice has one, Bob must not inherit it.
+    expect(((await (await profile.GET(req("/api/profile", { cookie: alice.cookie }))).json()) as { usuals: unknown[] }).usuals).toHaveLength(1);
+    expect(((await (await profile.GET(req("/api/profile", { cookie: bob.cookie }))).json()) as { usuals: unknown[] }).usuals).toEqual([]);
 
     expect(((await (await cart.GET(req("/api/cart", { cookie: bob.cookie }))).json()) as CartView).items).toEqual([]);
     expect(((await (await cart.GET(req("/api/cart", { cookie: alice.cookie }))).json()) as CartView).items).toHaveLength(1);
