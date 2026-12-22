@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { computeEta, haversineKm, travelMinutes } from "@/core/eta";
 import { computeTotals, describeReconfirm, reconfirmReasons } from "@/core/pricing";
 import { DEFAULT_RULES } from "@/core/rules";
-import { buildSchedule, deriveStatus, msUntilNextChange } from "@/core/simulator";
+import { MIN_DELIVERY_MINUTES, buildSchedule, deriveStatus, msUntilNextChange } from "@/core/simulator";
 
 const PER_KM = DEFAULT_RULES.travelMinutesPerKm;
 const HIGH = DEFAULT_RULES.highValueThresholdInr;
@@ -26,6 +26,14 @@ describe("eta", () => {
     expect(eta.distanceKm).toBe(2);
     expect(eta.travelMinutes).toBe(7);
     expect(eta.totalMinutes).toBe(32);
+  });
+});
+
+describe("eta floor", () => {
+  it("never quotes less than the lifecycle needs", () => {
+    const here = { lat: 0, lng: 0 };
+    expect(computeEta([1], here, here, PER_KM).totalMinutes).toBe(MIN_DELIVERY_MINUTES);
+    expect(computeEta([], here, here, PER_KM).totalMinutes).toBe(MIN_DELIVERY_MINUTES);
   });
 });
 
@@ -100,4 +108,22 @@ describe("simulator", () => {
     expect(derived.timeline.map((t) => t.status)).toEqual(["PLACED", "ACCEPTED", "PREPARING", "CANCELLED"]);
     expect(derived.canCancel).toBe(false);
   });
+});
+
+describe("simulator boundaries", () => {
+  const placed = new Date("2026-12-21T12:00:00.000Z");
+  const quote = (prep: number, travel: number) => Math.max(prep + travel, MIN_DELIVERY_MINUTES); // what computeEta quotes
+
+  it.each([0, 1, 2, 3, 5].flatMap((p) => [0, 1, 2, 9].map((t) => [p, t] as const)))(
+    "prep %i, travel %i: states strictly increase and delivery equals the quote",
+    (prep, travel) => {
+      const s = buildSchedule(placed, prep, travel, 60);
+      const times = [s.placedAt, s.acceptedAt, s.preparingAt, s.outForDeliveryAt, s.deliveredAt].map((t) => Date.parse(t));
+      for (let i = 1; i < times.length; i++) expect(times[i]! - times[i - 1]!).toBeGreaterThanOrEqual(60_000);
+      expect((times[4]! - times[0]!) / 60_000).toBe(quote(prep, travel));
+      for (let i = 0; i < times.length; i++) {
+        expect(deriveStatus(s, new Date(times[i]!)).timeline.length).toBe(i + 1);
+      }
+    },
+  );
 });

@@ -5,7 +5,7 @@ import { getDb } from "@/server/db/client";
 import { addToCart } from "@/server/services/cart";
 import { getCatalogue } from "@/server/services/catalogue";
 import { placeOrder, previewOrder } from "@/server/services/checkout";
-import { cancelOrder } from "@/server/services/orders";
+import { cancelOrder, findOrder, orderView } from "@/server/services/orders";
 import { issueApiToken, verifyApiToken } from "@/server/services/tokens";
 
 import { mintToken, setupDb } from "./helpers";
@@ -64,6 +64,17 @@ describe("live order tracking (SSE)", () => {
     const text = await readEvents(token, orderId);
     for (const status of ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]) expect(text).toContain(`"status":"${status}"`);
     expect(text).toMatch(/event: end\ndata: {"status":"DELIVERED"}/);
+  });
+
+  it("delivers exactly at the quoted ETA with every state a minute apart or more", async () => {
+    const { userId, orderId } = await placed();
+    const order = await findOrder(userId, orderId);
+    const { schedule } = order;
+    const minute = schedule.secondsPerSimMinute * 1000;
+    const times = [schedule.placedAt, schedule.acceptedAt, schedule.preparingAt, schedule.outForDeliveryAt, schedule.deliveredAt].map((t) => Date.parse(t));
+    expect(times[4]! - times[0]!).toBe(order.etaMinutes * minute);
+    for (let i = 1; i < times.length; i++) expect(times[i]! - times[i - 1]!).toBeGreaterThanOrEqual(minute);
+    expect(orderView(order, new Date(times[4]!)).timeline.map((t) => t.status)).toEqual(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]);
   });
 
   it("notices a cancellation made elsewhere within the re-check interval", async () => {

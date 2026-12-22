@@ -1,3 +1,5 @@
+import { MIN_DELIVERY_MINUTES } from "./simulator";
+
 export interface LatLng {
   lat: number;
   lng: number;
@@ -31,7 +33,7 @@ export interface EtaBreakdown {
   distanceKm: number;
 }
 
-/** Delivery ETA = prep time + distance-based travel time. One function for search, preview and tracking. */
+/** Delivery ETA = prep time + distance-based travel time, floored so every lifecycle state gets a minute. One function for search, preview and tracking. */
 export function computeEta(prepMinutes: readonly number[], from: LatLng, to: LatLng, minutesPerKm: number): EtaBreakdown {
   const prep = prepMinutes.length > 0 ? Math.max(...prepMinutes) : 0;
   const distance = haversineKm(from, to);
@@ -39,7 +41,7 @@ export function computeEta(prepMinutes: readonly number[], from: LatLng, to: Lat
   return {
     prepMinutes: prep,
     travelMinutes: travel,
-    totalMinutes: prep + travel,
+    totalMinutes: Math.max(prep + travel, MIN_DELIVERY_MINUTES),
     distanceKm: Math.round(distance * 10) / 10,
   };
 }

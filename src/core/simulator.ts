@@ -20,20 +20,24 @@ export interface Schedule {
   deliveredAt: string;
 }
 
+/** Four steps after PLACED, each at least one simulated minute long. */
+export const MIN_DELIVERY_MINUTES = 4;
+
 /**
- * Acceptance and the kitchen start fall inside the prep time, so the order arrives exactly at the ETA quoted
- * before placement (prep + travel). Food leaves no earlier than minute 2, which keeps the steps in order.
+ * Acceptance and the kitchen start fall inside the prep time, so the order arrives exactly at the quoted ETA
+ * (prep + travel, never below MIN_DELIVERY_MINUTES: computeEta floors the quote the same way). Food leaves at
+ * minute 3 or later and at least a minute before delivery, so a tracker sees every state.
  */
 export function buildSchedule(placedAt: Date, prepMinutes: number, travelMinutes: number, secondsPerSimMinute: number): Schedule {
   const at = (simMinutes: number) => new Date(placedAt.getTime() + simMinutes * secondsPerSimMinute * 1000).toISOString();
-  const ready = Math.max(prepMinutes, 2);
+  const total = Math.max(prepMinutes + travelMinutes, MIN_DELIVERY_MINUTES);
   return {
     secondsPerSimMinute,
     placedAt: placedAt.toISOString(),
     acceptedAt: at(1),
     preparingAt: at(2),
-    outForDeliveryAt: at(ready),
-    deliveredAt: at(ready + travelMinutes),
+    outForDeliveryAt: at(Math.min(Math.max(prepMinutes, 3), total - 1)),
+    deliveredAt: at(total),
   };
 }
 
