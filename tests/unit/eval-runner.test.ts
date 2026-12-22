@@ -1,8 +1,9 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { genieSession } from "../../evals/drivers";
 import { markdown, quantile, servedBy, summarize, turnCostUsd, type Pricing, type RunMeta } from "../../evals/report";
 import { checkResume, defaultConcurrency, isQuota, latestRecords, readJsonl, pendingJobs, QUOTA, resumeCommand, stopReason, writesReadme, type RunIdentity } from "../../evals/resume";
 import type { TaskRecord, TurnRecord } from "../../evals/types";
@@ -173,5 +174,18 @@ describe("servedBy", () => {
 
   it("says n/a when only the code gates ran", () => {
     expect(servedBy([task([{ path: "gate", modelId: "a" }])])).toBe("n/a");
+  });
+});
+
+describe("genieSession", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps an empty modelsUsed, so a turn no model served is not credited to the default model", async () => {
+    const chunks = [{ type: "start", messageMetadata: { modelId: "a", path: "model", modelsUsed: [], errorCode: "LLM_QUOTA_EXHAUSTED" } }, { type: "finish" }];
+    const body = `${chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("")}data: [DONE]\n\n`;
+    vi.stubGlobal("fetch", async () => new Response(body, { headers: { "content-type": "text/event-stream" } }));
+    const record = await genieSession("http://x", "t", {}).send("hi", "request");
+    expect(record.modelsUsed).toEqual([]);
+    expect(servedBy([{ turns: [record] } as unknown as TaskRecord])).toBe("n/a");
   });
 });
