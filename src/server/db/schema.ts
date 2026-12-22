@@ -103,7 +103,7 @@ export const apiTokens = pgTable(
     lastUsedAt: ts("last_used_at"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
-  (t) => [index("api_tokens_user_idx").on(t.userId)],
+  (t) => [index("api_tokens_user_idx").on(t.userId), index("api_tokens_expires_idx").on(t.expiresAt)],
 );
 
 export const restaurants = pgTable(

@@ -29,6 +29,13 @@
       "when": 1797945636628,
       "tag": "0003_profile_location_and_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797946769122,
+      "tag": "0004_api_tokens_expires",
+      "breakpoints": true
     }
   ]
 }

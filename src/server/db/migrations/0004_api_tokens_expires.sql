@@ -1,0 +1,1 @@
+CREATE INDEX "api_tokens_expires_idx" ON "api_tokens" USING btree ("expires_at");
