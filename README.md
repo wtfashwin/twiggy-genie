@@ -98,3 +98,7 @@ _No scenario run recorded yet._
 - [docs/RUBRIC.md](docs/RUBRIC.md): which test proves each scored item.
 - [docs/REFERENCE.md](docs/REFERENCE.md): tools, settings, limits, the accounts and profile API, security and privacy.
 - [docs/specs/M1.md](docs/specs/M1.md): what the accounts and profile milestone built, and the test behind each check.
+
+## For AI agents
+
+Read `/llms.txt` on the running site: it says what Twiggy is, how to get a token and which tools exist. Connect an assistant to `POST /mcp` with `Authorization: Bearer <token>`. `/robots.txt` and `/sitemap.xml` list what crawlers may read.

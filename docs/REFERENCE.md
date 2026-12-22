@@ -405,3 +405,10 @@ Runner behaviour (`evals/run.ts`, `evals/report.ts`, `evals/resume.ts`, `evals/o
 Both agents get the same step budget and turn limit (`GENIE_MAX_STEPS`, `GENIE_TURN_TIMEOUT_SECONDS`). A turn that hits the limit or ends in an error is recorded as a failed turn with its error, not retried, and its task does not count as a success. Whether an intent can be fulfilled at all is decided from the raw catalogue, not from our search. Results are written to `evals/results/`.
 
 Multi-turn scenarios (`pnpm eval --suite scenarios`): "make it two", a swap for something less spicy, a removal, an edit after the preview, a Hinglish yes, the second confirmation above ₹2,000, a cancellation and "where's my order". Each is judged on the same checks plus the final cart and order. A turn retried after a server error or rate limit is sent again, so a retry can repeat an edit; the run log marks every error.
+
+## For AI agents and crawlers
+
+- `/llms.txt` (route `src/app/llms.txt/route.ts`, text in `src/server/llms.ts`) follows llmstxt.org and is served as `text/markdown; charset=utf-8`. It is built per request: the origin from the request headers, cities from `src/core/constants.ts`, restaurant and dish counts from the catalogue, the radius and order rules from config, tool names and titles from `MCP_TOOL_TITLES` in `src/server/mcp/server.ts` (the same list the server registers from), and the rules text from `serverInstructions`.
+- `src/app/robots.ts` allows every crawler on the public pages and disallows `/api/`, `/mcp` and the signed-in pages. `src/app/sitemap.ts` lists the public pages. Both read `src/server/public-site.ts` and use the request origin.
+- These are public GETs. BotID stays only on the two auth POST routes. The files hold no tokens, keys or user data.
+- `tests/integration/llms-txt.test.ts` compares `/llms.txt` against the real `tools/list`, so a new tool that is missing from it fails the suite.
