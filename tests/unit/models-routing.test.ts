@@ -1,0 +1,142 @@
+import { createGroq } from "@ai-sdk/groq";
+import { APICallError, generateText, simulateReadableStream, streamText } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { chainModels, type ResolvedModel } from "@/server/agent/models";
+
+const usage = {
+  inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 5, text: 5, reasoning: undefined },
+};
+const say = (text: string) => [
+  { type: "text-start" as const, id: "t" },
+  { type: "text-delta" as const, id: "t", delta: text },
+  { type: "text-end" as const, id: "t" },
+  { type: "finish" as const, finishReason: { unified: "stop" as const, raw: undefined }, usage },
+];
+
+const limit = (headers: Record<string, string>, message = "Rate limit reached for tokens per minute (TPM)") =>
+  new APICallError({ message, url: "https://groq.test", requestBodyValues: {}, statusCode: 429, responseHeaders: headers, isRetryable: true });
+
+let seq = 0;
+/** A model that plays one scripted step per request: a response, or an error thrown before any output. */
+function scripted(name: string, steps: (string | APICallError)[]) {
+  const calls: unknown[] = [];
+  const model = new MockLanguageModelV4({
+    doStream: async (options) => {
+      const step = steps[calls.length] ?? "Done.";
+      calls.push(options);
+      if (step instanceof APICallError) throw step;
+      return { stream: simulateReadableStream({ chunks: say(step), initialDelayInMs: null, chunkDelayInMs: null }) };
+    },
+  });
+  return { slot: { id: `mock:${name}-${++seq}`, provider: "groq", model } as ResolvedModel, calls };
+}
+
+const ask = (chain: ResolvedModel, abortSignal?: AbortSignal) => streamText({ model: chain.model, prompt: "hi", abortSignal });
+
+beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+afterEach(() => vi.useRealTimers());
+
+describe("per-minute 429 routing", () => {
+  it("serves a per-minute 429 on A from B at once, with no wait and no SDK retry", async () => {
+    const a = scripted("a", [limit({ "retry-after": "40" })]);
+    const b = scripted("b", ["From B."]);
+    const chain = chainModels([a.slot, b.slot]);
+    // Fake timers never advance: a 20-60 s SDK wait or any chain wait would hang this await.
+    expect(await ask(chain).text).toBe("From B.");
+    expect(a.calls).toHaveLength(1);
+    expect(b.calls).toHaveLength(1);
+    expect(chain.chain!.served()).toBe(b.slot.id);
+  });
+
+  it("keeps the cooling model out of later requests until its cooldown ends", async () => {
+    const a = scripted("a", [limit({ "retry-after": "10" }), "A again."]);
+    const b = scripted("b", ["B one.", "B two."]);
+    const chain = chainModels([a.slot, b.slot]);
+    await ask(chain).text;
+    expect(await ask(chain).text).toBe("B two.");
+    expect(a.calls).toHaveLength(1);
+    vi.advanceTimersByTime(10_000);
+    expect(await ask(chain).text).toBe("A again.");
+  });
+
+  it("names a per-minute limit by message when there is no retry-after", async () => {
+    const a = scripted("a", [limit({}, "Rate limit reached: 8000 TPM")]);
+    const b = scripted("b", ["From B."]);
+    expect(await ask(chainModels([a.slot, b.slot])).text).toBe("From B.");
+  });
+
+  it("waits for the earliest cooldown when every model is cooling", async () => {
+    const a = scripted("a", [limit({ "retry-after": "30" }), "A back."]);
+    const b = scripted("b", [limit({ "retry-after": "12" }), "B back."]);
+    const chain = chainModels([a.slot, b.slot]);
+    const result = ask(chain).text;
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(b.calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await result).toBe("B back.");
+    expect(a.calls).toHaveLength(1);
+    expect(b.calls).toHaveLength(2);
+  });
+
+  it("rejects promptly when aborted during that wait", async () => {
+    const a = scripted("a", [limit({ "retry-after": "30" })]);
+    const controller = new AbortController();
+    const result = ask(chainModels([a.slot]), controller.signal).text;
+    const settled = expect(result).rejects.toBeDefined();
+    await vi.advanceTimersByTimeAsync(1_000);
+    controller.abort(new Error("deadline"));
+    await settled;
+    expect(a.calls).toHaveLength(1);
+  });
+
+  it("still ends in the quota error when every model is out for the day", async () => {
+    const a = scripted("a", [limit({ "retry-after": "7200" }, "per day")]);
+    const errors: unknown[] = [];
+    await streamText({ model: chainModels([a.slot]).model, prompt: "hi", onError: ({ error }) => void errors.push(error) }).consumeStream();
+    expect(errors).toMatchObject([{ code: "LLM_QUOTA_EXHAUSTED" }]);
+  });
+
+  it("lists every model that served, in order and distinct", async () => {
+    const a = scripted("a", ["One.", limit({ "retry-after": "10" })]);
+    const b = scripted("b", ["Two.", "Three."]);
+    const chain = chainModels([a.slot, b.slot]);
+    expect(chain.chain!.servedModels()).toEqual([]);
+    await ask(chain).text;
+    await ask(chain).text;
+    await ask(chain).text;
+    expect(chain.chain!.servedModels()).toEqual([a.slot.id, b.slot.id]);
+  });
+});
+
+describe("per-model call options", () => {
+  const bodies: Record<string, unknown>[] = [];
+  const groq = createGroq({
+    apiKey: "test",
+    fetch: async (_url, init) => {
+      bodies.push(JSON.parse(String(init!.body)));
+      return new Response(
+        JSON.stringify({ id: "x", created: 1, model: "m", choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }),
+        { headers: { "content-type": "application/json" } },
+      );
+    },
+  });
+  const slot = (name: string) => ({ id: `groq:${name}`, provider: "groq", model: groq(name) }) as ResolvedModel;
+
+  it("sends reasoning_effort low to gpt-oss, none to qwen, and never max_tokens", async () => {
+    bodies.length = 0;
+    await generateText({ model: chainModels([slot("openai/gpt-oss-20b")]).model, prompt: "hi" });
+    await generateText({ model: chainModels([slot("qwen/qwen3.8-27b")]).model, prompt: "hi" });
+    expect(bodies[0]).toMatchObject({ model: "openai/gpt-oss-20b", reasoning_effort: "low" });
+    expect(bodies[1]).not.toHaveProperty("reasoning_effort");
+    for (const body of bodies) expect(body).not.toHaveProperty("max_tokens");
+  });
+
+  it("keeps an effort the caller set", async () => {
+    bodies.length = 0;
+    await generateText({ model: chainModels([slot("openai/gpt-oss-120b")]).model, prompt: "hi", providerOptions: { groq: { reasoningEffort: "high" } } });
+    expect(bodies[0]).toMatchObject({ reasoning_effort: "high" });
+  });
+});

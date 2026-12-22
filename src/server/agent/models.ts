@@ -27,8 +27,8 @@ export interface ResolvedModel {
   id: string;
   provider: Provider;
   model: LanguageModel;
-  /** Set on a model chain: which model served the latest request, and how long until any can serve again. */
-  chain?: { served(): string; exhaustedFor(): number | undefined };
+  /** Set on a model chain: the model that served the latest request, every distinct model that served this chain's requests in order, and how long until any can serve again. */
+  chain?: { served(): string; servedModels(): string[]; exhaustedFor(): number | undefined };
 }
 
 export function defaultModelId(): string {
@@ -65,6 +65,8 @@ const SDK_MAX_WAIT_SECONDS = 60;
 // Per server instance and only a hint: a cold instance learns the same from its first 429.
 const exhaustedUntil = new Map<string, number>();
 const remaining = new Map<string, number>();
+/** Per-minute bucket cooldowns: a model is skipped until then. */
+const coolingUntil = new Map<string, number>();
 
 /** Provider-reported requests left today for a model, from its latest response. */
 export function requestsLeft(id: string): number | undefined {
@@ -87,37 +89,88 @@ function dailyQuotaWait(error: unknown): number | undefined {
 }
 
 type ModelV4 = Parameters<NonNullable<LanguageModelMiddleware["wrapStream"]>>[0]["model"];
+type CallParams = Parameters<ModelV4["doGenerate"]>[0];
+
+/** Per-minute (token or request bucket) limits clear within a minute: seconds to wait, else undefined. */
+function perMinuteWait(error: unknown): number | undefined {
+  if (!APICallError.isInstance(error) || error.statusCode !== 429) return undefined;
+  const retryAfter = Number.parseFloat(error.responseHeaders?.["retry-after"] ?? "");
+  if (retryAfter <= SDK_MAX_WAIT_SECONDS || /per minute|\b[TR]PM\b/i.test(error.message)) return Math.max(1, retryAfter || 0);
+  return undefined;
+}
+
+/** gpt-oss spends most of its tokens thinking and the free tier bills by the minute, so default it to low effort. */
+function withReasoning(id: string, params: CallParams): CallParams {
+  if (!id.startsWith("groq:openai/gpt-oss") || params.providerOptions?.groq?.reasoningEffort !== undefined) return params;
+  return { ...params, providerOptions: { ...params.providerOptions, groq: { ...params.providerOptions?.groq, reasoningEffort: "low" } } };
+}
+
+const MAX_RATE_LIMITS_PER_CALL = 8;
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 /**
- * One model that sends every request to the first of `slots` not known to be out of quota.
- * A daily-quota 429 produced no output, so the same request goes to the next slot and nothing
- * runs twice. Short 429s pass through unchanged: the SDK waits and retries the same model.
+ * One model that sends every request to the first of `slots` that is neither out of daily quota
+ * nor cooling from a per-minute limit. A 429 produced no output, so the same request goes to the
+ * next slot and nothing runs twice. When every slot is cooling the call waits for the earliest
+ * cooldown. The chain swallows these 429s, so the SDK's own retry never waits on them.
  */
 export function chainModels(slots: ResolvedModel[]): ResolvedModel {
   let served = slots[0]!.id;
+  const servedModels: string[] = [];
   const exhaustedFor = () => {
     const waits = slots.map((s) => secondsLeft(s.id));
     return waits.every((w) => w > 0) ? Math.min(...waits) : undefined;
   };
-  async function route<R extends { response?: { headers?: Record<string, string | undefined> } }>(call: (model: ModelV4) => PromiseLike<R>): Promise<R> {
-    for (const slot of slots) {
-      if (secondsLeft(slot.id) > 0) continue;
+  async function route<R extends { response?: { headers?: Record<string, string | undefined> } }>(
+    params: CallParams,
+    call: (model: ModelV4, params: CallParams) => PromiseLike<R>,
+  ): Promise<R> {
+    for (let limited = 0; ; ) {
+      const open = slots.filter((s) => secondsLeft(s.id) <= 0);
+      const ready = open.find((s) => (coolingUntil.get(s.id) ?? 0) <= Date.now());
+      if (!ready) {
+        if (open.length === 0) break;
+        await sleep(Math.min(...open.map((s) => coolingUntil.get(s.id)! - Date.now())), params.abortSignal);
+        continue;
+      }
       try {
-        const result = await call(slot.model as ModelV4);
-        served = slot.id;
+        const result = await call(ready.model as ModelV4, withReasoning(ready.id, params));
+        served = ready.id;
+        if (!servedModels.includes(ready.id)) servedModels.push(ready.id);
         const headers = result.response?.headers;
         const header = headers?.["x-ratelimit-remaining-requests"];
         if (header !== undefined && !Number.isNaN(Number(header))) {
-          remaining.set(slot.id, Number(header));
+          remaining.set(ready.id, Number(header));
           // Out of requests until the provider's reset time (1 h when it gives none).
-          if (Number(header) === 0) exhaustedUntil.set(slot.id, Date.now() + 1000 * (durationSeconds(headers?.["x-ratelimit-reset-requests"] ?? "") || DAILY_LIMIT_FALLBACK_SECONDS));
+          if (Number(header) === 0) exhaustedUntil.set(ready.id, Date.now() + 1000 * (durationSeconds(headers?.["x-ratelimit-reset-requests"] ?? "") || DAILY_LIMIT_FALLBACK_SECONDS));
         }
         return result;
       } catch (error) {
-        const wait = dailyQuotaWait(error);
-        if (wait === undefined) throw error;
-        remaining.set(slot.id, 0);
-        exhaustedUntil.set(slot.id, Date.now() + wait * 1000);
+        const daily = dailyQuotaWait(error);
+        const minute = daily === undefined ? perMinuteWait(error) : undefined;
+        if (daily === undefined && minute === undefined) throw error;
+        if (daily !== undefined) {
+          remaining.set(ready.id, 0);
+          exhaustedUntil.set(ready.id, Date.now() + daily * 1000);
+        } else {
+          coolingUntil.set(ready.id, Date.now() + minute! * 1000);
+          // A bucket that never refills ends in the provider's own error, not an endless loop.
+          if (++limited > MAX_RATE_LIMITS_PER_CALL) throw error;
+        }
       }
     }
     throw new DomainError("LLM_QUOTA_EXHAUSTED", "Genie's free model quota is used up for now.", { details: { retry_after_seconds: exhaustedFor() ?? DAILY_LIMIT_FALLBACK_SECONDS } });
@@ -126,11 +179,11 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
     model: slots[0]!.model as ModelV4,
     middleware: {
       specificationVersion: "v4",
-      wrapGenerate: ({ params }) => route((m) => m.doGenerate(params)),
-      wrapStream: ({ params }) => route((m) => m.doStream(params)),
+      wrapGenerate: ({ params }) => route(params, (m, p) => m.doGenerate(p)),
+      wrapStream: ({ params }) => route(params, (m, p) => m.doStream(p)),
     },
   });
-  return { id: slots[0]!.id, provider: slots[0]!.provider, model, chain: { served: () => served, exhaustedFor } };
+  return { id: slots[0]!.id, provider: slots[0]!.provider, model, chain: { served: () => served, servedModels: () => [...servedModels], exhaustedFor } };
 }
 
 /** The model for a turn. A pinned id (a client that chose its model) gets no fallbacks. */
