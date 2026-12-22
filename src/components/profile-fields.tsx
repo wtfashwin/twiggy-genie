@@ -170,7 +170,10 @@ export function FoodFields({
             autoComplete="off"
             spellCheck={false}
             aria-describedby="custom-allergy-hint"
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              setMessage({ at: "" });
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();

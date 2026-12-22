@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { api } from "@/components/api";
 import { AuthShell } from "@/components/auth-shell";
@@ -43,6 +43,7 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<{ message: string; taken?: boolean }>();
   const [busy, setBusy] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
 
   async function submit() {
     setBusy(true);
@@ -91,6 +92,7 @@ export default function SignupPage() {
             <div className="grid gap-1.5">
               <Field label={copy.email}>
                 <Input
+                  ref={emailRef}
                   type="email"
                   required
                   value={email}
@@ -115,6 +117,7 @@ export default function SignupPage() {
                       onClick={() => {
                         setEmail(emailFix);
                         setEmailFix(undefined);
+                        emailRef.current?.focus();
                       }}
                     >
                       {copy.useFix(emailFix)}

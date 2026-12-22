@@ -174,8 +174,8 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
       setCoordsError(parsed ? undefined : COORDS_HELP);
       if (parsed) choose({ source: "pasted", ...parsed });
       else {
+        // The old pick stays, as on a failed GPS try: only the error shows.
         gpsSeq.current.invalidate();
-        onChange({ pick: undefined });
         coordsRef.current?.focus();
       }
     },

@@ -13,8 +13,12 @@
 }
 
 /* A focused field and the hint under it stay above the sticky save bar. */
+:root {
+  --save-bar-h: 6rem;
+}
+
 html {
-  scroll-padding-bottom: 8rem;
+  scroll-padding-bottom: calc(var(--save-bar-h) + 2rem + env(safe-area-inset-bottom));
 }
 
 body {

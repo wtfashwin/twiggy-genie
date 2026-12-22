@@ -278,7 +278,7 @@ function Chat({ me }: { me: Me }) {
                 }
               }}
               placeholder="e.g. paneer biryani"
-              className="max-h-32 min-h-11 w-full resize-none rounded-lg border border-stone-500 px-3 py-2 text-base focus:border-orange-700 focus:ring-2 focus:ring-orange-700/30 focus:outline-none"
+              className="max-h-32 min-h-11 w-full resize-none rounded-lg border border-stone-500 px-3 py-2 text-base placeholder:text-stone-600 focus:border-orange-700 focus:ring-2 focus:ring-orange-700/30 focus:outline-none"
             />
           </div>
           {voice.canListen && (
@@ -340,7 +340,7 @@ function Chat({ me }: { me: Me }) {
         <Card className="px-4 py-3 text-base text-stone-600">
           <div className="flex items-center justify-between">
             <h2 className="font-medium text-stone-900">Your profile</h2>
-            <Link href="/profile" className="inline-flex min-h-11 items-center text-base text-orange-700 underline-offset-2 hover:underline">
+            <Link href="/profile" className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-base text-orange-700 underline-offset-2 hover:underline">
               Edit
             </Link>
           </div>

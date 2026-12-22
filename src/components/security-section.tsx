@@ -9,7 +9,7 @@ import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
 import { api, ApiError } from "./api";
 import { PasswordField } from "./password-input";
 import { Button, Card, ErrorNote } from "./ui";
-import { useFocusWhen, useRefocusOnClose } from "./use-focus";
+import { ErrorRegion, useFocusWhen, useRefocusOnClose } from "./use-focus";
 
 /** The code the server answers when the current password is wrong. */
 const WRONG_PASSWORD_CODE = "WRONG_PASSWORD";
@@ -36,6 +36,11 @@ const copy = {
 };
 
 export type PasswordState = { kind: "idle" } | { kind: "busy" } | { kind: "done" } | { kind: "error"; message: string; field: "current" | "new" };
+
+/** Typing again makes an old result untrue: a finished message and an error both go. */
+export function afterPasswordEdit(s: PasswordState): PasswordState {
+  return s.kind === "done" || s.kind === "error" ? { kind: "idle" } : s;
+}
 
 export function PasswordChangeView({ state, onSubmit, onEdit }: { state: PasswordState; onSubmit: (current: string, next: string) => Promise<boolean> | void; /** Called when the person types again, so a finished message can go. */ onEdit?: () => void }) {
   const [current, setCurrent] = useState("");
@@ -97,7 +102,7 @@ export function LogoutAllView({ confirming, busy, error, onAsk, onCancel, onConf
       ) : (
         <Button ref={askRef} type="button" variant="danger" size="lg" className="justify-self-start" onClick={onAsk}>{copy.logoutAsk}</Button>
       )}
-      <div role="alert">{error && <ErrorNote>{error}</ErrorNote>}</div>
+      <ErrorRegion error={error}>{error && <ErrorNote>{error}</ErrorNote>}</ErrorRegion>
     </div>
   );
 }
@@ -114,7 +119,7 @@ export function SecuritySection() {
       <Card className="grid gap-8 p-5 sm:p-6">
         <PasswordChangeView
           state={password}
-          onEdit={() => setPassword((s) => (s.kind === "done" ? { kind: "idle" } : s))}
+          onEdit={() => setPassword(afterPasswordEdit)}
           onSubmit={async (current_password, new_password) => {
             setPassword({ kind: "busy" });
             try {

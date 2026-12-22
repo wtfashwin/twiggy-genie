@@ -14,7 +14,7 @@ import { profileChanged, showWelcome } from "@/components/food-state";
 import { FoodFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
 import { SecuritySection } from "@/components/security-section";
 import { SaveBar } from "@/components/save-bar";
-import { Button, Card, ErrorNote, MeFailed } from "@/components/ui";
+import { Button, Card, ErrorNote, Fence, MeFailed } from "@/components/ui";
 import { ErrorRegion, useFocusWhen } from "@/components/use-focus";
 import { useMe, type Me } from "@/components/use-me";
 
@@ -97,6 +97,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
       }}
     >
       {welcome && <p className="rounded-xl bg-orange-50 px-4 py-3 text-base text-stone-900 ring-1 ring-inset ring-orange-700/20">{copy.welcome}</p>}
+      <Fence busy={!!state.busy}>
       <Card id="food" className="grid scroll-mt-20 gap-5 p-5 sm:p-6">
         <h2 className="text-lg font-semibold">{copy.foodTitle}</h2>
         <FoodFields value={form} foodSet={me.profile.food_set} onChange={(next) => {
@@ -131,6 +132,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
           />
         )}
       </Card>
+      </Fence>
       <ErrorRegion error={state.error}>
         {state.error && <ErrorNote>{state.error}</ErrorNote>}
         {state.fixCity && (

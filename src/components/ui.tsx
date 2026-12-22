@@ -68,6 +68,15 @@ export function Group({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
+/** Locks every field inside while a save runs, so what is typed in the meantime cannot be lost to the reply. */
+export function Fence({ busy, children }: { busy: boolean; children: ReactNode }) {
+  return (
+    <fieldset disabled={busy} className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 border-0 p-0">
+      {children}
+    </fieldset>
+  );
+}
+
 const CONTROL = "h-11 rounded-lg border border-stone-500 bg-white px-3 text-base text-stone-900 placeholder:text-stone-500 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/40";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {

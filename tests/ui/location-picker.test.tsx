@@ -32,12 +32,6 @@ describe("location picker states", () => {
     expect(h).toContain('role="alert"');
     expect(h).toContain(text);
   });
-  it("shows no location problem once a place is chosen, so a stale timeout cannot sit beside 'Pinned location'", () => {
-    const h = html({ gps: "timeout", label: "Pinned location, Pune" });
-    expect(h).toContain("Chosen: Pinned location, Pune");
-    expect(h).not.toContain("too long");
-    expect(h).not.toContain('role="alert"');
-  });
   it("lists search results as a listbox with attribution", () => {
     const h = html({ q: "indira", search: { status: "done", providerOk: true, attribution: "Search by Photon. Map data © OpenStreetMap contributors.", results: [{ label: "Indiranagar", lat: 1, lng: 2 }, { label: "Indira Nagar 2", lat: 1, lng: 2 }] }, active: 0 });
     expect(h).toContain('role="listbox"');

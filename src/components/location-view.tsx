@@ -91,8 +91,8 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
   const searchMsg = state.search.status === "error" ? (state.search.message ?? copy.searchFailed) : !state.search.providerOk ? copy.searchDown : state.search.status === "done" && state.search.results.length === 0 ? copy.searchNone : undefined;
   const listOpen = state.search.results.length > 0;
   const counter = addressCounter(addressLine.length);
-  // A chosen place means the last attempt is over: an old GPS problem must not stay beside it.
-  const gpsMsg = state.gps === "idle" || state.gps === "asking" || state.label ? undefined : copy.gpsProblem[state.gps];
+  // Picking a place resets gps to "idle" (see choose), so any failure still set here belongs to the latest try.
+  const gpsMsg = state.gps === "idle" || state.gps === "asking" ? undefined : copy.gpsProblem[state.gps];
   return (
     <section aria-labelledby={`${id}-h`} className="grid grid-cols-[minmax(0,1fr)] gap-4 rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:p-5">
       <div className="grid gap-1.5">

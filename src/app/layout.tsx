@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { VercelAnalytics } from "@/components/analytics";
+import { onVercel } from "@/server/config";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -29,7 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">{children}
         {/* Page views only, on Vercel only: Docker and local runs load nothing. */}
-        {process.env.VERCEL === "1" && <VercelAnalytics />}
+        {onVercel() && <VercelAnalytics />}
       </body>
     </html>
   );

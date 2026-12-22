@@ -262,7 +262,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       connectTimeoutMs: e.DATABASE_CONNECT_TIMEOUT_MS,
       statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
     },
-    botCheck: e.BOT_CHECK === "on" || (e.BOT_CHECK === "auto" && env.VERCEL === "1"),
+    botCheck: e.BOT_CHECK === "on" || (e.BOT_CHECK === "auto" && onVercel(env)),
     trustProxy: e.TRUST_PROXY === "1",
     secrets: { cronSecret: e.CRON_SECRET, evalRunnerKey: e.EVAL_RUNNER_KEY, adminKey: e.ADMIN_KEY },
   };
@@ -287,6 +287,11 @@ function warnIfUnproxied(config: Config): void {
 }
 
 /** The process-wide config, parsed on first use. */
+/** True on Vercel. The one place the platform flag is read for the UI, next to BOT_CHECK=auto. */
+export function onVercel(env: Record<string, string | undefined> = process.env): boolean {
+  return env.VERCEL === "1";
+}
+
 export function getConfig(): Config {
   if (!cached) {
     cached = loadConfig(process.env);
