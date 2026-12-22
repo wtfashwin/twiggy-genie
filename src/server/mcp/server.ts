@@ -27,7 +27,6 @@ import { placeOrder, previewOrder } from "@/server/services/checkout";
 import { cancelOrder, getProfileView, trackOrder } from "@/server/services/orders";
 import { logToolCall } from "@/server/services/telemetry";
 
-
 export const serverInstructions = (rules: Pick<Rules, "highValueThresholdInr">) => `Twiggy food delivery for one signed-in user. Rules:
 1. Diet, allergens, budget and delivery address come from the user's profile and are enforced by the server. Never ask for them; never try to change the address.
 2. To order: search_restaurants or get_menu, then add_to_cart, then preview_order. Show the preview to the user and wait for an explicit "yes". Only then call place_order with the confirmation_id. Never place an order without that yes.
