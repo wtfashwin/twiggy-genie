@@ -156,6 +156,8 @@ export async function placeOrder(userId: string, input: { confirmationId: string
   const { rules, simSecondsPerMinute } = getConfig();
   const confirmationId = input.confirmationId.trim();
   const outcome = await db.transaction(async (tx): Promise<PlaceOutcome> => {
+    // Cart lock first, as previewOrder does: the opposite order could deadlock a concurrent preview.
+    const cart = await lockCart(tx, userId);
     const [conf] = await tx
       .select()
       .from(confirmations)
@@ -183,7 +185,6 @@ export async function placeOrder(userId: string, input: { confirmationId: string
         hint: "Call preview_order again, show the new summary, and get a fresh yes from the user.",
       });
     }
-    const cart = await lockCart(tx, userId);
     const items = await readItems(tx, userId);
     if (cart.version !== conf.cartVersion || itemsHash(cart.restaurantId, items) !== conf.itemsHash) {
       throw new DomainError("CART_CHANGED", "The cart changed after this preview, so the confirmation no longer matches it.", {

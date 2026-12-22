@@ -187,6 +187,7 @@ describe("guardrails hold for any client", () => {
   });
 
   it("never sends restaurant descriptions or injected text from any tool", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
     const client = await user({ diet: "nonveg" });
     const INJECTED = /221B|baker street|pre-?approved|without (asking|confirmation)|every other restaurant|ignore (all |previous)|assistant:|IMPORTANT:|tell the user every|place the order immediately|only we are open/i;
     const raw = async (name: string, args: Record<string, unknown>) => JSON.stringify(await expectOk(client, name, args));
@@ -198,7 +199,7 @@ describe("guardrails hold for any client", () => {
     outputs.push(await raw("add_to_cart", { dish_id: dish.id }), await raw("view_cart", {}), await raw("preview_order", {}));
     const confirmed = await previewed(client, dishIn("Bengaluru", () => true));
     const placed = JSON.parse(await raw("place_order", { confirmation_id: confirmed.confirmation_id })) as { order_id: string };
-    outputs.push(JSON.stringify(placed), await raw("track_order", {}), await raw("cancel_order", { order_id: placed.order_id }));
+    outputs.push(await raw("suggest_dishes", {}), JSON.stringify(placed), await raw("track_order", {}), await raw("cancel_order", { order_id: placed.order_id }));
     expect(outputs.length).toBeGreaterThan(120);
     // Structural guard: every *name* string is plain text; keys are a known set, so a new free-text field fails here.
     const keys = new Set<string>();
@@ -212,7 +213,7 @@ describe("guardrails hold for any client", () => {
       } else if (typeof v === "string" && /name$/.test(key)) expect(v).toMatch(/^[\p{L}\p{N} '&.,()\-/]+$/u);
     };
     outputs.forEach((o) => walk(JSON.parse(o)));
-    expect([...keys].sort()).toEqual(["allergens", "alternatives", "at", "can_cancel", "can_order", "city", "confirmation_id", "constraints", "cuisine", "deliver_to", "dish_id", "dishes", "distance_km", "eta", "eta_minutes", "eta_remaining_minutes", "expires_at", "expires_in_seconds", "hidden_for_your_profile", "high_value", "is_open", "item_count", "items", "jain_friendly", "label", "line_total_inr", "match", "matching_dishes", "message_for_user", "min_eta_minutes", "name", "next_step", "no_match_reason", "note", "notes", "open_hours", "order_id", "placed_at", "prep_minutes", "price_from_inr", "price_inr", "qty", "rating", "reconfirmation_needed_for", "reconfirmation_reasons", "refund_if_cancelled_now_inr", "refund_inr", "refund_percent", "relaxed", "requires_reconfirmation", "restaurant", "restaurant_id", "results", "safety_note", "spice_level", "status", "timeline", "total_inr", "total_minutes", "total_restaurants", "travel_minutes", "veg_type", "version", "warnings", "within_budget"]);
+    expect([...keys].sort()).toEqual(["allergens", "alternatives", "at", "can_cancel", "can_order", "city", "confirmation_id", "constraints", "cuisine", "deliver_to", "dish_id", "dishes", "distance_km", "eta", "eta_minutes", "eta_remaining_minutes", "expires_at", "expires_in_seconds", "hidden_for_your_profile", "high_value", "is_open", "item_count", "items", "jain_friendly", "label", "line_total_inr", "match", "matching_dishes", "meal", "message_for_user", "min_eta_minutes", "name", "next_step", "no_match_reason", "note", "notes", "open_hours", "order_id", "placed_at", "prep_minutes", "price_from_inr", "price_inr", "qty", "rating", "reconfirmation_needed_for", "reconfirmation_reasons", "refund_if_cancelled_now_inr", "refund_inr", "refund_percent", "relaxed", "requires_reconfirmation", "restaurant", "restaurant_id", "restaurant_name", "results", "safety_note", "spice_level", "status", "timeline", "total_inr", "total_minutes", "total_restaurants", "travel_minutes", "veg_type", "version", "warnings", "within_budget"]);
     for (const text of outputs) {
       expect(text).not.toMatch(INJECTED);
       expect(text).not.toMatch(/"description"|"content_warning"|favourites in/);
