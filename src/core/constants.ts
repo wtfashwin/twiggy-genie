@@ -33,3 +33,7 @@ export const MAX_BUDGET_INR = 1_000_000;
 
 /** Longest "flat, street or landmark" line. Equals the profiles_addr_line_chk literal. */
 export const ADDRESS_LINE_MAX = 200;
+
+// Product rules, not deployment settings: the server checks them and the forms show them.
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 200;

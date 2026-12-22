@@ -19,6 +19,7 @@ export async function runCleanup(now: Date, deadline: number): Promise<Record<st
     // Sliding-window limits read the previous window, so keep two windows.
     ["rate_limits", sql`window_start < ${new Date(now.getTime() - 2 * longestWindowMs)}`],
     ["sessions", sql`expires_at < ${now}`],
+    ["api_tokens", sql`expires_at < ${now}`],
     ["confirmations", sql`expires_at < ${before(retention.confirmationsDays)}`],
     ["tool_calls", sql`created_at < ${before(retention.toolCallsDays)}`],
     ["users", sql`is_eval and created_at < ${before(retention.evalUsersDays)}`],

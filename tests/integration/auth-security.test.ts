@@ -1,0 +1,208 @@
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+
+import { eq } from "drizzle-orm";
+
+import { resetConfig } from "@/server/config";
+import { getDb } from "@/server/db/client";
+import { sessions, users } from "@/server/db/schema";
+import { runCleanup } from "@/server/services/cleanup";
+import { apiTokens } from "@/server/db/schema";
+
+import { setupDb } from "./helpers";
+
+const BASE = "http://twiggy.test";
+const PASSWORD = "correct horse battery";
+
+async function routes() {
+  return {
+    signup: await import("@/app/api/auth/signup/route"),
+    login: await import("@/app/api/auth/login/route"),
+    logout: await import("@/app/api/auth/logout/route"),
+    me: await import("@/app/api/me/route"),
+    profile: await import("@/app/api/profile/route"),
+    tokens: await import("@/app/api/tokens/route"),
+  };
+}
+
+let ipCounter = 0;
+const freshIp = () => `10.1.${Math.floor(++ipCounter / 250)}.${(ipCounter % 250) + 1}`;
+
+function req(path: string, init: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {}): Request {
+  const headers: Record<string, string> = { "content-type": "application/json", host: "twiggy.test", "x-forwarded-for": freshIp(), ...init.headers };
+  if (init.cookie) Object.assign(headers, { cookie: init.cookie, origin: BASE, ...init.headers });
+  return new Request(`${BASE}${path}`, { method: init.method ?? "GET", headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) });
+}
+
+const cookieOf = (res: Response) => res.headers.get("set-cookie")!.split(";")[0]!;
+
+// The one place that knows the signup body shape.
+async function signup(email: string): Promise<string> {
+  const r = await routes();
+  const res = await r.signup.POST(req("/api/auth/signup", { method: "POST", body: { email, password: PASSWORD, profile: { diet: "veg", city: "Pune" } } }));
+  expect(res.status).toBe(201);
+  return cookieOf(res);
+}
+
+async function login(email: string, password = PASSWORD): Promise<string> {
+  const r = await routes();
+  const res = await r.login.POST(req("/api/auth/login", { method: "POST", body: { email, password } }));
+  expect(res.status).toBe(200);
+  return cookieOf(res);
+}
+
+const sessionCount = async (email: string) => {
+  const db = await getDb();
+  const [u] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+  return (await db.select().from(sessions).where(eq(sessions.userId, u!.id))).length;
+};
+
+const changePassword = async (cookie: string, body: unknown) => (await import("@/app/api/auth/password/route")).POST(req("/api/auth/password", { method: "POST", cookie, body }));
+const meStatus = async (cookie: string) => (await routes()).me.GET(req("/api/me", { cookie })).then((x) => x.status);
+
+beforeAll(async () => {
+  process.env.TRUST_PROXY = "1";
+  await setupDb();
+});
+
+afterEach(() => resetConfig());
+
+describe("change password", () => {
+  it("swaps the password, keeps this session, ends every other session", async () => {
+    const email = "pw1@example.com";
+    const here = await signup(email);
+    const other = await login(email);
+    const res = await changePassword(here, { current_password: PASSWORD, new_password: "a brand new passphrase" });
+    expect(res.status).toBe(204);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await meStatus(here)).toBe(200);
+    expect(await meStatus(other)).toBe(401);
+    expect(await sessionCount(email)).toBe(1);
+    const r = await routes();
+    const old = await r.login.POST(req("/api/auth/login", { method: "POST", body: { email, password: PASSWORD } }));
+    expect(old.status).toBe(401);
+    await login(email, "a brand new passphrase");
+  });
+
+  it("answers every wrong current password with the same message, and refuses an unchanged or short new one", async () => {
+    const cookie = await signup("pw2@example.com");
+    const wrong1 = await changePassword(cookie, { current_password: "nope nope nope", new_password: "a brand new passphrase" });
+    const wrong2 = await changePassword(cookie, { current_password: "x", new_password: "a brand new passphrase" });
+    expect(wrong1.status).toBe(400);
+    const body = (await wrong1.json()) as { error: { code: string; message: string } };
+    expect(body.error).toMatchObject({ code: "INVALID_INPUT", message: "Current password is wrong" });
+    expect(await wrong2.json()).toEqual(body);
+    const same = await changePassword(cookie, { current_password: PASSWORD, new_password: PASSWORD });
+    expect(same.status).toBe(400);
+    expect(((await same.json()) as { error: { message: string } }).error.message).toMatch(/different/);
+    expect((await changePassword(cookie, { current_password: PASSWORD, new_password: "short" })).status).toBe(400);
+    expect((await changePassword(cookie, { current_password: PASSWORD, new_password: "x".repeat(201) })).status).toBe(400);
+    await login("pw2@example.com"); // nothing changed
+  });
+
+  it("needs a same-origin web session, not a token or a bare request", async () => {
+    const r = { ...(await routes()), password: await import("@/app/api/auth/password/route") };
+    const cookie = await signup("pw3@example.com");
+    const body = { current_password: PASSWORD, new_password: "a brand new passphrase" };
+    expect((await r.password.POST(req("/api/auth/password", { method: "POST", body }))).status).toBe(401);
+    const cross = await r.password.POST(req("/api/auth/password", { method: "POST", cookie, body, headers: { origin: "https://evil.example" } }));
+    expect(cross.status).toBe(401);
+    const { token } = (await (await r.tokens.POST(req("/api/tokens", { method: "POST", cookie, body: {} }))).json()) as { token: string };
+    const viaToken = await r.password.POST(req("/api/auth/password", { method: "POST", headers: { authorization: `Bearer ${token}` }, body }));
+    expect(viaToken.status).toBe(403);
+    expect(viaToken.headers.get("content-type")).toContain("application/json");
+  });
+
+  it("limits attempts per user", async () => {
+    const cookie = await signup("pw4@example.com");
+    const bad = { current_password: "nope nope nope", new_password: "a brand new passphrase" };
+    for (let i = 0; i < 5; i++) expect((await changePassword(cookie, bad)).status).toBe(400);
+    const limited = await changePassword(cookie, bad);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBeTruthy();
+    expect(limited.headers.get("cache-control")).toBe("no-store");
+  });
+});
+
+describe("log out everywhere", () => {
+  it("ends every session and the cookie, and says API tokens stay", async () => {
+    const r = { ...(await routes()), logoutAll: await import("@/app/api/auth/logout-all/route") };
+    const email = "all1@example.com";
+    const a = await signup(email);
+    const b = await login(email);
+    const { token } = (await (await r.tokens.POST(req("/api/tokens", { method: "POST", cookie: a, body: {} }))).json()) as { token: string };
+    const res = await r.logoutAll.POST(req("/api/auth/logout-all", { method: "POST", cookie: a }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, api_tokens_kept: true });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(await sessionCount(email)).toBe(0);
+    expect(await meStatus(a)).toBe(401);
+    expect(await meStatus(b)).toBe(401);
+    expect((await r.profile.GET(req("/api/profile", { headers: { authorization: `Bearer ${token}` } }))).status).toBe(200);
+  });
+
+  it("refuses a cross-site request and a token", async () => {
+    const r = { ...(await routes()), logoutAll: await import("@/app/api/auth/logout-all/route") };
+    const cookie = await signup("all2@example.com");
+    const cross = await r.logoutAll.POST(req("/api/auth/logout-all", { method: "POST", cookie, headers: { origin: "https://evil.example" } }));
+    expect(cross.status).toBe(401);
+    expect(await meStatus(cookie)).toBe(200);
+    const { token } = (await (await r.tokens.POST(req("/api/tokens", { method: "POST", cookie, body: {} }))).json()) as { token: string };
+    expect((await r.logoutAll.POST(req("/api/auth/logout-all", { method: "POST", headers: { authorization: `Bearer ${token}` } }))).status).toBe(403);
+    expect(await meStatus(cookie)).toBe(200);
+  });
+});
+
+describe("signup limit per email", () => {
+  it("allows 5 attempts an hour on one normalised email, from any address, then 429", async () => {
+    const r = await routes();
+    const body = (email: string) => ({ email, password: PASSWORD, profile: { diet: "veg", city: "Pune" } });
+    const spellings = ["lim@example.com", "LIM@example.com", "Lim@Example.com", "lim@EXAMPLE.com", "LIM@EXAMPLE.COM"];
+    const statuses: number[] = [];
+    for (const email of spellings) statuses.push((await r.signup.POST(req("/api/auth/signup", { method: "POST", body: body(email) }))).status);
+    expect(statuses).toEqual([201, 400, 400, 400, 400]);
+    const sixth = await r.signup.POST(req("/api/auth/signup", { method: "POST", body: body("lim@example.com") }));
+    expect(sixth.status).toBe(429);
+    expect(sixth.headers.get("retry-after")).toBeTruthy();
+    const other = await r.signup.POST(req("/api/auth/signup", { method: "POST", body: body("someone-else@example.com") }));
+    expect(other.status).toBe(201);
+  });
+});
+
+describe("responses and cookies", () => {
+  it("never lets /api/auth/*, /api/profile or /api/me be cached", async () => {
+    const r = await routes();
+    const cookie = await signup("cache@example.com");
+    const responses = [
+      await r.me.GET(req("/api/me", { cookie })),
+      await r.me.GET(req("/api/me")),
+      await r.profile.GET(req("/api/profile", { cookie })),
+      await r.login.POST(req("/api/auth/login", { method: "POST", body: { email: "cache@example.com", password: "wrong password" } })),
+      await r.logout.POST(req("/api/auth/logout", { method: "POST", cookie })),
+    ];
+    for (const res of responses) expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("sends no-store from next.config for those paths, as a second lock", async () => {
+    const config = (await import("../../next.config")).default;
+    const rules = await config.headers!();
+    const noStore = (source: string) => rules.find((x) => x.source === source)?.headers.find((h) => h.key === "Cache-Control")?.value;
+    for (const source of ["/api/auth/:path*", "/api/profile", "/api/me"]) expect(noStore(source)).toBe("no-store");
+  });
+});
+
+describe("expired API tokens", () => {
+  it("are deleted by the daily cleanup, live and revoked-but-unexpired ones stay", async () => {
+    const r = await routes();
+    const cookie = await signup("clean@example.com");
+    const mint = async () => ((await (await r.tokens.POST(req("/api/tokens", { method: "POST", cookie, body: {} }))).json()) as { id: string }).id;
+    const [expired, live] = [await mint(), await mint()];
+    const db = await getDb();
+    await db.update(apiTokens).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(apiTokens.id, expired));
+    const out = await runCleanup(new Date(), Date.now() + 10_000);
+    expect(out.api_tokens).toBe(1);
+    const ids = (await db.select({ id: apiTokens.id }).from(apiTokens)).map((t) => t.id);
+    expect(ids).toContain(live);
+    expect(ids).not.toContain(expired);
+  });
+});

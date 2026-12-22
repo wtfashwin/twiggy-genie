@@ -16,6 +16,8 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), geolocation=(self), microphone=(self)" },
         ],
       },
+      // Account data must never sit in a shared or browser cache.
+      ...["/api/auth/:path*", "/api/profile", "/api/me"].map((source) => ({ source, headers: [{ key: "Cache-Control", value: "no-store" }] })),
     ];
   },
   cacheComponents: true,

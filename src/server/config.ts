@@ -112,6 +112,10 @@ const EnvSchema = z.object({
   RATE_LIMIT_LOCATION_SEARCH_USER: rate("10/1m"),
   RATE_LIMIT_LOCATION_SEARCH_GLOBAL: rate("60/1m"),
   RATE_LIMIT_LOCATION_RESOLVE: rate("30/1m"),
+  // Account security.
+  RATE_LIMIT_SIGNUP_EMAIL: rate("5/1h"),
+  RATE_LIMIT_PASSWORD_CHANGE_USER: rate("5/1h"),
+  RATE_LIMIT_LOGOUT_ALL_USER: rate("10/1h"),
   // Genie agent.
   GENIE_MAX_STEPS: int(10, 2, 50),
   GENIE_MAX_HISTORY_MESSAGES: int(40, 4, 400),
@@ -167,6 +171,9 @@ export interface Config {
     locationSearchUser: RateLimit;
     locationSearchGlobal: RateLimit;
     locationResolve: RateLimit;
+    signupEmail: RateLimit;
+    passwordChangeUser: RateLimit;
+    logoutAllUser: RateLimit;
   };
   location: { cellRes: number; podRes: number };
   /** `url` is undefined when place search is switched off. */
@@ -216,6 +223,9 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       locationSearchUser: e.RATE_LIMIT_LOCATION_SEARCH_USER,
       locationSearchGlobal: e.RATE_LIMIT_LOCATION_SEARCH_GLOBAL,
       locationResolve: e.RATE_LIMIT_LOCATION_RESOLVE,
+      signupEmail: e.RATE_LIMIT_SIGNUP_EMAIL,
+      passwordChangeUser: e.RATE_LIMIT_PASSWORD_CHANGE_USER,
+      logoutAllUser: e.RATE_LIMIT_LOGOUT_ALL_USER,
     },
     location: { cellRes: e.H3_CELL_RES, podRes: e.H3_POD_RES },
     geocoder: {

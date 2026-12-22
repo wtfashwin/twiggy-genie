@@ -1,7 +1,8 @@
 import { hash, verify, type Algorithm } from "@node-rs/argon2";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, ne } from "drizzle-orm";
 import * as z from "zod";
 
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
 import { getConfig } from "@/server/config";
 import { getDb, type Executor } from "@/server/db/client";
 import { profiles, sessions, users } from "@/server/db/schema";
@@ -35,14 +36,19 @@ export const ProfileInput = EvalProfileInput.extend({
 
 export const SignupInput = z.object({
   email: z.email().max(200),
-  password: z.string().min(8, "Use at least 8 characters").max(200),
+  password: z.string().min(PASSWORD_MIN_LENGTH, `Use at least ${PASSWORD_MIN_LENGTH} characters`).max(PASSWORD_MAX_LENGTH),
   name: z.string().trim().min(1).max(60).optional(),
   profile: ProfileInput,
 });
 
-export const LoginInput = z.object({ email: z.string().max(200), password: z.string().max(200) });
+export const LoginInput = z.object({ email: z.string().max(200), password: z.string().max(PASSWORD_MAX_LENGTH) });
 
-function normalizeEmail(email: string): string {
+export const ChangePasswordInput = z.object({
+  current_password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+  new_password: SignupInput.shape.password,
+});
+
+export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
@@ -95,6 +101,32 @@ export async function logOut(rawSession: string | undefined): Promise<void> {
   await db.delete(sessions).where(eq(sessions.idHash, sha256Hex(rawSession)));
 }
 
+/**
+ * Both Argon2 runs (about 50 ms each) happen before the transaction, so no lock is held during them.
+ * The transaction is two statements by primary key and user index. The session in use survives.
+ */
+export async function changePassword(userId: string, currentSession: string | undefined, input: z.infer<typeof ChangePasswordInput>): Promise<void> {
+  const db = await getDb();
+  const [user] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, userId));
+  // One message for every failure, so the answer never says whether the account has a password.
+  if (!user?.passwordHash || !(await verify(user.passwordHash, input.current_password))) {
+    throw new DomainError("INVALID_INPUT", "Current password is wrong");
+  }
+  if (input.new_password === input.current_password) throw new DomainError("INVALID_INPUT", "Choose a new password that is different from the current one.");
+  const passwordHash = await hash(input.new_password, ARGON2);
+  await db.transaction(async (tx) => {
+    await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
+    const others = currentSession ? and(eq(sessions.userId, userId), ne(sessions.idHash, sha256Hex(currentSession))) : eq(sessions.userId, userId);
+    await tx.delete(sessions).where(others);
+  });
+}
+
+/** Deletes every session of the user. API tokens are separate credentials and stay valid. */
+export async function logOutEverywhere(userId: string): Promise<void> {
+  const db = await getDb();
+  await db.delete(sessions).where(eq(sessions.userId, userId));
+}
+
 export async function updateProfile(userId: string, input: z.infer<typeof ProfileInput>): Promise<void> {
   const profile = normalizeProfile(input);
   const db = await getDb();
@@ -129,13 +161,18 @@ export function readCookie(request: Request, name: string): string | undefined {
   return undefined;
 }
 
-export function sessionCookie(raw: string): string {
+// One place for the attributes: a cleared cookie must match the set one or the browser keeps the old cookie.
+function cookieAttrs(maxAgeSeconds: number): string {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `${SESSION_COOKIE}=${raw}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(getConfig().sessionTtlMs / 1000)}${secure}`;
+  return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
+}
+
+export function sessionCookie(raw: string): string {
+  return `${SESSION_COOKIE}=${raw}; ${cookieAttrs(Math.floor(getConfig().sessionTtlMs / 1000))}`;
 }
 
 export function clearedSessionCookie(): string {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+  return `${SESSION_COOKIE}=; ${cookieAttrs(0)}`;
 }
 
 /**
