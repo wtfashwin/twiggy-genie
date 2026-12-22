@@ -8,7 +8,7 @@ import type { ProfileView } from "@/core/schemas";
 import { api } from "@/components/api";
 import { formProblem, outOfAreaCity } from "@/components/form-errors";
 import { LocationPicker } from "@/components/location-picker";
-import { blockedAfterChange, pendingPickLabel, placeLines, savedReachLine } from "@/components/location-state";
+import { blockedAfterChange, closePickerForm, pendingPickLabel, placeLines, savedReachLine } from "@/components/location-state";
 import { Nav } from "@/components/nav";
 import { profileChanged, showWelcome } from "@/components/food-state";
 import { FoodFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
@@ -31,6 +31,7 @@ const copy = {
   saved: "Saved. Genie and your connected AI assistants use it from the next message.",
   failed: "Could not save. Check your connection and try again. Your changes are still here.",
   centreFix: (city: string) => `Use a sample address in ${city}`,
+  dropped: "That place is outside where we deliver, so we did not keep it. Your saved place stays.",
   pendingPick: (label: string) => `New place, saved when you tap Save: ${label}`,
 };
 
@@ -57,6 +58,8 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
   const [form, setForm] = useState(base);
   const [open, setOpen] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  /** The picker closed on an out-of-area pick and dropped it. Said once, until the next change. */
+  const [dropped, setDropped] = useState(false);
   const [savedHere, setSavedHere] = useState(false);
   const [state, setState] = useState<{ busy?: boolean; error?: string; fixCity?: City; saved?: boolean }>({});
   const dirty = profileChanged(form, base);
@@ -67,7 +70,10 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
   const fromSignup = useSearchParams().get("welcome") === "1";
   const welcome = showWelcome({ fromSignup, savedHere, foodSet: me.profile.food_set });
   /** Any edit makes an earlier "Saved" line untrue. */
-  const clearSaved = () => setState((s) => ({ ...s, saved: false }));
+  const clearSaved = () => {
+    setState((s) => ({ ...s, saved: false }));
+    setDropped(false);
+  };
   const pending = pendingPickLabel(form.pick, form.city, blocked);
   const lines = placeLines({ isDefault: deliver.is_default, open, pending });
   useEffect(() => {
@@ -117,11 +123,18 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
           {lines.centreNote && <p className="text-stone-800">{copy.centreNote}</p>}
           {deliver.address_line && <p className="text-stone-800">{deliver.address_line}</p>}
           {!open && <p className="text-stone-700">{savedReach(me.profile)}</p>}
+          <p aria-live="polite" className="text-stone-900">{dropped ? copy.dropped : ""}</p>
           {lines.pending && pending && <p className="text-stone-900">{copy.pendingPick(pending)}</p>}
         </div>
         <Button type="button" variant="secondary" size="lg" className="justify-self-start" aria-expanded={open} onClick={() => {
-            setOpen((o) => !o);
             clearSaved();
+            if (open) {
+              const closed = closePickerForm(form, base, blocked);
+              setForm(closed.form);
+              setBlocked(false);
+              setDropped(closed.dropped);
+            }
+            setOpen((o) => !o);
           }}>
           {open ? copy.closePicker : copy.change}
         </Button>

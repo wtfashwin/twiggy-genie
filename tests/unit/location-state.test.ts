@@ -122,3 +122,21 @@ describe("placeLines", () => {
     expect(placeLines({ isDefault: false, open: false, pending: "X" }).pending).toBe(true);
   });
 });
+
+import { closePickerForm, type Pick } from "@/components/location-state";
+
+describe("closePickerForm", () => {
+  type F = { city: string; pick?: Pick; addressLine: string };
+  const base: F = { city: "Bengaluru", pick: undefined, addressLine: "12 Main" };
+  const form: F = { city: "Delhi", pick: { source: "pasted", lat: 28.98, lng: 77.71 }, addressLine: "34 Side" };
+  it("while Save is held it drops the place pick, keeps the saved place and the other edits, and says so", () => {
+    const r = closePickerForm(form, base, true);
+    expect(r.form).toEqual({ city: "Bengaluru", pick: undefined, addressLine: "34 Side" });
+    expect(r.dropped).toBe(true);
+  });
+  it("otherwise it changes nothing", () => {
+    const r = closePickerForm(form, base, false);
+    expect(r.form).toBe(form);
+    expect(r.dropped).toBe(false);
+  });
+});

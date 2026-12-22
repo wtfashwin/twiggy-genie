@@ -99,3 +99,45 @@ describe("a failed paste of coordinates", () => {
     expect(render().state.coordsError).toBe("Type latitude and longitude, like 12.9716, 77.5946.");
   });
 });
+
+describe("a new location attempt after an out-of-area pick", () => {
+  const out: Pick = { source: "pasted", lat: 28.98, lng: 77.71 };
+  // Effects never run here, so seed the answer the resolve call would have stored: useState slot 1 is `settled`.
+  const seedOutOfArea = () => {
+    hooks.slots = [];
+    hooks.slots[1] = { key: `${out.lat},${out.lng}`, state: { kind: "ok", reach: { serviceable: false, nearest_city: "Delhi", distance_km: 30, delivery_radius_km: 10 } } };
+  };
+  beforeEach(seedOutOfArea);
+
+  it("starts with the out-of-area alert on screen", () => {
+    expect(render(out).state.reach).toMatchObject({ kind: "ok" });
+  });
+
+  it("a paste, even a failed one, drops the out-of-area pick so no old alert or 'kept' line stays", () => {
+    render(out).on.onCoords("hello");
+    render(out).on.onCoordsApply();
+    expect(onChange).toHaveBeenCalledWith({ pick: undefined });
+  });
+
+  it("a GPS try drops it", () => {
+    vi.stubGlobal("navigator", { geolocation: { getCurrentPosition: () => undefined } });
+    render(out).on.onGps();
+    expect(onChange).toHaveBeenCalledWith({ pick: undefined });
+  });
+
+  it("a search drops it", async () => {
+    vi.mocked(api).mockResolvedValue(hit("x"));
+    render(out).on.onQ("indira");
+    await render(out).on.onSearch();
+    expect(onChange).toHaveBeenCalledWith({ pick: undefined });
+  });
+
+  it("a place in area is not dropped by a failed paste", () => {
+    hooks.slots = [];
+    const ok: Pick = { source: "search", lat: 12.97, lng: 77.64, label: "Indiranagar" };
+    hooks.slots[1] = { key: "12.97,77.64", state: { kind: "ok", reach: { serviceable: true, city: "Bengaluru", restaurants_in_reach: 3 } } };
+    render(ok).on.onCoords("hello");
+    render(ok).on.onCoordsApply();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});

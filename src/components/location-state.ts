@@ -129,6 +129,14 @@ export function blockedAfterChange(blocked: boolean, patch: object): boolean {
   return "pick" in patch || "city" in patch ? false : blocked;
 }
 
+/**
+ * Closing the picker while Save is held by an out-of-area pick drops that pick and goes back to the saved place,
+ * so Save is never held by a choice the user can no longer see. Other edits (the address line) stay.
+ */
+export function closePickerForm<F extends { city: string; pick?: Pick }>(form: F, base: F, blocked: boolean): { form: F; dropped: boolean } {
+  return blocked ? { form: { ...form, city: base.city, pick: base.pick }, dropped: true } : { form, dropped: false };
+}
+
 /** Which place lines show on the profile card. The open picker already says the new place and the reach, so they step aside. */
 export function placeLines(v: { isDefault: boolean; open: boolean; pending: string | undefined }): { centreNote: boolean; pending: boolean } {
   return { centreNote: v.isDefault && !v.open && !v.pending, pending: !!v.pending && !v.open };

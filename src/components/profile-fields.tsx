@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ALLERGEN_INFO } from "@/core/allergens";
 import {
@@ -82,6 +82,7 @@ export function FoodFields({
 }) {
   const [text, setText] = useState("");
   const [message, setMessage] = useState<{ error?: string; note?: string; at: string }>({ at: "" });
+  const customRef = useRef<HTMLInputElement>(null);
   const shown = liveMessage(message, value);
   const add = () => {
     const r = addCustomAllergen(value, text);
@@ -89,6 +90,8 @@ export function FoodFields({
     if (r.error) return;
     setText("");
     onChange({ allergens: r.allergens, custom: r.custom });
+    // The Add button was tapped: put the cursor back so the next allergy needs no extra tap.
+    customRef.current?.focus();
   };
   return (
     <div className="grid gap-6">
@@ -163,6 +166,7 @@ export function FoodFields({
         <div className="flex gap-2">
           <Input
             id="custom-allergy"
+            ref={customRef}
             className="min-w-0 flex-1"
             value={text}
             maxLength={CUSTOM_ALLERGEN_MAX_LENGTH}

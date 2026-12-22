@@ -9,7 +9,7 @@ import { AuthShell } from "@/components/auth-shell";
 import { formProblem, holdForEmailFix, isEmailTaken, loginHref } from "@/components/form-errors";
 import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
-import { ErrorRegion } from "@/components/use-focus";
+import { ErrorRegion, useFocusWhen } from "@/components/use-focus";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
 
 /** Where a new account lands: the profile page in its welcome state. */
@@ -46,6 +46,8 @@ export default function SignupPage() {
   /** The account exists and the profile page is on its way. The button stays off so a second tap cannot create it twice. */
   const [opening, setOpening] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
+  // The hint appears after Create account is pressed, so focus follows it to its fix button.
+  const fixRef = useFocusWhen<HTMLButtonElement>(emailFix);
 
   async function submit() {
     const fix = holdForEmailFix(email, emailFix);
@@ -120,6 +122,7 @@ export default function SignupPage() {
                   <p className="flex flex-wrap items-center gap-x-3 text-base text-stone-700">
                     <span>{copy.emailFix(emailFix)}</span>
                     <button
+                      ref={fixRef}
                       type="button"
                       className="inline-flex min-h-11 items-center rounded-lg px-3 font-medium text-orange-800 underline hover:bg-orange-50 focus-visible:outline-2 focus-visible:outline-orange-600"
                       onClick={() => {

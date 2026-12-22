@@ -90,6 +90,11 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [point.lat, point.lng, skip]);
 
+  /** A new attempt replaces an out-of-area pick: its alert, its sample-address button and the held Save go with it. */
+  const dropOutOfArea = () => {
+    if (outOfArea) onChange({ pick: undefined });
+  };
+
   const choose = (next: Pick, nextCity?: City) => {
     gpsSeq.current.invalidate();
     searchSeq.current.invalidate(); // a search reply still on its way must not reopen its list
@@ -110,6 +115,7 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
       onChange({ city: c, pick: undefined });
     },
     onGps: () => {
+      dropOutOfArea();
       if (!navigator.geolocation) {
         setGps("unavailable");
         coordsRef.current?.focus();
@@ -145,6 +151,7 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
         searchRef.current?.focus();
         return;
       }
+      dropOutOfArea();
       setSearch({ ...IDLE_SEARCH, status: "loading" });
       const mine = searchSeq.current.begin();
       try {
@@ -175,6 +182,7 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
       if (coordsError) setCoordsError(coordsProblem(text, keptLabel));
     },
     onCoordsApply: () => {
+      dropOutOfArea();
       setGps("idle");
       const parsed = parseCoords(coords);
       setCoordsError(parsed ? undefined : coordsHelp(keptLabel));
