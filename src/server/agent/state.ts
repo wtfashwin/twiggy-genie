@@ -64,8 +64,8 @@ export function lastUserText(messages: readonly UIMessage[]): string {
     .trim();
 }
 
-/** A swap that code refused: its add_to_cart failed and nothing changed, so the preview before it is still the one on screen. */
-const refusedSwap = (message: UIMessage) => toolParts(message).some((p) => p.byApp && p.toolName === "add_to_cart" && p.output?.isError);
+/** A swap that code refused: its swap_cart_dish failed and nothing changed, so the preview before it is still the one on screen. */
+const refusedSwap = (message: UIMessage) => toolParts(message).some((p) => p.byApp && p.toolName === "swap_cart_dish" && p.output?.isError);
 
 /** The assistant message whose preview the user is looking at: the newest one, not counting refused swaps. */
 function previewOnScreen(messages: readonly UIMessage[]): UIMessage | undefined {

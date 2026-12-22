@@ -239,7 +239,7 @@ export async function viewCart(userId: string): Promise<CartView> {
   return buildCartView(cat, ctx, ctx.cart, items, await soldOutAmong(db, items.map((i) => i.dishId)));
 }
 
-export async function addToCart(userId: string, input: { dishId: string; quantity: number; replaceCart?: boolean }): Promise<CartView> {
+export async function addToCart(userId: string, input: { dishId: string; quantity: number; replaceCart?: boolean; swap?: boolean }): Promise<CartView> {
   const db = await getDb();
   const cat = await getCatalogue();
   return db.transaction(async (tx) => {
@@ -248,8 +248,14 @@ export async function addToCart(userId: string, input: { dishId: string; quantit
     const dish = resolveDish(cat, input.dishId);
     const restaurant = assertCanAdd(cat, ctx, dish, await soldOutAmong(tx, [dish.id]));
     let items = await readItems(tx, userId);
-    // replace_cart empties the cart even for the same restaurant: it is how Genie swaps the one dish in a preview, in one transaction, so a refused swap changes nothing.
-    if (items.length > 0 && (cart.restaurantId !== restaurant.id || input.replaceCart)) {
+    let quantity = input.quantity;
+    if (input.swap) {
+      // Read under the lock, so the quantity is the one in the cart now, not the one a client saw.
+      if (items.length !== 1) throw new DomainError("SWAP_NEEDS_ONE_DISH", "A dish can be swapped only when the cart holds just one dish.", { hint: "Use add_to_cart and update_cart_item to change a bigger cart." });
+      quantity = items[0]!.qty;
+      await tx.delete(cartItems).where(eq(cartItems.userId, userId));
+      items = [];
+    } else if (items.length > 0 && cart.restaurantId !== restaurant.id) {
       if (!input.replaceCart) {
         const current = cat.restaurants.get(cart.restaurantId ?? "")?.name ?? "another restaurant";
         throw new DomainError("CART_RESTAURANT_CONFLICT", `The cart already has items from ${current}. A cart holds one restaurant at a time.`, {
@@ -261,7 +267,7 @@ export async function addToCart(userId: string, input: { dishId: string; quantit
       items = [];
     }
     const existing = items.find((i) => i.dishId === dish.id);
-    const qty = (existing?.qty ?? 0) + input.quantity;
+    const qty = (existing?.qty ?? 0) + quantity;
     const { maxQtyPerLine } = getConfig().rules;
     if (qty > maxQtyPerLine) {
       throw new DomainError("QUANTITY_LIMIT", `At most ${maxQtyPerLine} of one dish per order.`, { details: { dish_id: dish.id, quantity_in_cart: existing?.qty ?? 0 } });
@@ -276,6 +282,12 @@ export async function addToCart(userId: string, input: { dishId: string; quantit
     return currentView(tx, cat, userId);
   });
 }
+
+/**
+ * Replaces the cart's one dish with another at the same quantity, in one transaction: a refusal (unsafe, closed, over a limit)
+ * rolls back, so the cart and its open confirmation stay as they were. Only Genie's swap gate calls it.
+ */
+export const swapCartDish = (userId: string, dishId: string): Promise<CartView> => addToCart(userId, { dishId, quantity: 1, swap: true });
 
 export async function updateCartItem(userId: string, input: { dishId: string; quantity: number }): Promise<CartView> {
   const db = await getDb();

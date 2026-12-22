@@ -7,6 +7,7 @@ import { GUARDRAIL_CODES, toolError, toolView } from "@/components/chat/parts";
 import { genieTurn } from "@/server/agent/genie";
 import { awaitsYesFor, pendingCancelFor } from "@/server/agent/state";
 import type { ResolvedModel } from "@/server/agent/models";
+import { swapCartDish } from "@/server/services/cart";
 import { getCatalogue } from "@/server/services/catalogue";
 import { verifyApiToken } from "@/server/services/tokens";
 
@@ -98,6 +99,22 @@ async function safeDish(min: number, max: number) {
 
 beforeAll(async () => {
   await setupDb();
+});
+
+// Lets a test fail the next preview, to show what the swap gate says when the swap worked but the summary did not.
+const previewHook = vi.hoisted(() => ({ failNext: false }));
+vi.mock("@/server/services/checkout", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("@/server/services/checkout")>();
+  return {
+    ...orig,
+    previewOrder: (...args: Parameters<typeof orig.previewOrder>) => {
+      if (previewHook.failNext) {
+        previewHook.failNext = false;
+        throw new Error("summary failed");
+      }
+      return orig.previewOrder(...args);
+    },
+  };
 });
 
 describe("Genie agent", () => {
@@ -634,8 +651,8 @@ describe("Genie preview choices", () => {
     const swapped = await turn(userId, [...history, swapTo(pick.dish_id, pick.name)], none.model);
     expect(none.calls).toHaveLength(0);
     const views = swapped.message.parts.flatMap((p) => toolView(p) ?? []);
-    expect(views.map((v) => [v.name, v.byApp])).toEqual([["add_to_cart", true], ["preview_order", true]]);
-    expect(views[0]!.input).toEqual({ dish_id: pick.dish_id, quantity: 2, replace_cart: true });
+    expect(views.map((v) => [v.name, v.byApp])).toEqual([["swap_cart_dish", true], ["preview_order", true]]);
+    expect(views[0]!.input).toEqual({ dish_id: pick.dish_id });
     const fresh = previewOf(swapped.message);
     expect(fresh.confirmation_id).not.toBe(oldId);
     expect(swapped.text).toBe(fresh.message_for_user);
@@ -662,6 +679,28 @@ describe("Genie preview choices", () => {
     expect(previewOf(swapped.message).confirmation_id).toBeTruthy();
   });
 
+  it("takes the quantity from the cart at swap time, and refuses a cart of more than one dish", async () => {
+    const { userId, client, dishes, inCart } = await previewed();
+    const other = dishes[1]!;
+    // Another tab changes the cart after the preview: the swap uses the quantity now in the cart, not the previewed 2.
+    await expectOk(client, "update_cart_item", { dish_id: inCart.dish_id, quantity: 4 });
+    const cart = await swapCartDish(userId, other.dish_id);
+    expect(cart.items.map((i) => [i.dish_id, i.qty])).toEqual([[other.dish_id, 4]]);
+    const cat = await getCatalogue();
+    const mate = (cat.dishesByRestaurant.get(cat.dishes.get(other.dish_id)!.restaurantId) ?? []).find((d) => d.id !== other.dish_id && d.vegType === "veg" && !d.allergens.includes("peanut"))!;
+    await expectOk(client, "add_to_cart", { dish_id: mate.id });
+    await expect(swapCartDish(userId, inCart.dish_id)).rejects.toMatchObject({ code: "SWAP_NEEDS_ONE_DISH" });
+  });
+
+  it("says the dish was swapped when the new summary cannot be made", async () => {
+    const { userId, client, history } = await previewed();
+    const pick = alternativesOf(history[1]!)!.options[0]!;
+    previewHook.failNext = true;
+    const swapped = await turn(userId, [...history, swapTo(pick.dish_id)], scripted([]).model);
+    expect(swapped.text).toContain("I swapped the dish");
+    expect((await expectOk<{ items: Array<{ dish_id: string }> }>(client, "view_cart")).items.map((i) => i.dish_id)).toEqual([pick.dish_id]);
+  });
+
   it("refuses an unsafe swap and an over-limit swap with the cart, its limits and the open preview untouched, so yes still places the first order", async () => {
     const { userId, client, inCart, history } = await previewed((dishes) => dishes[0]!.price_inr * 2);
     const cat = await getCatalogue();
@@ -675,7 +714,7 @@ describe("Genie preview choices", () => {
       expect(none.calls).toHaveLength(0);
       expect(refused.text).toContain("couldn't swap");
       expect(refused.text).toContain("Your order is unchanged");
-      expect(refused.message.parts.flatMap((p) => toolView(p) ?? []).map((v) => [v.name, toolError(v.result) !== undefined])).toEqual([["add_to_cart", true]]);
+      expect(refused.message.parts.flatMap((p) => toolView(p) ?? []).map((v) => [v.name, toolError(v.result) !== undefined])).toEqual([["swap_cart_dish", true]]);
       expect(await expectOk(client, "view_cart")).toEqual(before);
       messages = [...messages, swapTo(target), refused.message];
     }

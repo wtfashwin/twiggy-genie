@@ -20,7 +20,7 @@ import type { SuggestedDish } from "@/core/suggest";
 import { getConfig } from "@/server/config";
 import { DomainError } from "@/server/errors";
 import { serveMcp } from "@/server/mcp/handler";
-import { viewCart } from "@/server/services/cart";
+import { swapCartDish, viewCart } from "@/server/services/cart";
 import { getCatalogue } from "@/server/services/catalogue";
 import { getProfileView, listOrders } from "@/server/services/orders";
 
@@ -340,7 +340,7 @@ async function cartChoice(cart: { restaurant?: { restaurant_id: string; name: st
 }
 
 /**
- * The swap gate: the user tapped "Pick this instead" under the preview on screen. One add_to_cart with replace_cart does it in one
+ * The swap gate: the user tapped "Pick this instead" under the preview on screen. One swapCartDish call does it in one
  * transaction: a refusal (unsafe, closed, over a limit) rolls back, so the cart, its limits and the open confirmation stay as they were.
  * Only a successful swap changes the cart, and then code previews it, so the yes gate has a new confirmation to answer.
  */
@@ -355,7 +355,7 @@ async function swapPreviewedDish(writer: UIMessageStreamWriter, mcp: MCPClient, 
   }
   const offered = offeredChoices(messages);
   const shown = offered?.replaces.dish_id === line.dish_id ? offered : undefined;
-  const swapped = await codeToolCall(writer, mcp, "add_to_cart", { dish_id: dishId, quantity: line.qty, replace_cart: true }, signal);
+  const swapped = await codeSwap(writer, userId, dishId);
   if (swapped.isError) {
     writer.write({ type: "finish-step" });
     writeText(writer, `I couldn't swap to that dish: ${errorOf(swapped).message ?? "unknown error"} Your order is unchanged.`);
@@ -366,7 +366,7 @@ async function swapPreviewedDish(writer: UIMessageStreamWriter, mcp: MCPClient, 
   const preview = await codeToolCall(writer, mcp, "preview_order", {}, signal);
   writer.write({ type: "finish-step" });
   if (preview.isError) {
-    writeText(writer, `I couldn't prepare the order summary: ${errorOf(preview).message ?? "unknown error"}`);
+    writeText(writer, `I swapped the dish, but couldn't prepare the new order summary: ${errorOf(preview).message ?? "unknown error"} Ask me to show the order again to confirm it.`);
     return;
   }
   writeText(writer, String(preview.structuredContent?.message_for_user ?? ""));
@@ -375,6 +375,21 @@ async function swapPreviewedDish(writer: UIMessageStreamWriter, mcp: MCPClient, 
     const options = [...shown.options.filter((o) => o !== chosen), await cartChoice(before, line)].sort(byRatingThenPrice);
     writer.write({ type: "data-alternatives", data: { replaces: { dish_id: chosen.dish_id, name: chosen.name }, quantity: line.qty, options } satisfies Alternatives });
   }
+}
+
+/** The swap as a trace entry by the app. It calls the cart service, not MCP: the swap is Genie's own, so it is not a tool any client sees. */
+async function codeSwap(writer: UIMessageStreamWriter, userId: string, dishId: string): Promise<CallResult> {
+  const toolCallId = `code-swap_cart_dish-${Date.now().toString(36)}`;
+  writer.write({ type: "tool-input-available", toolCallId, toolName: "swap_cart_dish", input: { dish_id: dishId }, dynamic: true });
+  let result: CallResult;
+  try {
+    result = { structuredContent: (await swapCartDish(userId, dishId)) as unknown as Record<string, unknown> };
+  } catch (error) {
+    if (!(error instanceof DomainError)) throw error;
+    result = { isError: true, content: [{ type: "text", text: JSON.stringify({ error: error.toJSON() }) }] };
+  }
+  writer.write({ type: "tool-output-available", toolCallId, output: result, dynamic: true });
+  return result;
 }
 
 /** The model-path stats every turn has: which models served it, the last one, and what that one has left today. */

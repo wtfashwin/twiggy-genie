@@ -267,6 +267,15 @@ describe("guardrails hold for any client", () => {
     const cart = await expectOk<CartView>(client, "add_to_cart", { dish_id: b.id, replace_cart: true });
     expect(cart.items.map((i) => i.dish_id)).toEqual([b.id]);
   });
+
+  it("does not let replace_cart empty a cart when the dish is from the same restaurant", async () => {
+    const client = await user({ diet: "nonveg" });
+    const a = dishIn("Bengaluru", () => true);
+    const b = dishIn("Bengaluru", (d) => d.restaurantId === a.restaurantId && d.id !== a.id);
+    await expectOk(client, "add_to_cart", { dish_id: a.id });
+    const cart = await expectOk<CartView>(client, "add_to_cart", { dish_id: b.id, replace_cart: true });
+    expect(cart.items.map((i) => i.dish_id).sort()).toEqual([a.id, b.id].sort());
+  });
 });
 
 describe("confirmation state machine", () => {
