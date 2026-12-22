@@ -35,6 +35,10 @@ describe("food section", () => {
     expect(h).toContain("Up to 10, 30 letters each.");
     expect(h).toContain('maxLength="30"');
   });
+  it("shows the dish-name note only once a custom allergy exists", () => {
+    expect(html({ custom: [] })).not.toContain("dish names only");
+    expect(html({ custom: ["kiwi"] })).toContain("dish names only");
+  });
   it("has a visible label for the custom box and no guessed diet when food is not set", () => {
     const h = html({ diet: "" }, false);
     expect(h).toContain('for="custom-allergy"');

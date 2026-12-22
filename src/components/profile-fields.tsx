@@ -193,7 +193,7 @@ export function FoodFields({
         <p aria-live="polite" className="text-base text-stone-800">
           {shown.note ?? ""}
         </p>
-        <p className="text-base text-stone-800">{copy.customNote}</p>
+        {value.custom.length > 0 && <p className="text-base text-stone-800">{copy.customNote}</p>}
         {value.custom.length > 0 && (
           <ul className="flex flex-wrap gap-2" aria-label={copy.customLabel}>
             {value.custom.map((c) => (

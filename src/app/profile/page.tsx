@@ -8,7 +8,7 @@ import type { ProfileView } from "@/core/schemas";
 import { api } from "@/components/api";
 import { outOfAreaCity } from "@/components/form-errors";
 import { LocationPicker } from "@/components/location-picker";
-import { pickLabel, reachLine } from "@/components/location-state";
+import { isCentreLabel, pickLabel, reachLine } from "@/components/location-state";
 import { Nav } from "@/components/nav";
 import { profileChanged } from "@/components/food-state";
 import { FoodFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
@@ -24,6 +24,7 @@ const copy = {
   placeTitle: "Where should we deliver?",
   change: "Change place",
   closePicker: "Done choosing",
+  centreNote: "This is the middle of the city, not your own spot yet. Tap Change place to set it.",
   noReach: "We could not work out what delivers here yet.",
   save: "Save changes",
   saving: "Saving…",
@@ -106,6 +107,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
         <h2 className="text-lg font-semibold">{copy.placeTitle}</h2>
         <div className="grid gap-1 text-base">
           <p className="font-medium text-stone-900">{deliver.label}</p>
+          {isCentreLabel(deliver.label, deliver.city) && <p className="text-stone-800">{copy.centreNote}</p>}
           {deliver.address_line && <p className="text-stone-800">{deliver.address_line}</p>}
           {!open && <p className="text-stone-700">{savedReach(me.profile)}</p>}
           {form.pick && <p className="text-stone-900">{copy.pendingPick(pickLabel(form.pick, form.city))}</p>}

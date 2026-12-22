@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addressCounter, coordsProblem, geoFailure, pickBody, pickLabel, reachLine } from "@/components/location-state";
+import { addressCounter, coordsProblem, geoFailure, isCentreLabel, pickBody, pickLabel, reachLine } from "@/components/location-state";
 
 describe("reachLine", () => {
   it("writes the full line", () => {
@@ -66,5 +66,14 @@ describe("form errors", () => {
   it("builds the login link with the email", () => {
     expect(loginHref("a+b@x.com")).toBe("/login?email=a%2Bb%40x.com");
     expect(loginHref("")).toBe("/login");
+  });
+});
+
+describe("isCentreLabel", () => {
+  it("is true only for the city-centre label of that city", () => {
+    expect(isCentreLabel("Pune city centre", "Pune")).toBe(true);
+    expect(isCentreLabel("Pune city centre", "Mumbai")).toBe(false);
+    expect(isCentreLabel("Current location, Pune", "Pune")).toBe(false);
+    expect(isCentreLabel("Indiranagar, Bengaluru", "Bengaluru")).toBe(false);
   });
 });

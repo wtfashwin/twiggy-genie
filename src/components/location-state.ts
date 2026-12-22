@@ -32,6 +32,11 @@ export function pickLabel(pick: Pick, city: string): string {
   return `${city} city centre`;
 }
 
+/** True when the saved place is the middle of the city: the default, or a deliberate centre pick. Either way it is not the user's own spot. */
+export function isCentreLabel(label: string, city: string): boolean {
+  return label === pickLabel({ source: "centre" }, city);
+}
+
 /** `location` for the request body. Nothing picked means nothing sent, so the saved point is kept. */
 export function pickBody(pick: Pick | undefined): { location?: Pick } {
   return pick ? { location: pick } : {};
