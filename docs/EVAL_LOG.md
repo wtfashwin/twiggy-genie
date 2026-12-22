@@ -7,7 +7,7 @@ What the evals caught on the live model, the cause, and the change. Genie ran on
 | Start (UTC) | Commit | Intents | Passed | What failed |
 |---|---|---|---|---|
 | 08:07 | `86d25e4` | 1, 2 | 0 of 2 | Groq rejected tool calls with `null` in optional fields (failure 1) |
-| 08:11 | `36743a2` | 1, 2 | 1 of 2 | Intent 2 hit the 90 s turn deadline (failure 2) |
+| 08:11 | `36743a2` (rebased onto main as `41bf37d`) | 1, 2 | 1 of 2 | Intent 2 hit the 90 s turn deadline (failure 2) |
 | 08:34 | `d031228` | 1, 2 | 1 of 2 | Intent 2: malformed tool name (failure 3) |
 | 08:47 | `34a0bab` | 1, 2 | 1 of 2 | Intent 1 ordered a mild dish for "something spicy" (failure 5) |
 | 08:48 | `34a0bab` | 3 to 12 | 8 of 10 | Intent 3: tool arguments that were not JSON (failure 3). Intent 5: no second confirmation above ₹2,000 (failure 4) |
@@ -22,7 +22,7 @@ The 09:08 run, 19 tasks: 0 constraint violations; 3.6 tool calls per task; 29 mo
 
 - Error: `Tool call validation failed: parameters for tool search_restaurants did not match schema: /max_spice: expected integer, but got null`.
 - Cause: gpt-oss fills optional fields it does not use with `null`. Groq checks every tool call against the advertised JSON Schema, where those fields were optional integers that did not allow `null`.
-- Change (`41bf37d`, redesigned in `3bd30bb`): the MCP server advertises plain optional fields again, so its schemas stay portable (`docs/SPIKE.md` decision 2). `serveMcp` drops null-valued tool arguments before validation, so outside agents that send `null` work. Genie's model-facing schemas (`diet.ts`) allow `null` on optional properties, which is what Groq checks. Required fields still refuse `null`.
+- Change (`41bf37d`, redesigned in `3a6039f`): the MCP server advertises plain optional fields again, so its schemas stay portable (`docs/SPIKE.md` decision 2). `serveMcp` drops null-valued tool arguments before validation, so outside agents that send `null` work. Genie's model-facing schemas (`diet.ts`) allow `null` on optional properties, which is what Groq checks. Required fields still refuse `null`.
 
 ### 2. A turn spent most of its time waiting for the token budget
 
