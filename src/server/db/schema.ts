@@ -21,6 +21,8 @@ import type { Schedule } from "../../core/simulator";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const emptyTextArray = sql`'{}'::text[]`;
+/** `'a', 'b'` for a CHECK list, from the constant the code uses, so the two cannot drift. */
+const literals = (values: readonly string[]) => sql.join(values.map((v) => sql.raw(`'${v}'`)), sql`, `);
 
 export const users = pgTable(
   "users",
@@ -71,7 +73,9 @@ export const profiles = pgTable(
     check("profiles_lng_chk", sql`${t.lng} between -180 and 180`),
     check("profiles_addr_line_chk", sql`${t.addressLine} is null or char_length(${t.addressLine}) between 1 and ${sql.raw(String(ADDRESS_LINE_MAX))}`),
     check("profiles_h3_chk", sql`${t.h3Cell} is null or ${t.h3Cell} ~ '^[0-9a-f]{15}$'`),
-    check("profiles_diet_chk", sql`${t.diet} in (${sql.join(DIETS.map((d) => sql.raw(`'${d}'`)), sql`, `)})`),
+    check("profiles_diet_chk", sql`${t.diet} in (${literals(DIETS)})`),
+    check("profiles_city_chk", sql`${t.city} in (${literals(CITIES)})`),
+    check("profiles_allergens_chk", sql`${t.allergens} <@ array[${literals(ALLERGENS)}]::text[]`),
   ],
 );
 
@@ -127,7 +131,11 @@ export const restaurants = pgTable(
     isOpen: boolean("is_open").notNull(),
     priceBand: integer("price_band").notNull(),
   },
-  (t) => [index("restaurants_city_idx").on(t.city)],
+  (t) => [
+    index("restaurants_city_idx").on(t.city),
+    check("restaurants_city_chk", sql`${t.city} in (${literals(CITIES)})`),
+    check("restaurants_cuisine_chk", sql`${t.cuisine} in (${literals(CUISINES)})`),
+  ],
 );
 
 export const dishes = pgTable(
@@ -147,7 +155,11 @@ export const dishes = pgTable(
     prepMinutes: integer("prep_minutes").notNull(),
     rating: real("rating").notNull(),
   },
-  (t) => [index("dishes_restaurant_idx").on(t.restaurantId)],
+  (t) => [
+    index("dishes_restaurant_idx").on(t.restaurantId),
+    check("dishes_veg_type_chk", sql`${t.vegType} in (${literals(VEG_TYPES)})`),
+    check("dishes_allergens_chk", sql`${t.allergens} <@ array[${literals(ALLERGENS)}]::text[]`),
+  ],
 );
 
 /**

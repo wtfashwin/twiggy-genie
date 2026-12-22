@@ -1,0 +1,6 @@
+ALTER TABLE "dishes" ADD CONSTRAINT "dishes_veg_type_chk" CHECK ("dishes"."veg_type" in ('veg', 'egg', 'nonveg'));--> statement-breakpoint
+ALTER TABLE "dishes" ADD CONSTRAINT "dishes_allergens_chk" CHECK ("dishes"."allergens" <@ array['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish']::text[]);--> statement-breakpoint
+ALTER TABLE "profiles" ADD CONSTRAINT "profiles_city_chk" CHECK ("profiles"."city" in ('Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'));--> statement-breakpoint
+ALTER TABLE "profiles" ADD CONSTRAINT "profiles_allergens_chk" CHECK ("profiles"."allergens" <@ array['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish']::text[]);--> statement-breakpoint
+ALTER TABLE "restaurants" ADD CONSTRAINT "restaurants_city_chk" CHECK ("restaurants"."city" in ('Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'));--> statement-breakpoint
+ALTER TABLE "restaurants" ADD CONSTRAINT "restaurants_cuisine_chk" CHECK ("restaurants"."cuisine" in ('Biryani', 'Chinese', 'Desserts', 'Healthy', 'North Indian', 'Seafood', 'South Indian', 'Street Food'));

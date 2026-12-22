@@ -93,6 +93,36 @@ describe("migration 0003 CHECK constraints", () => {
   });
 });
 
+const restaurantSql = (id: string, over: Record<string, string> = {}) => {
+  const cols: Record<string, string> = { id: `'${id}'`, name: "'r'", city: "'Pune'", cuisine: "'Biryani'", description_raw: "'d'", description_clean: "'d'", lat: "18.5", lng: "73.8", rating: "4", open_hours: "'9-5'", is_open: "true", price_band: "1", ...over };
+  return `insert into restaurants (${Object.keys(cols).join(", ")}) values (${Object.values(cols).join(", ")})`;
+};
+const dishSql = (id: string, restaurantId: string, over: Record<string, string> = {}) => {
+  const cols: Record<string, string> = { id: `'${id}'`, restaurant_id: `'${restaurantId}'`, name: "'d'", base_name: "'d'", veg_type: "'veg'", jain_friendly: "false", spice_level: "1", allergens: "'{}'", price_inr: "100", prep_minutes: "10", rating: "4", ...over };
+  return `insert into dishes (${Object.keys(cols).join(", ")}) values (${Object.values(cols).join(", ")})`;
+};
+
+describe("migration 0006 CHECK constraints on enum-like text columns", () => {
+  let n = 0;
+  it.each([
+    ["profile city", (u: string) => profileSql(u, { city: "'Atlantis'" }), "profiles_city_chk"],
+    ["profile allergen", (u: string) => profileSql(u, { allergens: "'{peanut,mushroom}'" }), "profiles_allergens_chk"],
+  ])("rejects an unknown %s", async (_name, make, constraint) => {
+    expect(await failsOn(make(await insertUser()))).toBe(constraint);
+  });
+
+  it("rejects unknown restaurant and dish values and accepts known ones", async () => {
+    const id = `rst_chk_${++n}`;
+    expect(await failsOn(restaurantSql(id, { city: "'Atlantis'" }))).toBe("restaurants_city_chk");
+    expect(await failsOn(restaurantSql(id, { cuisine: "'Martian'" }))).toBe("restaurants_cuisine_chk");
+    expect(await failsOn(restaurantSql(id))).toBe("accepted");
+    expect(await failsOn(dishSql("d_chk_1", id, { veg_type: "'vegan'" }))).toBe("dishes_veg_type_chk");
+    expect(await failsOn(dishSql("d_chk_2", id, { allergens: "'{peanut,mushroom}'" }))).toBe("dishes_allergens_chk");
+    expect(await failsOn(dishSql("d_chk_3", id, { allergens: "'{peanut,egg}'" }))).toBe("accepted");
+    expect(await failsOn(profileSql(await insertUser(), { allergens: "'{peanut,tree_nut}'" }))).toBe("accepted");
+  });
+});
+
 describe("migration 0003 over legacy rows", () => {
   it("normalises mixed-case emails, out-of-range budgets and coordinates without an error", async () => {
     // A database that stops at migration 0002 and holds rows the new CHECKs would refuse.
