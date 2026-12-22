@@ -12,6 +12,11 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* A focused field and the hint under it stay above the sticky save bar. */
+html {
+  scroll-padding-bottom: 8rem;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

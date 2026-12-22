@@ -289,7 +289,10 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
   };
 
   const on: Handlers = {
-    onCity: (c) => onChange({ city: c, pick: undefined }),
+    onCity: (c) => {
+      setGps("idle");
+      onChange({ city: c, pick: undefined });
+    },
     onGps: () => {
       if (!navigator.geolocation) {
         setGps("unavailable");
@@ -312,11 +315,13 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
     },
     onQ: (text) => {
       searchSeq.current++; // a reply still on its way is now stale
+      setGps("idle");
       setQ(text);
       setSearch(IDLE_SEARCH);
       setActive(-1);
     },
     onSearch: async () => {
+      setGps("idle");
       const text = q.trim();
       if (text.length < SEARCH_QUERY_MIN) {
         setSearch({ ...IDLE_SEARCH, status: "error", message: copy.searchShort });
@@ -348,10 +353,12 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
     },
     onResult: (r) => choose({ source: "search", lat: r.lat, lng: r.lng, label: r.label }),
     onCoords: (text) => {
+      setGps("idle");
       setCoords(text);
       if (coordsError) setCoordsError(coordsProblem(text));
     },
     onCoordsApply: () => {
+      setGps("idle");
       const parsed = parseCoords(coords);
       setCoordsError(parsed ? undefined : COORDS_HELP);
       if (parsed) choose({ source: "pasted", ...parsed });
@@ -368,7 +375,13 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
     },
   };
 
+  // A position problem is about the last tap on "Use my current location". Once focus leaves this section it no longer applies.
   return (
+    <div
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setGps((g) => (g === "asking" ? g : "idle"));
+      }}
+    >
     <LocationPickerView
       city={city}
       addressLine={addressLine}
@@ -378,5 +391,6 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
       searchRef={searchRef}
       state={{ label: pick ? pickLabel(pick, city) : undefined, gps, reach, idleLine: skip ? idleLine : undefined, q, search, active, coords, coordsError }}
     />
+    </div>
   );
 }
