@@ -152,3 +152,25 @@ describe("migration 0003 over legacy rows", () => {
     ]);
   });
 });
+
+describe("migration 0006 over legacy rows", () => {
+  it("migrates past a row with an unknown city and still refuses new ones", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "twg-mig-"));
+    await cp(MIGRATIONS_FOLDER, folder, { recursive: true });
+    const journalPath = path.join(folder, "meta", "_journal.json");
+    const journal = JSON.parse(await readFile(journalPath, "utf8")) as { entries: { idx: number }[] };
+    await writeFile(journalPath, JSON.stringify({ ...journal, entries: journal.entries.filter((e) => e.idx <= 5) }));
+    const server = process.env.TEST_DATABASE_URL;
+    const legacy = server ? await openPostgres(await createTestDatabase(server)) : await openPglite();
+    await migrateFrom(legacy, folder);
+    await legacy.execute(sql`insert into users (id) values ('u1')`);
+    await legacy.execute(sql`insert into profiles (user_id, diet, city, address_label, lat, lng) values ('u1', 'veg', 'Atlantis', 'x', 18.5, 73.8)`);
+
+    await migrateFrom(legacy, MIGRATIONS_FOLDER);
+
+    const rows = (await legacy.execute(sql`select city from profiles`)) as unknown as { rows: { city: string }[] };
+    expect(rows.rows).toEqual([{ city: "Atlantis" }]);
+    await legacy.execute(sql`insert into users (id) values ('u2')`);
+    await expect(legacy.execute(sql`insert into profiles (user_id, diet, city, address_label, lat, lng) values ('u2', 'veg', 'Atlantis', 'x', 18.5, 73.8)`)).rejects.toThrow();
+  });
+});

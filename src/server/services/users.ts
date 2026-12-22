@@ -25,7 +25,7 @@ export const EvalProfileInput = z.object({
 export function normalizeBudget(raw: number | string | null | undefined): number | null {
   if (raw === undefined || raw === null || raw === "") return null;
   const budget = Number(raw);
-  if (Number.isNaN(budget)) throw new DomainError("INVALID_INPUT", "Budget must be a number of rupees. Enter digits only, like 500.");
+  if (Number.isNaN(budget)) throw new DomainError("INVALID_INPUT", "budget must be a number of rupees.");
   const rupees = Math.round(budget);
   return rupees <= 0 ? null : Math.min(rupees, MAX_BUDGET_INR);
 }

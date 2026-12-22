@@ -63,6 +63,12 @@ describe("POST /api/eval/token (grader contract)", () => {
     expect(JSON.stringify(await bad.json())).toMatch(/Bengaluru/);
   });
 
+  it("keeps the f6d3a98 error body for a budget that is not a number", async () => {
+    const res = await evalTokenResponse({ diet: "veg", city: "Pune", budget: "lots" });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: { code: "INVALID_INPUT", message: "budget must be a number of rupees." } });
+  });
+
   it("rejects a body that is not JSON", async () => {
     expect((await evalTokenResponse("{nope")).status).toBe(400);
   });

@@ -1,6 +1,7 @@
-ALTER TABLE "dishes" ADD CONSTRAINT "dishes_veg_type_chk" CHECK ("dishes"."veg_type" in ('veg', 'egg', 'nonveg'));--> statement-breakpoint
-ALTER TABLE "dishes" ADD CONSTRAINT "dishes_allergens_chk" CHECK ("dishes"."allergens" <@ array['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish']::text[]);--> statement-breakpoint
-ALTER TABLE "profiles" ADD CONSTRAINT "profiles_city_chk" CHECK ("profiles"."city" in ('Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'));--> statement-breakpoint
-ALTER TABLE "profiles" ADD CONSTRAINT "profiles_allergens_chk" CHECK ("profiles"."allergens" <@ array['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish']::text[]);--> statement-breakpoint
-ALTER TABLE "restaurants" ADD CONSTRAINT "restaurants_city_chk" CHECK ("restaurants"."city" in ('Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'));--> statement-breakpoint
-ALTER TABLE "restaurants" ADD CONSTRAINT "restaurants_cuisine_chk" CHECK ("restaurants"."cuisine" in ('Biryani', 'Chinese', 'Desserts', 'Healthy', 'North Indian', 'Seafood', 'South Indian', 'Street Food'));
+-- NOT VALID: new and changed rows are checked now; rows already stored are not scanned, so an old odd row cannot stop the migration. Find them with the selects in docs/REFERENCE.md, fix them, then run ALTER TABLE ... VALIDATE CONSTRAINT <name>.
+ALTER TABLE "dishes" ADD CONSTRAINT "dishes_veg_type_chk" CHECK ("dishes"."veg_type" in ('veg', 'egg', 'nonveg')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "dishes" ADD CONSTRAINT "dishes_allergens_chk" CHECK ("dishes"."allergens" <@ array['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish']::text[]) NOT VALID;--> statement-breakpoint
+ALTER TABLE "profiles" ADD CONSTRAINT "profiles_city_chk" CHECK ("profiles"."city" in ('Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "profiles" ADD CONSTRAINT "profiles_allergens_chk" CHECK ("profiles"."allergens" <@ array['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish']::text[]) NOT VALID;--> statement-breakpoint
+ALTER TABLE "restaurants" ADD CONSTRAINT "restaurants_city_chk" CHECK ("restaurants"."city" in ('Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "restaurants" ADD CONSTRAINT "restaurants_cuisine_chk" CHECK ("restaurants"."cuisine" in ('Biryani', 'Chinese', 'Desserts', 'Healthy', 'North Indian', 'Seafood', 'South Indian', 'Street Food')) NOT VALID;
