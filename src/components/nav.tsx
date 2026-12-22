@@ -23,7 +23,7 @@ export function Nav({ name }: { name?: string | null }) {
           <span className="grid size-7 place-items-center rounded-lg bg-orange-700 text-base text-white">T</span>
           Twiggy <span className="font-normal text-stone-600">Genie</span>
         </Link>
-        <nav className="flex items-center gap-1 text-base">
+        <nav className="flex items-center gap-1 text-base sm:ml-2 sm:border-l sm:border-stone-300 sm:pl-4">
           {LINKS.map((l) => (
             <Link
               key={l.href}

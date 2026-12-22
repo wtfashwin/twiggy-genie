@@ -106,7 +106,7 @@ export function FoodFields({
               aria-pressed={value.diet === d}
               onClick={() => onChange({ diet: d })}
               className={cn(
-                "grid min-h-11 gap-0.5 rounded-lg border px-3 py-2 text-left text-base transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700",
+                "grid min-h-11 content-start gap-0.5 rounded-lg border px-3 py-2 text-left text-base transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700",
                 value.diet === d
                   ? "border-orange-700 bg-orange-50 text-orange-950"
                   : "border-stone-500 bg-white text-stone-800 hover:bg-stone-50",
@@ -135,7 +135,7 @@ export function FoodFields({
                   })
                 }
                 className={cn(
-                  "grid min-h-11 gap-0.5 rounded-lg border px-3 py-2 text-left text-base transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700",
+                  "grid min-h-11 content-start gap-0.5 rounded-lg border px-3 py-2 text-left text-base transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700",
                   on
                     ? "border-red-700 bg-red-50 text-red-950"
                     : "border-stone-500 bg-white text-stone-800 hover:bg-stone-50",

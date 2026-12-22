@@ -168,7 +168,7 @@ function Chat({ me }: { me: Me }) {
               </p>
               <div className="grid gap-2">
                 {chips(me, ideas).map((c) => (
-                  <button key={c.text} onClick={() => send(c.text)} className="min-h-11 rounded-lg border border-stone-200 px-3 py-2 text-left text-base text-stone-700 transition-colors hover:bg-stone-50">
+                  <button key={c.text} onClick={() => send(c.text)} className="min-h-11 rounded-lg border border-stone-500 px-3 py-2 text-left text-base text-stone-700 transition-colors hover:bg-stone-50">
                     {c.label}
                   </button>
                 ))}
@@ -218,7 +218,7 @@ function Chat({ me }: { me: Me }) {
                 id="typeahead-list"
                 role="listbox"
                 aria-label="Suggestions"
-                className="absolute inset-x-0 bottom-full z-10 mb-1 overflow-hidden rounded-lg border border-stone-200 bg-white py-1 shadow-lg"
+                className="absolute inset-x-0 bottom-full z-10 mb-1 overflow-hidden rounded-lg border border-stone-500 bg-white py-1 shadow-lg"
               >
                 {match.entries.map((entry, i) => (
                   <li
@@ -277,8 +277,8 @@ function Chat({ me }: { me: Me }) {
                   send(input);
                 }
               }}
-              placeholder="e.g. paneer biryani for two"
-              className="max-h-32 min-h-11 w-full resize-none rounded-lg border border-stone-300 px-3 py-2 text-base focus:border-orange-700 focus:ring-2 focus:ring-orange-700/30 focus:outline-none"
+              placeholder="e.g. paneer biryani"
+              className="max-h-32 min-h-11 w-full resize-none rounded-lg border border-stone-500 px-3 py-2 text-base focus:border-orange-700 focus:ring-2 focus:ring-orange-700/30 focus:outline-none"
             />
           </div>
           {voice.canListen && (
@@ -302,10 +302,14 @@ function Chat({ me }: { me: Me }) {
           )}
         </form>
         {(voice.canListen || voice.canSpeak) && (
-          <div className="flex flex-wrap items-center gap-3 px-3 pb-2 text-base text-stone-500">
+          <div className="px-3 pb-2 text-base text-stone-700">
+            {voice.error && <p className="text-red-700">{voice.error}</p>}
+            <details>
+              <summary className="flex min-h-11 cursor-pointer items-center rounded-md focus-visible:outline-2 focus-visible:outline-orange-700">Voice settings</summary>
+              <div className="flex flex-wrap items-center gap-3">
             <label className="flex min-h-11 items-center gap-2">
               Voice language
-              <select value={lang} onChange={(e) => setLang(e.target.value as VoiceLang)} className="min-h-11 rounded border border-stone-300 bg-white px-2 text-base">
+              <select value={lang} onChange={(e) => setLang(e.target.value as VoiceLang)} className="min-h-11 rounded border border-stone-500 bg-white px-2 text-base">
                 <option value="en-IN">English (India)</option>
                 <option value="hi-IN">हिन्दी</option>
               </select>
@@ -325,7 +329,8 @@ function Chat({ me }: { me: Me }) {
                 Read replies aloud
               </label>
             )}
-            {voice.error && <span className="text-red-700">{voice.error}</span>}
+              </div>
+            </details>
           </div>
         )}
       </section>

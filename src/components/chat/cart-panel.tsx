@@ -65,7 +65,7 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
                     {inr(item.price_inr)} · spice {item.spice_level}/5
                   </span>
                 </span>
-                <span className="flex items-center rounded-md border border-stone-200">
+                <span className="flex items-center rounded-md border border-stone-500">
                   <button aria-label={`One less ${item.name}`} className="size-11 text-stone-600 hover:bg-stone-50" onClick={() => change(item.dish_id, item.qty - 1)}>
                     −
                   </button>

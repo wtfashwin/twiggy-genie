@@ -86,6 +86,7 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
 
   const choose = (next: Pick, nextCity?: City) => {
     gpsSeq.current.invalidate();
+    searchSeq.current.invalidate(); // a search reply still on its way must not reopen its list
     setGps("idle");
     setCoordsError(undefined);
     setSearch(IDLE_SEARCH);
@@ -108,8 +109,7 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
         coordsRef.current?.focus();
         return;
       }
-      // A new attempt drops the old pick, so an old out-of-area answer cannot sit beside the new result.
-      onChange({ pick: undefined });
+      // The old pick stays until a new one succeeds: a denied or failed try must not lose it.
       setCoordsError(undefined);
       setGps("asking");
       const mine = gpsSeq.current.begin();

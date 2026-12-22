@@ -8,6 +8,7 @@ import { api } from "@/components/api";
 import { AuthShell } from "@/components/auth-shell";
 import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
+import { ErrorRegion } from "@/components/use-focus";
 
 export default function LoginPage() {
   // useSearchParams needs a Suspense boundary so the page can still be built ahead of time.
@@ -61,8 +62,12 @@ function LoginForm() {
           </Field>
           <PasswordField label="Password" required maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
           {/* Reserved slot so the card does not jump when the error appears. */}
-          <div role="alert" className="min-h-10">
-            {error && <ErrorNote>{error}</ErrorNote>}
+          <div className="min-h-10">
+            {error && (
+              <ErrorRegion error={error}>
+                <ErrorNote>{error}</ErrorNote>
+              </ErrorRegion>
+            )}
           </div>
           <Button type="submit" disabled={busy} aria-busy={busy} className="w-full">
             {busy ? "Logging in…" : "Log in"}
