@@ -67,3 +67,10 @@ export function waitLine(wait: { seconds: number; key: string } | undefined, key
   if (!wait || status !== "streaming" || wait.key !== key) return undefined;
   return `Waiting for the free model quota, about ${wait.seconds} s`;
 }
+
+/** The useChat onData handler: remembers a wait with the output as it is when the wait arrives, not as last rendered. */
+export function onWaitData(current: () => UIMessage[], set: (wait: { seconds: number; key: string }) => void) {
+  return (part: { type: string; data?: unknown }) => {
+    if (part.type === "data-wait") set({ seconds: (part.data as { seconds: number }).seconds, key: outputKey(current()) });
+  };
+}

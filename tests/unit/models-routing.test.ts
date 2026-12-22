@@ -105,6 +105,21 @@ describe("per-minute 429 routing", () => {
     expect(waits).toEqual([]);
   });
 
+  it("keeps a newer listener when an older one is removed, and a second replaces the first", async () => {
+    const a = scripted("a", [limit({ "retry-after": "5" }), "A back."]);
+    const chain = chainModels([a.slot]);
+    const first: number[] = [];
+    const second: number[] = [];
+    const removeFirst = chain.chain!.onWait((s) => first.push(s));
+    chain.chain!.onWait((s) => second.push(s));
+    removeFirst();
+    const result = ask(chain).text;
+    await vi.advanceTimersByTimeAsync(5_000);
+    await result;
+    expect(first).toEqual([]);
+    expect(second).toEqual([5]);
+  });
+
   it("rejects promptly when aborted during that wait", async () => {
     const a = scripted("a", [limit({ "retry-after": "30" })]);
     const controller = new AbortController();

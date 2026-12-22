@@ -1,6 +1,6 @@
 "use client";
 
-import { useChat } from "@ai-sdk/react";
+import { Chat as ChatState, useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/components/api";
 import { CartPanel } from "@/components/chat/cart-panel";
 import { Message } from "@/components/chat/message";
-import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly, outputKey, waitLine, type ChatMessage } from "@/components/chat/live";
+import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly, onWaitData, outputKey, waitLine, type ChatMessage } from "@/components/chat/live";
 import { textOf } from "@/components/chat/parts";
 import { speak, useVoice, type VoiceLang } from "@/components/chat/use-voice";
 import { Nav } from "@/components/nav";
@@ -49,18 +49,14 @@ function Chat({ me }: { me: Me }) {
   const storageKey = `genie:v1:${me.account.id}`;
   const [transport] = useState(() => new DefaultChatTransport({ api: "/api/chat", prepareSendMessagesRequest: chatRequest }));
   const [wait, setWait] = useState<{ seconds: number; key: string }>();
-  const keyRef = useRef("");
-  const { messages, sendMessage, status, setMessages, stop, error, regenerate } = useChat<ChatMessage>({
-    transport,
-    // The server streams the wait as a transient part, so it arrives here and nowhere in `messages`.
-    onData: (part) => {
-      if (part.type === "data-wait") setWait({ seconds: part.data.seconds, key: keyRef.current });
-    },
+  // The server streams the wait as a transient part, so it arrives here and nowhere in `messages`.
+  // The chat state is read at that moment: a rendered copy would be one chunk behind.
+  const [chat] = useState(() => {
+    const created: ChatState<ChatMessage> = new ChatState<ChatMessage>({ transport, onData: onWaitData(() => created.messages, setWait) });
+    return created;
   });
+  const { messages, sendMessage, status, setMessages, stop, error, regenerate } = useChat<ChatMessage>({ chat });
   const key = outputKey(messages);
-  useEffect(() => {
-    keyRef.current = key;
-  }, [key]);
   const waiting = waitLine(wait, key, status);
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);

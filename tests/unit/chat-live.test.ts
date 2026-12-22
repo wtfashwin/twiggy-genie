@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
 
-import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly, outputKey, trackingProblem, waitLine } from "@/components/chat/live";
+import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly, onWaitData, outputKey, trackingProblem, waitLine } from "@/components/chat/live";
 import { argSummary, outcome, type ToolView } from "@/components/chat/parts";
 import { MAX_CHAT_MESSAGES } from "@/server/agent/policy";
 
@@ -152,5 +152,18 @@ describe("waitLine", () => {
     const key = outputKey([msg()]);
     expect(waitLine(waitAt(key), key, "ready")).toBeUndefined();
     expect(waitLine(undefined, key, "streaming")).toBeUndefined();
+  });
+});
+
+describe("onWaitData", () => {
+  it("keys the wait to the newest output even when it arrives right after another chunk", () => {
+    let messages = [msg()];
+    const seen: { seconds: number; key: string }[] = [];
+    const onData = onWaitData(() => messages, (w) => seen.push(w));
+    messages = [msg(tool("search_restaurants", "output-available"))];
+    onData({ type: "data-wait", data: { seconds: 9 } });
+    onData({ type: "data-other" });
+    expect(seen).toEqual([{ seconds: 9, key: outputKey(messages) }]);
+    expect(waitLine(seen[0], outputKey(messages), "streaming")).toBe("Waiting for the free model quota, about 9 s");
   });
 });
