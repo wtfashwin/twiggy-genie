@@ -193,11 +193,11 @@ function previewOf(step: { toolResults: ReadonlyArray<{ toolName: string; output
   return hit && (hit.output as CallResult);
 }
 
-/** True when the turn changed the cart's items and no successful preview_order came after, so no preview on screen shows the cart as it now is. */
+/** True when the turn changed the cart's items or limits and no successful preview_order came after, so no preview on screen shows the cart as it now is. Changed limits void a confirmation too. */
 function cartChangedAfterPreview(steps: ReadonlyArray<{ toolResults: ReadonlyArray<{ toolName: string; output: unknown }> }>): boolean {
   const ok = steps.flatMap((s) => s.toolResults).filter((r) => !(r.output as CallResult).isError);
   const lastPreview = ok.findLastIndex((r) => r.toolName === "preview_order");
-  return ok.slice(lastPreview + 1).some((r) => r.toolName === "add_to_cart" || r.toolName === "update_cart_item");
+  return ok.slice(lastPreview + 1).some((r) => r.toolName === "add_to_cart" || r.toolName === "update_cart_item" || r.toolName === "set_cart_constraints");
 }
 
 /** The cancel_order result of a step: the question for the user, or why there is none. */
@@ -412,7 +412,8 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           if (auto.isError) {
             previewFailed = true;
             writeText(writer, `I couldn't prepare the order summary: ${errorOf(auto).message ?? "unknown error"}`);
-          } else if (appWritesReply) preview = auto;
+            // A model-written reply is the summary only when the model wrote one after its last tool call.
+          } else if (appWritesReply || !steps.at(-1)!.text.trim()) preview = auto;
         }
         if (preview) writeText(writer, String(preview.structuredContent?.message_for_user ?? ""));
         const cancel = cancelOf(steps.at(-1)!);

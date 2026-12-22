@@ -484,6 +484,33 @@ describe("Genie automatic preview", () => {
     expect(text).toBe("Cleared.");
   });
 
+  it("previews again when the model changed the limits after its preview, in a turn the model replies to", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const { model } = scripted([callTool("add_to_cart", { dish_id: dish.id }), callTool("preview_order", {}), callTool("set_cart_constraints", { max_total_inr: 5000 }), say("Limit set.")]);
+    const { chunks } = await turn(userId, [user("पाँच हज़ार से कम रखो")], model);
+    expect(previews(chunks)).toHaveLength(2);
+  });
+
+  it("writes the summary when the user writes in another script and the model ends with no text", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const { model } = scripted([callTool("add_to_cart", { dish_id: dish.id }), say("")]);
+    const { chunks, text } = await turn(userId, [user("कुछ अच्छा मंगाओ")], model);
+    expect(previews(chunks)).toHaveLength(1);
+    const output = chunks.filter((c) => c.type === "tool-output-available").at(-1) as { output: { structuredContent: { message_for_user: string } } };
+    expect(text).toContain(output.output.structuredContent.message_for_user);
+  });
+
+  it("leaves the model's own summary alone when the user writes in another script", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const { model } = scripted([callTool("add_to_cart", { dish_id: dish.id }), say("MODEL SUMMARY")]);
+    const { chunks, text } = await turn(userId, [user("कुछ अच्छा मंगाओ")], model);
+    expect(previews(chunks)).toHaveLength(1);
+    expect(text).toBe("MODEL SUMMARY");
+  });
+
   it("writes one short sentence with the error when the preview fails", async () => {
     const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
     const dish = await safeDish(100, 400);
