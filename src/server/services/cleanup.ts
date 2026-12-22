@@ -16,7 +16,8 @@ export async function runCleanup(now: Date, deadline: number): Promise<Record<st
   const longestWindowMs = Math.max(...Object.values(rateLimits).map((r) => r.windowMs));
   const before = (days: number) => new Date(now.getTime() - days * DAY_MS);
   const jobs: Array<[table: string, where: SQL]> = [
-    ["rate_limits", sql`window_start < ${new Date(now.getTime() - longestWindowMs)}`],
+    // Sliding-window limits read the previous window, so keep two windows.
+    ["rate_limits", sql`window_start < ${new Date(now.getTime() - 2 * longestWindowMs)}`],
     ["sessions", sql`expires_at < ${now}`],
     ["confirmations", sql`expires_at < ${before(retention.confirmationsDays)}`],
     ["tool_calls", sql`created_at < ${before(retention.toolCallsDays)}`],

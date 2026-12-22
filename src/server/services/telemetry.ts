@@ -11,20 +11,37 @@ export interface RateLimitResult {
 }
 
 /**
- * Fixed-window rate limit stored in Postgres, so it holds across serverless instances.
- * One upsert per call; expired windows are removed by the cleanup job, not on this path.
+ * Sliding-window rate limit stored in Postgres, so it holds across serverless instances.
+ * The estimate weighs the previous window by how much of it still overlaps the last windowMs:
+ * previous x (1 - elapsed/windowMs) + current. This stops a burst on each side of a window edge
+ * from getting 2x the limit. One statement per call (upsert the current window, read the previous);
+ * denied hits still count. Expired windows are removed by the cleanup job, not on this path.
  */
 export async function hitRateLimit(key: string, rule: RateLimit): Promise<RateLimitResult> {
   const db = await getDb();
   const now = Date.now();
-  const windowStart = new Date(Math.floor(now / rule.windowMs) * rule.windowMs);
-  const [row] = await db
-    .insert(rateLimits)
-    .values({ key, windowStart, count: 1 })
-    .onConflictDoUpdate({ target: [rateLimits.key, rateLimits.windowStart], set: { count: sql`${rateLimits.count} + 1` } })
-    .returning({ count: rateLimits.count });
-  const retryAfterSeconds = Math.ceil((windowStart.getTime() + rule.windowMs - now) / 1000);
-  return { allowed: (row?.count ?? 0) <= rule.limit, retryAfterSeconds };
+  const { windowMs, limit } = rule;
+  const start = Math.floor(now / windowMs) * windowMs;
+  const elapsed = now - start;
+  const { rows } = (await db.execute(sql`
+    with hit as (
+      insert into ${rateLimits} (key, window_start, count) values (${key}, ${new Date(start)}, 1)
+      on conflict (key, window_start) do update set count = ${rateLimits.count} + 1
+      returning count
+    )
+    select hit.count as current,
+      coalesce((select count from ${rateLimits} where key = ${key} and window_start = ${new Date(start - windowMs)}), 0) as previous
+    from hit
+  `)) as { rows: Array<{ current: number; previous: number }> };
+  const current = Number(rows[0]?.current ?? 0);
+  const previous = Number(rows[0]?.previous ?? 0);
+  const allowed = previous * (1 - elapsed / windowMs) + current <= limit;
+  // Solving previous x (1 - (elapsed + t)/windowMs) + current <= limit for t gives the wait below;
+  // with no previous hits, or a current count over the limit, only the window's end helps.
+  const toEnd = windowMs - elapsed;
+  const needed = previous > 0 ? windowMs * (1 - (limit - current) / previous) - elapsed : toEnd;
+  const retryAfterSeconds = Math.min(windowMs / 1000, Math.max(1, Math.ceil(Math.min(needed, toEnd) / 1000)));
+  return { allowed, retryAfterSeconds };
 }
 
 /**
