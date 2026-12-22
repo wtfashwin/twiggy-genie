@@ -69,16 +69,19 @@ export const SignupInput = z.object({
     .toLowerCase()
     .max(EMAIL_MAX, "That email address is too long.")
     .refine(isValidEmailSyntax, "Enter a valid email address, like name@example.com."),
-  password: z.string().min(PASSWORD_MIN_LENGTH, `Use at least ${PASSWORD_MIN_LENGTH} characters`).max(PASSWORD_MAX_LENGTH),
-  name: z.string().trim().min(1).max(60).optional(),
+  password: z.string().min(PASSWORD_MIN_LENGTH, `Use at least ${PASSWORD_MIN_LENGTH} characters`).max(PASSWORD_MAX_LENGTH, `Use at most ${PASSWORD_MAX_LENGTH} characters.`),
+  name: z.string().trim().min(1, "Type a name, or leave it empty.").max(60, "Use a name of 60 characters or fewer.").optional(),
   /** Optional: food and place live on the profile page. Without it the account starts with no food restriction. */
   profile: ProfileInput.optional(),
 });
 
-export const LoginInput = z.object({ email: z.string().max(200), password: z.string().max(PASSWORD_MAX_LENGTH) });
+export const LoginInput = z.object({
+  email: z.string().max(200, "Check your email address and try again."),
+  password: z.string().max(PASSWORD_MAX_LENGTH, "Check your password and try again."),
+});
 
 export const ChangePasswordInput = z.object({
-  current_password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+  current_password: z.string().min(1, "Type your current password.").max(PASSWORD_MAX_LENGTH, `Use at most ${PASSWORD_MAX_LENGTH} characters.`),
   new_password: SignupInput.shape.password,
 });
 
@@ -124,7 +127,7 @@ export async function logIn(input: z.infer<typeof LoginInput>): Promise<{ userId
     .where(eq(users.email, normalizeEmail(input.email)));
   dummyHash ??= hash("not-a-real-password", ARGON2);
   const ok = await verify(user?.passwordHash ?? (await dummyHash), input.password);
-  if (!user?.passwordHash || !ok) throw new DomainError("UNAUTHORIZED", "Wrong email or password.");
+  if (!user?.passwordHash || !ok) throw new DomainError("UNAUTHORIZED", "Wrong email or password. Check both and try again, or sign up if you are new.");
   return { userId: user.id, session: await createSession(db, user.id) };
 }
 
@@ -143,7 +146,7 @@ export async function changePassword(userId: string, currentSession: string | un
   const [user] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, userId));
   // One message for every failure, so the answer never says whether the account has a password.
   if (!user?.passwordHash || !(await verify(user.passwordHash, input.current_password))) {
-    throw new DomainError("WRONG_PASSWORD", "Current password is wrong");
+    throw new DomainError("WRONG_PASSWORD", "Current password is wrong. Type it again, with the same capital letters.");
   }
   if (input.new_password === input.current_password) throw new DomainError("INVALID_INPUT", "Choose a new password that is different from the current one.");
   const passwordHash = await hash(input.new_password, ARGON2);
@@ -190,7 +193,7 @@ export async function getAccount(userId: string): Promise<{ id: string; email: s
     .select({ id: users.id, email: users.email, name: users.displayName, isEval: users.isEval })
     .from(users)
     .where(eq(users.id, userId));
-  if (!user) throw new DomainError("UNAUTHORIZED", "Account not found.");
+  if (!user) throw new DomainError("UNAUTHORIZED", "Account not found. Log in again.");
   return user;
 }
 

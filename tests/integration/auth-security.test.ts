@@ -89,7 +89,7 @@ describe("change password", () => {
     const wrong2 = await changePassword(cookie, { current_password: "x", new_password: "a brand new passphrase" });
     expect(wrong1.status).toBe(400);
     const body = (await wrong1.json()) as { error: { code: string; message: string } };
-    expect(body.error).toMatchObject({ code: "WRONG_PASSWORD", message: "Current password is wrong" });
+    expect(body.error).toMatchObject({ code: "WRONG_PASSWORD", message: expect.stringMatching(/^Current password is wrong\. Type it again/) });
     expect(await wrong2.json()).toEqual(body);
     const same = await changePassword(cookie, { current_password: PASSWORD, new_password: PASSWORD });
     expect(same.status).toBe(400);
@@ -213,5 +213,34 @@ describe("expired API tokens", () => {
     const ids = (await db.select({ id: apiTokens.id }).from(apiTokens)).map((t) => t.id);
     expect(ids).toContain(live);
     expect(ids).not.toContain(expired);
+  });
+});
+
+describe("every sign-up, login and password error says what to do next", () => {
+  const message = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
+
+  it("login answers an unknown email and a wrong password with one message that has a next step", async () => {
+    await signup("nextstep@example.com");
+    const r = await routes();
+    const wrong = await message(await r.login.POST(req("/api/auth/login", { method: "POST", body: { email: "nextstep@example.com", password: "not the password" } })));
+    const unknown = await message(await r.login.POST(req("/api/auth/login", { method: "POST", body: { email: "nobody-here@example.com", password: "not the password" } })));
+    expect(wrong).toBe(unknown);
+    expect(wrong).toMatch(/check both and try again/i);
+  });
+
+  it("a wrong current password says to type it again", async () => {
+    const cookie = await signup("nextstep2@example.com");
+    const r = await routes();
+    const res = await (await import("@/app/api/auth/password/route")).POST(req("/api/auth/password", { method: "POST", cookie, body: { current_password: "nope nope nope", new_password: "a brand new passphrase" } }));
+    expect(await message(res)).toMatch(/type it again/i);
+  });
+
+  it("a too-long password and a blank name give plain messages", async () => {
+    const r = await routes();
+    const long = await message(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: { email: "long@example.com", password: "a".repeat(500) } })));
+    expect(long).toMatch(/at most \d+ characters/);
+    const blank = await message(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: { email: "blank@example.com", password: PASSWORD, name: "   " } })));
+    expect(blank).toMatch(/name/i);
+    expect(blank).toMatch(/leave it empty|1 to 60/i);
   });
 });
