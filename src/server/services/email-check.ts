@@ -91,11 +91,12 @@ export function makeEmailChecker(dns: DnsResolver, clock: () => number = Date.no
   };
 }
 
-const defaultResolver: DnsResolver = new Resolver();
-let check = makeEmailChecker(defaultResolver);
+/** node:dns with the same time limit as the race, so a give-up also closes the sockets. One try: the answer is not worth a retry. */
+const systemResolver = (): DnsResolver => new Resolver({ timeout: getConfig().emailDns.timeoutMs, tries: 1 });
+let check: ReturnType<typeof makeEmailChecker> | undefined;
 
 /** Tests only: replaces the DNS lookups (and empties the cache). Call with no argument to restore node:dns. */
-export function setEmailResolver(dns: DnsResolver = defaultResolver): void {
+export function setEmailResolver(dns: DnsResolver = systemResolver()): void {
   check = makeEmailChecker(dns);
 }
 
@@ -110,7 +111,7 @@ export async function checkEmailDomain(email: string): Promise<void> {
     if (suggestion) throw new DomainError("INVALID_INPUT", `${domain} looks like a typo. Did you mean ${suggestion}?`, { details: { domain, suggestion } });
     throw new DomainError("INVALID_INPUT", "Use an email address you keep. Temporary inboxes are not allowed.", { details: { domain } });
   }
-  if ((await check(domain, getConfig().emailDns)) !== "no-mail") return;
+  if ((await (check ??= makeEmailChecker(systemResolver()))(domain, getConfig().emailDns)) !== "no-mail") return;
   throw new DomainError("INVALID_INPUT", `We could not find a mail server for ${domain}. Check the spelling.${suggestion ? ` Did you mean ${suggestion}?` : ""}`, {
     details: suggestion ? { domain, suggestion } : { domain },
   });
