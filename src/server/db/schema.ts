@@ -127,6 +127,18 @@ export const dishes = pgTable(
   (t) => [index("dishes_restaurant_idx").on(t.restaurantId)],
 );
 
+/**
+ * Operational stock state, kept apart from the seeded catalogue so re-seeding never resets it.
+ * A row means the dish is sold out; no rows means everything is available.
+ */
+export const soldOutDishes = pgTable("sold_out_dishes", {
+  dishId: text("dish_id")
+    .primaryKey()
+    .references(() => dishes.id),
+  since: ts("since").notNull().defaultNow(),
+  note: text("note"),
+});
+
 /** Limits the user stated for the current order. They add to the profile and never relax it. */
 export interface CartConstraints {
   maxTotalInr?: number;

@@ -47,9 +47,9 @@ const DESCRIPTIONS: Record<string, string> = {
   search_restaurants:
     "Find dishes and restaurants for this user. Diet and allergens are enforced by the server, so every dish returned is safe. Prices are in rupees; eta_minutes = prep + travel. no_match_reason and alternatives explain empty results. Closed restaurants appear only when searched by name (can_order=false).",
   get_menu:
-    "A restaurant's dishes that are safe for this user. Hidden dishes conflict with diet or allergens and cannot be ordered. Check can_order. Same-name dishes differ: use the exact dish_id.",
+    "A restaurant's dishes that are safe for this user. Hidden dishes conflict with diet or allergens and cannot be ordered. sold_out_dishes are out of stock: never add them. Check can_order. Same-name dishes differ: use the exact dish_id.",
   add_to_cart:
-    "Add a dish by dish_id. The server refuses unsafe, closed-restaurant or over-limit dishes and returns alternatives. A cart holds one restaurant: another returns CART_RESTAURANT_CONFLICT unless replace_cart=true, only after the user agreed. quantity adds to the cart.",
+    "Add a dish by dish_id. The server refuses unsafe, closed-restaurant, sold-out or over-limit dishes and returns alternatives. A cart holds one restaurant: another returns CART_RESTAURANT_CONFLICT unless replace_cart=true, only after the user agreed. quantity adds to the cart.",
   update_cart_item: "Set a cart dish's quantity; 0 removes it. Voids any earlier preview.",
   clear_cart: "Empty the cart and its order limits.",
   set_cart_constraints:
@@ -133,7 +133,10 @@ function trim(value: unknown, tool: string, seen: { rows: boolean }): unknown {
     if (tool === "preview_order" && key === "message_for_user") continue;
     if ((key === "matching_dishes" || key === "dishes") && Array.isArray(child)) {
       seen.rows = true;
-      out[key] = child.map((d: Record<string, unknown>) => DISH_FIELDS.map((f) => d[f] ?? null));
+      // A sold-out dish cannot be ordered, so it leaves the rows and is named once instead.
+      const [soldOut, available] = [child.filter((d) => d.sold_out === true), child.filter((d) => d.sold_out !== true)];
+      out[key] = available.map((d: Record<string, unknown>) => DISH_FIELDS.map((f) => d[f] ?? null));
+      if (soldOut.length > 0) out.sold_out_dishes = soldOut.map((d) => d.name);
       continue;
     }
     const kept = key === "notes" && Array.isArray(child) ? child.filter((n) => !BOILERPLATE_NOTE.test(String(n))) : trim(child, tool, seen);

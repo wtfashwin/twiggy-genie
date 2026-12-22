@@ -8,10 +8,11 @@ import { dishWords } from "./tags";
 
 export type Meal = "breakfast" | "lunch" | "snack" | "dinner";
 export type SuggestedDish = DishCard & { restaurant_id: string; restaurant_name: string };
-/** Caps from the user's budget and their limits for this cart. */
+/** Caps from the user's budget and their limits for this cart, plus the dishes that ran out. */
 export interface SuggestionLimits {
   maxPriceInr?: number;
   maxEtaMinutes?: number;
+  soldOut?: ReadonlySet<string>;
 }
 export interface Suggestions {
   meal: Meal;
@@ -50,9 +51,9 @@ export function mealAt(hour: number): Meal {
   return "dinner";
 }
 
-/** The dish as a card if this user may order it now: restaurant open and delivering, dish safe, within limits. */
+/** The dish as a card if this user may order it now: restaurant open and delivering, dish safe and in stock, within limits. */
 export function orderableCard(user: SearchUser, r: Restaurant, d: Dish, rules: Rules, limits: SuggestionLimits = {}): SuggestedDish | undefined {
-  if (!r.isOpen || !deliversTo(user, r, rules.deliveryRadiusKm) || d.priceInr > (limits.maxPriceInr ?? Infinity) || !checkDishSafety(user, d).safe) return undefined;
+  if (!r.isOpen || !deliversTo(user, r, rules.deliveryRadiusKm) || d.priceInr > (limits.maxPriceInr ?? Infinity) || !checkDishSafety(user, d).safe || limits.soldOut?.has(d.id)) return undefined;
   const card = dishCard(d, haversineKm(user.location, r), rules);
   return card.eta_minutes > (limits.maxEtaMinutes ?? Infinity) ? undefined : { ...card, restaurant_id: r.id, restaurant_name: r.name };
 }

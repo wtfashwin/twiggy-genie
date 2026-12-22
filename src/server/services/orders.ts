@@ -12,6 +12,7 @@ import { suggestionLimits } from "./browse";
 import { getCatalogue } from "./catalogue";
 import { fromOrderLine } from "./checkout";
 import { loadUserContext } from "./context";
+import { soldOutAmong } from "./stock";
 
 type OrderRow = typeof orders.$inferSelect;
 
@@ -110,10 +111,9 @@ export async function getProfileView(userId: string): Promise<ProfileView> {
     for (const line of o.items) counts.set(line.dishId, (counts.get(line.dishId) ?? 0) + line.qty);
   }
   // Rows are newest first and the sort is stable, so equal counts keep the most recent dish first.
-  const usuals = [...counts]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .flatMap(([dishId, times]) => {
+  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const soldOut = await soldOutAmong(db, top.map(([dishId]) => dishId));
+  const usuals = top.flatMap(([dishId, times]) => {
       const dish = cat.dishes.get(dishId);
       if (!dish) return [];
       const restaurant = cat.restaurants.get(dish.restaurantId)!;
@@ -124,7 +124,7 @@ export async function getProfileView(userId: string): Promise<ProfileView> {
           restaurant_id: restaurant.id,
           restaurant_name: restaurant.name,
           times_ordered: times,
-          can_order: orderableCard(ctx.searchUser, restaurant, dish, rules, limits) !== undefined,
+          can_order: orderableCard(ctx.searchUser, restaurant, dish, rules, { ...limits, soldOut }) !== undefined,
         },
       ];
     });

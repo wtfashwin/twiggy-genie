@@ -40,9 +40,9 @@ npx @modelcontextprotocol/inspector --cli --transport http --server-url "$TWIGGY
 | Tool | What it does |
 |---|---|
 | `search_restaurants` | Search the user's city by dish, cuisine or restaurant name, with filters (`cuisine`, `veg`, `max_price`, `min_rating`, `max_eta_minutes`, spice). Every dish returned is safe for the profile. No match returns `no_match_reason` and safe `alternatives`. |
-| `get_menu` | A restaurant's safe dishes with ETA. Blocked dishes are listed by name and reason only. |
-| `add_to_cart` | Refuses allergen or diet conflicts, closed restaurants and per-order limits, with safe alternatives. |
-| `update_cart_item`, `clear_cart`, `view_cart` | Edit and read the cart. Quantity 0 removes an item. |
+| `get_menu` | A restaurant's safe dishes with ETA, each with a boolean `sold_out`. Sold-out dishes are listed but cannot be ordered. Blocked dishes are listed by name and reason only. |
+| `add_to_cart` | Refuses allergen or diet conflicts, closed restaurants, sold-out dishes (`OUT_OF_STOCK`) and per-order limits, with safe alternatives. |
+| `update_cart_item`, `clear_cart`, `view_cart` | Edit and read the cart. Quantity 0 removes an item. Raising the quantity of a sold-out dish returns `OUT_OF_STOCK`; lowering it or removing it always works. `view_cart` lists a sold-out item in `notes`. |
 | `set_cart_constraints` | Per-order limits from the conversation ("under ₹300", "within 30 minutes", "no dairy today"). They can only tighten the profile. |
 | `preview_order` | Re-checks everything and returns a `confirmation_id` valid for 10 minutes, bound to this exact cart. |
 | `place_order` | Requires that `confirmation_id`. Totals above ₹2,000 or over the user's budget need a second call with `reconfirmed: true`. The description, the `RECONFIRMATION_REQUIRED` message and hint, and the preview's `next_step` all open with the same instruction: stop, ask the user to confirm the amount, and set `reconfirmed` only after they say yes. |
@@ -78,7 +78,7 @@ Sign up on the web app, open **Connect an AI** (`/connect`), and create a token.
   2. It has not been used.
   3. It has not expired.
   4. The cart is unchanged.
-  5. The restaurant is open and every item is still safe.
+  5. The restaurant is open and every item is still safe and in stock.
   6. A second confirmation was given, if the order needs one.
 
   It is then consumed atomically, so a double submit cannot create two orders.
@@ -100,9 +100,10 @@ Settings go in `.env.local`. [`.env.example`](../.env.example) lists every one w
 | `TRUST_PROXY` | `0` (default) or `1`. Set `1` only behind a reverse proxy you control (see "Limits and HTTP hardening"). |
 | `EVAL_RUNNER_KEY` | Lets test users from `/api/eval/token` use Genie's LLM. Required in production. At least 16 characters. |
 | `CRON_SECRET` | Authorises the daily cleanup job. At least 16 characters. |
+| `ADMIN_KEY` | Turns on `POST /api/admin/stock` (see "Stock"). At least 16 characters. Unset: that route is 404. |
 | `HIGH_VALUE_THRESHOLD_INR`, `CONFIRMATION_TTL_SECONDS` | Second-confirmation threshold (default 2000) and preview lifetime (default 600). |
 | `SIM_SECONDS_PER_MINUTE` | Simulator speed. Default 6: a 40-minute delivery takes 4 real minutes. |
-| `RATE_LIMIT_*` | Per IP, user and token limits as `count/window`, e.g. `240/1m`. Defaults: signup 10/1m per IP, login 30/1m per IP and 10/10m per email, eval token 120/1m per IP, MCP 240/1m per token, chat 40/10m per user and 1500/1h in total. |
+| `RATE_LIMIT_*` | Per IP, user and token limits as `count/window`, e.g. `240/1m`. Defaults: signup 10/1m per IP, login 30/1m per IP and 10/10m per email, eval token 120/1m per IP, admin 30/1m per IP (`RATE_LIMIT_ADMIN_IP`), MCP 240/1m per token, chat 40/10m per user and 1500/1h in total. |
 
 `DATABASE_URL` is checked at boot (`src/server/config.ts`). When set, it must parse as a URL starting with `postgres://`, `postgresql://` or `pglite://`. On Vercel (`VERCEL` set) it is required and must be `postgres` or `postgresql`, because PGlite cannot persist on serverless. The error names `DATABASE_URL` and never prints its value, which holds the password. The first config load logs one warning if a Postgres host has no `-pooler` in its name (Neon's direct host runs out of connections under serverless fan-out).
 
@@ -168,6 +169,17 @@ The place and cancel gates still work with an empty quota.
 Turn metadata (`message-metadata` chunk): `modelId` (the model that served the last request), `modelsUsed` (every model that served a request in the turn, in order), `rejectedRequests` (requests Groq rejected for a malformed tool call and Genie re-sent; omitted when zero), `path` (`gate` or `model`), `steps`, `inputTokens`, `outputTokens`, `cachedInputTokens` (read from the provider's prompt cache), `costUsd` (OpenRouter only), `requestsLeft` (Groq's `x-ratelimit-remaining-requests`), `errorCode`, `retryAfterSeconds`.
 
 Hinglish (Hindi in Latin letters) gets the English summary after a preview.
+
+## Stock
+
+A dish can run out. The seeded catalogue has no stock data, so Twiggy keeps it in its own table, `sold_out_dishes` (`dish_id`, `since`, `note`), which `pnpm db:setup` never touches. A row means sold out; with no rows every dish is available. Stock is read from the database on each request and never from the catalogue cache (`soldOutAmong` in `src/server/services/stock.ts`): one query for the dishes involved, whatever their number.
+
+- `search_restaurants` and `suggest_dishes` leave sold-out dishes out. If that empties a search, `no_match_reason` says every match is sold out, and `alternatives` offer in-stock dishes.
+- `get_menu` still lists them with `sold_out: true`.
+- `add_to_cart`, and `update_cart_item` when the quantity grows, return `OUT_OF_STOCK` (HTTP 409) with a hint to offer another dish. `view_cart` and `preview_order` treat a sold-out item as a cart problem, like a closed restaurant.
+- `place_order` checks stock again inside its transaction. If a dish sold out after the preview, it returns `OUT_OF_STOCK`, creates no order and voids the confirmation, so the id gives `CONFIRMATION_EXPIRED` even if the dish returns. The agent must change the cart and call `preview_order` again. Genie tells the user nothing was ordered and offers to find another dish.
+
+`POST /api/admin/stock` with `{ "dish_id": "D0001", "sold_out": true, "note": "out of paneer" }` (`note` is optional, up to 200 characters) marks a dish sold out; `"sold_out": false` puts it back. The header `x-admin-key` must equal `ADMIN_KEY`. Without `ADMIN_KEY` set the route is 404. A missing or wrong key is 403 (compared in constant time), and each IP is limited by `RATE_LIMIT_ADMIN_IP` before the key is checked. The answer is `{ "dish_id", "sold_out", "since"?, "note"? }`; an unknown dish is `DISH_NOT_FOUND`.
 
 ## Order simulator and ETA
 

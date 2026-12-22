@@ -26,6 +26,10 @@ export const DishCardSchema = z.object({
 });
 export type DishCard = z.infer<typeof DishCardSchema>;
 
+export const MenuDishSchema = DishCardSchema.extend({
+  sold_out: z.boolean().describe("True when the dish ran out. It is listed but cannot be ordered"),
+});
+
 export const RestaurantCardSchema = z.object({
   restaurant_id: z.string(),
   name: z.string(),
@@ -73,7 +77,7 @@ export type SearchResult = z.infer<typeof SearchResultSchema>;
 
 export const MenuResultSchema = z.object({
   restaurant: RestaurantCardSchema,
-  dishes: z.array(DishCardSchema).describe("Only dishes safe for this user's diet and allergens"),
+  dishes: z.array(MenuDishSchema).describe("Only dishes safe for this user's diet and allergens. Check sold_out: those cannot be ordered"),
   hidden_for_your_profile: z
     .array(z.object({ name: z.string(), count: int(), reason: z.string() }))
     .describe("Dishes left out because they conflict with the user's profile. They cannot be ordered."),

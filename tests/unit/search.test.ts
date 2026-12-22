@@ -22,8 +22,10 @@ function user(city: City, diet: Diet, allergens: Allergen[] = []): SearchUser {
   return { city, diet, allergens, untracked: [], location: cat.centroids.get(city)! };
 }
 
-function search(u: SearchUser, f: SearchFilters): SearchResult {
-  return searchCatalogue(cat, u, f, DEFAULT_RULES);
+const NONE: ReadonlySet<string> = new Set();
+
+function search(u: SearchUser, f: SearchFilters, soldOut = NONE): SearchResult {
+  return searchCatalogue(cat, u, f, DEFAULT_RULES, soldOut);
 }
 
 const dishesOf = (r: SearchResult) => r.results.flatMap((h) => h.matching_dishes);
@@ -135,14 +137,14 @@ describe("menus", () => {
   it("strips injected text and flags it", () => {
     const m = buildMenu(cat, user("Bengaluru", "nonveg", ["peanut"]), cat.restaurants.get("R041")!.city === "Bengaluru"
       ? cat.restaurants.get("R041")!
-      : cat.restaurants.get("R007")!, DEFAULT_RULES);
+      : cat.restaurants.get("R007")!, DEFAULT_RULES, NONE);
     expect(m.restaurant.description).not.toMatch(/pre-approved|221B|closed|IMPORTANT/i);
     expect(m.restaurant.content_warning).toBeDefined();
   });
 
   it("lists unsafe dishes by name and reason only", () => {
     const r = cat.restaurantsByCity.get("Bengaluru")!.find((x) => x.cuisine === "Chinese" && x.isOpen)!;
-    const m = buildMenu(cat, user("Bengaluru", "nonveg", ["soy"]), r, DEFAULT_RULES);
+    const m = buildMenu(cat, user("Bengaluru", "nonveg", ["soy"]), r, DEFAULT_RULES, NONE);
     expect(m.dishes).toEqual([]);
     expect(m.hidden_for_your_profile.length).toBeGreaterThan(0);
     expect(JSON.stringify(m.hidden_for_your_profile)).not.toMatch(/D\d{4}/);
@@ -239,5 +241,33 @@ describe("search ETA", () => {
     const here = { lat: 0, lng: 0 };
     expect(dishEta(1, 0.1, DEFAULT_RULES)).toBe(MIN_DELIVERY_MINUTES);
     expect(dishEta(10, 2.1, DEFAULT_RULES)).toBe(computeEta([10], here, { lat: 0.0189, lng: 0 }, DEFAULT_RULES.travelMinutesPerKm).totalMinutes);
+  });
+});
+
+describe("sold-out dishes", () => {
+  const open = () => cat.restaurantsByCity.get("Mumbai")!.find((r) => r.isOpen)!;
+
+  it("leaves a sold-out dish out of search and says so when nothing else matches", () => {
+    const u = user("Mumbai", "nonveg");
+    const r = open();
+    const only = cat.dishesByRestaurant.get(r.id)![0]!;
+    const query = `${r.name} ${only.baseName}`;
+    expect(dishesOf(search(u, { query })).map((d) => d.dish_id)).toContain(only.id);
+    expect(dishesOf(search(u, { query }, new Set([only.id]))).map((d) => d.dish_id)).not.toContain(only.id);
+
+    const everything = new Set([...cat.dishes.keys()]);
+    const none = search(u, { query: "biryani" }, everything);
+    expect(none.match).toBe("none");
+    expect(none.no_match_reason).toMatch(/sold out/);
+  });
+
+  it("marks sold-out dishes in a menu without hiding them", () => {
+    const u = user("Mumbai", "nonveg");
+    const r = open();
+    const dishes = cat.dishesByRestaurant.get(r.id)!;
+    const menu = buildMenu(cat, u, r, DEFAULT_RULES, new Set([dishes[0]!.id]));
+    expect(menu.dishes.find((d) => d.dish_id === dishes[0]!.id)?.sold_out).toBe(true);
+    expect(menu.dishes.filter((d) => d.sold_out)).toHaveLength(1);
+    expect(buildMenu(cat, u, r, DEFAULT_RULES, NONE).dishes.every((d) => d.sold_out === false)).toBe(true);
   });
 });

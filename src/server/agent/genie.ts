@@ -278,6 +278,10 @@ async function placeConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClient
     return;
   }
   writer.write({ type: "finish-step" });
+  if (error.code === "OUT_OF_STOCK") {
+    writeText(writer, `${error.message ?? "A dish in your cart is sold out."} Nothing was ordered. Tell me what you'd like instead and I'll find another dish.`);
+    return;
+  }
   writeText(writer, `I couldn't place the order: ${error.message ?? "unknown error"}`);
 }
 

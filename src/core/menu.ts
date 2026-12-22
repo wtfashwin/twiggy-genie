@@ -5,8 +5,8 @@ import type { Rules } from "./rules";
 import type { MenuResult } from "./schemas";
 import { dishCard, restaurantCard, safetyNote, type SearchUser } from "./search";
 
-/** A restaurant's menu as this user may order it: safe dishes with ids, unsafe ones by name and reason only. */
-export function buildMenu(cat: Catalogue, user: SearchUser, restaurant: Restaurant, rules: Rules): MenuResult {
+/** A restaurant's menu as this user may order it: safe dishes with ids (sold-out ones marked), unsafe ones by name and reason only. */
+export function buildMenu(cat: Catalogue, user: SearchUser, restaurant: Restaurant, rules: Rules, soldOut: ReadonlySet<string>): MenuResult {
   const km = haversineKm(user.location, restaurant);
   const notes: string[] = [];
   if (!restaurant.isOpen) notes.push(`${restaurant.name} is closed right now and cannot take orders.`);
@@ -19,7 +19,7 @@ export function buildMenu(cat: Catalogue, user: SearchUser, restaurant: Restaura
   for (const dish of cat.dishesByRestaurant.get(restaurant.id) ?? []) {
     const verdict = checkDishSafety(safety, dish);
     if (verdict.safe) {
-      safe.push(dishCard(dish, km, rules));
+      safe.push({ ...dishCard(dish, km, rules), sold_out: soldOut.has(dish.id) });
       continue;
     }
     const reason = describeBlocks(verdict.blocks);

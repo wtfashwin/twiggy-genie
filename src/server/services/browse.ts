@@ -1,3 +1,5 @@
+import type { Catalogue } from "@/core/catalogue";
+import type { City } from "@/core/constants";
 import { resolveName } from "@/core/fuzzy";
 import { buildMenu } from "@/core/menu";
 import type { MenuResult, SearchResult } from "@/core/schemas";
@@ -9,12 +11,19 @@ import { DomainError } from "@/server/errors";
 
 import { getCatalogue } from "./catalogue";
 import { loadUserContext, type UserContext } from "./context";
+import { soldOutAmong } from "./stock";
 import { currentWeather } from "./weather";
+
+/** Every dish a search or suggestion can touch in one city: the ids to look up in one stock query. */
+function cityDishIds(cat: Catalogue, city: City): string[] {
+  return (cat.restaurantsByCity.get(city) ?? []).flatMap((r) => (cat.dishesByRestaurant.get(r.id) ?? []).map((d) => d.id));
+}
 
 /** Search in the user's city, with their diet and allergens always applied. */
 export async function searchForUser(userId: string, filters: SearchFilters): Promise<SearchResult> {
-  const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(await getDb(), userId)]);
-  return searchCatalogue(cat, ctx.searchUser, filters, getConfig().rules);
+  const db = await getDb();
+  const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(db, userId)]);
+  return searchCatalogue(cat, ctx.searchUser, filters, getConfig().rules, await soldOutAmong(db, cityDishIds(cat, ctx.city)));
 }
 
 /** Caps from the user's budget and this cart's limits; shared by suggestions and "can order" on usuals. */
@@ -25,14 +34,16 @@ export function suggestionLimits(ctx: UserContext): SuggestionLimits {
 
 /** Dishes for the current India hour and weather, within the user's budget and this cart's limits (see suggestDishes). */
 export async function suggestForUser(userId: string, now = new Date()): Promise<Suggestions> {
-  const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(await getDb(), userId)]);
-  const weather = await currentWeather(ctx.city);
-  return suggestDishes(cat, ctx.searchUser, istHour(now), getConfig().rules, suggestionLimits(ctx), 3, weather);
+  const db = await getDb();
+  const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(db, userId)]);
+  const [weather, soldOut] = await Promise.all([currentWeather(ctx.city), soldOutAmong(db, cityDishIds(cat, ctx.city))]);
+  return suggestDishes(cat, ctx.searchUser, istHour(now), getConfig().rules, { ...suggestionLimits(ctx), soldOut }, 3, weather);
 }
 
 /** A restaurant's menu for this user, by id (R001) or by a name that resolves unambiguously. */
 export async function menuForUser(userId: string, restaurantIdOrName: string): Promise<MenuResult> {
-  const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(await getDb(), userId)]);
+  const db = await getDb();
+  const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(db, userId)]);
   const inCity = cat.restaurantsByCity.get(ctx.city) ?? [];
   const restaurant =
     cat.restaurants.get(restaurantIdOrName.trim().toUpperCase()) ??
@@ -47,5 +58,6 @@ export async function menuForUser(userId: string, restaurantIdOrName: string): P
       details: { did_you_mean: suggestions },
     });
   }
-  return buildMenu(cat, ctx.searchUser, restaurant, getConfig().rules);
+  const soldOut = await soldOutAmong(db, (cat.dishesByRestaurant.get(restaurant.id) ?? []).map((d) => d.id));
+  return buildMenu(cat, ctx.searchUser, restaurant, getConfig().rules, soldOut);
 }

@@ -15,6 +15,13 @@
       "when": 1797857622396,
       "tag": "0001_scale_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797934327075,
+      "tag": "0002_sold_out_dishes",
+      "breakpoints": true
     }
   ]
 }

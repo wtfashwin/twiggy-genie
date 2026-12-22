@@ -105,7 +105,8 @@ export function dishCard(d: Dish, distanceKm: number, rules: Pick<Rules, "travel
 
 type Stage = { name: string; keep: (c: Candidate) => boolean };
 
-export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchFilters, rules: Rules): SearchResult {
+/** `soldOut` holds the ids of dishes that ran out; they are never returned, because they cannot be ordered. */
+export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchFilters, rules: Rules, soldOut: ReadonlySet<string>): SearchResult {
   const parsed = parseQuery(input.query ?? "");
   // Caps stated only in the free text ("under ₹300 in 30 minutes") apply when the fields are unset.
   const f: SearchFilters = { ...input };
@@ -152,6 +153,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
 
   const filterStages: Stage[] = [
     { name: "open", keep: (c) => c.restaurant.isOpen },
+    { name: "in_stock", keep: (c) => !soldOut.has(c.dish.id) },
     { name: "profile", keep: (c) => checkDishSafety(safety, c.dish).safe },
     { name: "veg", keep: (c) => (!vegOnly || c.dish.vegType === "veg") && (!jainOnly || (c.dish.jainFriendly && c.dish.vegType === "veg")) },
     { name: "max_price", keep: (c) => f.max_price === undefined || c.dish.priceInr <= f.max_price },
@@ -317,6 +319,8 @@ function explain(x: ExplainInput): string {
   switch (stage) {
     case "open":
       return `Every restaurant serving ${what} in ${x.user.city} is closed right now.`;
+    case "in_stock":
+      return `Every dish matching ${what} in ${x.user.city} is sold out right now.`;
     case "profile": {
       const counts = new Map<string, number>();
       for (const c of before) {

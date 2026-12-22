@@ -15,6 +15,7 @@ import { sha256Hex } from "@/server/ids";
 
 import { getCatalogue } from "./catalogue";
 import { effectiveSafety, loadUserContext, type CartRow, type UserContext } from "./context";
+import { soldOutAmong } from "./stock";
 
 export type CartItemRow = typeof cartItems.$inferSelect;
 
@@ -64,13 +65,19 @@ export function constraintsView(c: CartConstraints): ConstraintsView {
 }
 
 export interface CartProblem {
-  code: "ALLERGEN_CONFLICT" | "DIET_CONFLICT" | "RESTAURANT_CLOSED" | "OUT_OF_DELIVERY_AREA" | "CONSTRAINT_VIOLATION";
+  code: "ALLERGEN_CONFLICT" | "DIET_CONFLICT" | "RESTAURANT_CLOSED" | "OUT_OF_STOCK" | "OUT_OF_DELIVERY_AREA" | "CONSTRAINT_VIOLATION";
   message: string;
   dish_id?: string;
 }
 
 /** Every reason this cart cannot be ordered right now. Shared by view, preview and place. */
-export function cartProblems(cat: Catalogue, ctx: UserContext, restaurant: Restaurant | undefined, items: readonly CartItemRow[]): CartProblem[] {
+export function cartProblems(
+  cat: Catalogue,
+  ctx: UserContext,
+  restaurant: Restaurant | undefined,
+  items: readonly CartItemRow[],
+  soldOut: ReadonlySet<string>,
+): CartProblem[] {
   const problems: CartProblem[] = [];
   if (!restaurant || items.length === 0) return problems;
   const { rules } = getConfig();
@@ -82,6 +89,7 @@ export function cartProblems(cat: Catalogue, ctx: UserContext, restaurant: Resta
     const dish = cat.dishes.get(item.dishId)!;
     const verdict = checkDishSafety(ctx.safety, dish);
     for (const block of verdict.blocks) problems.push({ code: block.code, message: `${dish.name}: ${block.message}`, dish_id: dish.id });
+    if (soldOut.has(dish.id)) problems.push({ code: "OUT_OF_STOCK", message: `${dish.name} is sold out.`, dish_id: dish.id });
   }
   const lines = items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty));
   const total = computeTotals(lines.map((l) => ({ priceInr: l.price_inr, qty: l.qty }))).totalInr;
@@ -97,14 +105,14 @@ export function cartProblems(cat: Catalogue, ctx: UserContext, restaurant: Resta
   return problems;
 }
 
-export function buildCartView(cat: Catalogue, ctx: UserContext, cart: CartRow | undefined, items: readonly CartItemRow[]): CartView {
+export function buildCartView(cat: Catalogue, ctx: UserContext, cart: CartRow | undefined, items: readonly CartItemRow[], soldOut: ReadonlySet<string>): CartView {
   const restaurant = cart?.restaurantId && items.length > 0 ? cat.restaurants.get(cart.restaurantId) : undefined;
   const lines = items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty));
   const { totalInr } = computeTotals(lines.map((l) => ({ priceInr: l.price_inr, qty: l.qty })));
   const { rules } = getConfig();
   const budget = ctx.profile.budgetInr ?? undefined;
   const reasons = reconfirmReasons(totalInr, budget, rules.highValueThresholdInr);
-  const problems = cartProblems(cat, ctx, restaurant, items);
+  const problems = cartProblems(cat, ctx, restaurant, items, soldOut);
   const notes = problems.map((p) => `${p.message} Fix this before preview_order.`);
   if (reasons.length > 0) notes.push(`place_order will ask for a second confirmation: ${describeReconfirm(totalInr, budget, reasons, rules.highValueThresholdInr)}.`);
   const eta = restaurant ? computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location, rules.travelMinutesPerKm) : undefined;
@@ -153,8 +161,8 @@ function safeAlternatives(cat: Catalogue, ctx: UserContext, dish: Dish): { dish_
     .map((d) => ({ dish_id: d.id, name: d.name, price_inr: d.priceInr, restaurant_id: d.restaurantId }));
 }
 
-/** Throws the first rule that forbids putting `dish` in this user's cart. */
-export function assertCanAdd(cat: Catalogue, ctx: UserContext, dish: Dish): Restaurant {
+/** Throws the first rule that forbids putting `dish` in this user's cart. `soldOut` is read by the caller, inside its transaction. */
+export function assertCanAdd(cat: Catalogue, ctx: UserContext, dish: Dish, soldOut: ReadonlySet<string>): Restaurant {
   const restaurant = cat.restaurants.get(dish.restaurantId)!;
   const verdict = checkDishSafety(ctx.safety, dish);
   if (!verdict.safe) {
@@ -174,6 +182,12 @@ export function assertCanAdd(cat: Catalogue, ctx: UserContext, dish: Dish): Rest
     throw new DomainError("OUT_OF_DELIVERY_AREA", `${restaurant.name} does not deliver to the user's address in ${ctx.city}.`, {
       hint: "Search again: search_restaurants only returns restaurants that deliver to the user.",
       details: { restaurant_id: restaurant.id },
+    });
+  }
+  if (soldOut.has(dish.id)) {
+    throw new DomainError("OUT_OF_STOCK", `${dish.name} is sold out right now.`, {
+      hint: "Tell the user it is sold out and offer another dish from search_restaurants or get_menu. Do not retry this dish.",
+      details: { dish_id: dish.id },
     });
   }
   return restaurant;
@@ -210,17 +224,19 @@ async function bump(tx: Tx, userId: string, patch: Partial<Pick<CartRow, "restau
 
 async function currentView(tx: Tx, cat: Catalogue, userId: string): Promise<CartView> {
   const ctx = await loadUserContext(tx, userId);
-  return buildCartView(cat, ctx, ctx.cart, await readItems(tx, userId));
+  const items = await readItems(tx, userId);
+  return buildCartView(cat, ctx, ctx.cart, items, await soldOutAmong(tx, items.map((i) => i.dishId)));
 }
 
 /**
- * A plain read: no transaction, because polling clients call it every few seconds. Two queries, in parallel.
- * A concurrent write can land between them; the next poll corrects that, and preview and place recheck under the lock.
+ * A plain read: no transaction, because polling clients call it every few seconds. The profile and the items load in
+ * parallel, then one stock query. A concurrent write can land between them; the next poll corrects that, and preview
+ * and place recheck under the lock.
  */
 export async function viewCart(userId: string): Promise<CartView> {
   const [db, cat] = await Promise.all([getDb(), getCatalogue()]);
   const [ctx, items] = await Promise.all([loadUserContext(db, userId), readItems(db, userId)]);
-  return buildCartView(cat, ctx, ctx.cart, items);
+  return buildCartView(cat, ctx, ctx.cart, items, await soldOutAmong(db, items.map((i) => i.dishId)));
 }
 
 export async function addToCart(userId: string, input: { dishId: string; quantity: number; replaceCart?: boolean }): Promise<CartView> {
@@ -230,7 +246,7 @@ export async function addToCart(userId: string, input: { dishId: string; quantit
     const cart = await lockCart(tx, userId);
     const ctx = await loadUserContext(tx, userId);
     const dish = resolveDish(cat, input.dishId);
-    const restaurant = assertCanAdd(cat, ctx, dish);
+    const restaurant = assertCanAdd(cat, ctx, dish, await soldOutAmong(tx, [dish.id]));
     let items = await readItems(tx, userId);
     if (items.length > 0 && cart.restaurantId !== restaurant.id) {
       if (!input.replaceCart) {
@@ -285,7 +301,7 @@ export async function updateCartItem(userId: string, input: { dishId: string; qu
     } else {
       if (input.quantity > existing.qty) {
         // A cart built before a profile change must not grow with a dish that is now unsafe.
-        assertCanAdd(cat, ctx, cat.dishes.get(id)!);
+        assertCanAdd(cat, ctx, cat.dishes.get(id)!, await soldOutAmong(tx, [id]));
         const restaurant = cat.restaurants.get(cart.restaurantId!)!;
         assertWithinConstraints(cat, ctx, restaurant, items.map((i) => (i.dishId === id ? { dishId: id, qty: input.quantity } : i)));
       }
@@ -332,7 +348,7 @@ export async function setCartConstraints(userId: string, input: ConstraintsInput
     const after = { ...ctx, constraints: merged, ...effective, safety: { ...effective, untracked: ctx.safety.untracked } };
     const items = await readItems(tx, userId);
     const restaurant = cart.restaurantId ? cat.restaurants.get(cart.restaurantId) : undefined;
-    const conflicts = cartProblems(cat, after, restaurant, items).map((p) => ({
+    const conflicts = cartProblems(cat, after, restaurant, items, await soldOutAmong(tx, items.map((i) => i.dishId))).map((p) => ({
       dish_id: p.dish_id ?? "",
       name: p.dish_id ? cat.dishes.get(p.dish_id)!.name : "cart",
       reason: p.message,

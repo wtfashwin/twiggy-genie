@@ -83,6 +83,7 @@ const EnvSchema = z.object({
   RATE_LIMIT_LOGIN_IP: rate("30/1m"),
   RATE_LIMIT_LOGIN_EMAIL: rate("10/10m"),
   RATE_LIMIT_EVAL_TOKEN_IP: rate("120/1m"),
+  RATE_LIMIT_ADMIN_IP: rate("30/1m"),
   RATE_LIMIT_MCP_TOKEN: rate("240/1m"),
   RATE_LIMIT_CHAT_USER: rate("40/10m"),
   RATE_LIMIT_CHAT_GLOBAL: rate("1500/1h"),
@@ -115,6 +116,8 @@ const EnvSchema = z.object({
   // Secrets.
   CRON_SECRET: secret,
   EVAL_RUNNER_KEY: secret,
+  // Enables POST /api/admin/stock. Unset means that route answers 404.
+  ADMIN_KEY: secret,
 });
 
 /** Every environment variable this server reads, for docs and the .env.example drift test. */
@@ -131,6 +134,7 @@ export interface Config {
     loginIp: RateLimit;
     loginEmail: RateLimit;
     evalTokenIp: RateLimit;
+    adminIp: RateLimit;
     mcpToken: RateLimit;
     chatUser: RateLimit;
     chatGlobal: RateLimit;
@@ -141,7 +145,7 @@ export interface Config {
   retention: { toolCallsDays: number; confirmationsDays: number; evalUsersDays: number; batchSize: number };
   database: { poolMax: number; idleTimeoutMs: number; connectTimeoutMs: number; statementTimeoutMs: number };
   trustProxy: boolean;
-  secrets: { cronSecret?: string; evalRunnerKey?: string };
+  secrets: { cronSecret?: string; evalRunnerKey?: string; adminKey?: string };
 }
 
 const DAY_MS = 86_400_000;
@@ -172,6 +176,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       loginIp: e.RATE_LIMIT_LOGIN_IP,
       loginEmail: e.RATE_LIMIT_LOGIN_EMAIL,
       evalTokenIp: e.RATE_LIMIT_EVAL_TOKEN_IP,
+      adminIp: e.RATE_LIMIT_ADMIN_IP,
       mcpToken: e.RATE_LIMIT_MCP_TOKEN,
       chatUser: e.RATE_LIMIT_CHAT_USER,
       chatGlobal: e.RATE_LIMIT_CHAT_GLOBAL,
@@ -192,7 +197,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
     },
     trustProxy: e.TRUST_PROXY === "1",
-    secrets: { cronSecret: e.CRON_SECRET, evalRunnerKey: e.EVAL_RUNNER_KEY },
+    secrets: { cronSecret: e.CRON_SECRET, evalRunnerKey: e.EVAL_RUNNER_KEY, adminKey: e.ADMIN_KEY },
   };
 }
 

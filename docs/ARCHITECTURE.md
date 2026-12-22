@@ -98,6 +98,7 @@ ETA everywhere is the longest prep time in the cart plus `ceil(distance_km × TR
 | `users`, `profiles` | Account; diet, allergens, budget, city, address | Test users from `/api/eval/token` are flagged `is_eval` and removed after `RETENTION_EVAL_USERS_DAYS`. |
 | `sessions`, `api_tokens` | Web sessions and MCP tokens | Only SHA-256 hashes are stored. |
 | `restaurants`, `dishes` | The dataset | Raw and cleaned descriptions both kept. Ids kept verbatim (`R001`, `D0001`). |
+| `sold_out_dishes` | Dishes that ran out | Operational state kept apart from the seeded catalogue; read per request, never cached. Set through `POST /api/admin/stock`. |
 | `carts`, `cart_items` | One cart per user | `version` increases on every change; confirmations bind to it. |
 | `confirmations` | Previews | Single use, with TTL, cart version, items hash and context hash. |
 | `orders` | Placed orders | Item snapshot, address snapshot, total, schedule, cancellation and refund. |

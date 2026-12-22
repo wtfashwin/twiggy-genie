@@ -13,6 +13,7 @@ import { randomId } from "@/server/ids";
 import { cartLine, cartProblems, itemsHash, lockCart, readItems } from "./cart";
 import { getCatalogue } from "./catalogue";
 import { contextFingerprint, loadUserContext } from "./context";
+import { soldOutAmong } from "./stock";
 
 function toOrderLine(l: CartLine): OrderLine {
   return {
@@ -46,21 +47,26 @@ function describeItems(lines: readonly CartLine[]): string {
   return lines.map((l) => `${l.qty} × ${l.name} (₹${l.price_inr} each)`).join(", ");
 }
 
-/** Throws the first problem that makes the cart unorderable. Called at preview time and again at place time. */
-function assertOrderable(problems: ReturnType<typeof cartProblems>): void {
-  const first = problems[0];
-  if (!first) return;
+/** The refusal for the first of these (non-empty) problems. */
+function refusal(problems: ReturnType<typeof cartProblems>): DomainError {
+  const first = problems[0]!;
   const hints: Record<string, string> = {
     RESTAURANT_CLOSED: "Tell the user the restaurant is closed and offer to find an open one with search_restaurants.",
+    OUT_OF_STOCK: "Remove this dish with update_cart_item (quantity 0), offer another dish from search_restaurants or get_menu, then call preview_order again.",
     OUT_OF_DELIVERY_AREA: "Choose a restaurant from search_restaurants, which only lists restaurants that deliver to the user.",
     ALLERGEN_CONFLICT: "Remove this dish with update_cart_item (quantity 0) and offer a safe alternative.",
     DIET_CONFLICT: "Remove this dish with update_cart_item (quantity 0) and offer a safe alternative.",
     CONSTRAINT_VIOLATION: "Adjust the cart to fit the user's limit, or ask the user whether to change the limit.",
   };
-  throw new DomainError(first.code, first.message, {
+  return new DomainError(first.code, first.message, {
     hint: hints[first.code],
     details: { problems: problems.map((p) => p.message) },
   });
+}
+
+/** Throws the first problem that makes the cart unorderable. Called at preview time and again at place time. */
+function assertOrderable(problems: ReturnType<typeof cartProblems>): void {
+  if (problems.length > 0) throw refusal(problems);
 }
 
 export async function previewOrder(userId: string): Promise<Preview> {
@@ -75,7 +81,7 @@ export async function previewOrder(userId: string): Promise<Preview> {
       throw new DomainError("CART_EMPTY", "The cart is empty.", { hint: "Add dishes with add_to_cart, then call preview_order." });
     }
     const restaurant = cat.restaurants.get(cart.restaurantId)!;
-    assertOrderable(cartProblems(cat, ctx, restaurant, items));
+    assertOrderable(cartProblems(cat, ctx, restaurant, items, await soldOutAmong(tx, items.map((i) => i.dishId))));
 
     const lines = items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty));
     const { totalInr } = computeTotals(lines.map((l) => ({ priceInr: l.price_inr, qty: l.qty })));
@@ -142,12 +148,13 @@ export async function previewOrder(userId: string): Promise<Preview> {
 
 type PlaceOutcome =
   | { kind: "placed"; result: PlaceResult }
+  | { kind: "out_of_stock"; problems: ReturnType<typeof cartProblems> }
   | { kind: "reconfirm"; totalInr: number; budget?: number; reasons: ReconfirmReason[]; armed: boolean };
 
 /**
  * The confirmation state machine. Order of checks:
  * exists for this user → unused → unexpired → cart unchanged → address, budget and safety profile
- * unchanged → still orderable (open, delivers, every item safe) → second confirmation if above the
+ * unchanged → still orderable (open, delivers, every item safe and in stock) → second confirmation if above the
  * high-value threshold or over budget → consume atomically and create the order.
  */
 export async function placeOrder(userId: string, input: { confirmationId: string; reconfirmed?: boolean }): Promise<PlaceResult> {
@@ -198,7 +205,14 @@ export async function placeOrder(userId: string, input: { confirmationId: string
       });
     }
     const restaurant = cat.restaurants.get(conf.snapshot.restaurantId)!;
-    assertOrderable(cartProblems(cat, ctx, restaurant, items));
+    const problems = cartProblems(cat, ctx, restaurant, items, await soldOutAmong(tx, items.map((i) => i.dishId)));
+    if (problems.some((p) => p.code === "OUT_OF_STOCK")) {
+      // The user said yes to a cart that can no longer be served. Void the confirmation (committed, so it is not
+      // rolled back by the refusal) so the cart must change and be previewed again, even if the dish returns.
+      await tx.update(confirmations).set({ usedAt: now }).where(eq(confirmations.id, conf.id));
+      return { kind: "out_of_stock", problems: problems.filter((p) => p.code === "OUT_OF_STOCK") };
+    }
+    assertOrderable(problems);
 
     const reasons = conf.reconfirmReasons as ReconfirmReason[];
     const budget = ctx.profile.budgetInr ?? undefined;
@@ -256,6 +270,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
     };
   });
 
+  if (outcome.kind === "out_of_stock") throw refusal(outcome.problems);
   if (outcome.kind === "reconfirm") {
     const why = describeReconfirm(outcome.totalInr, outcome.budget, outcome.reasons, rules.highValueThresholdInr);
     throw new DomainError("RECONFIRMATION_REQUIRED", `Stop: ask the user to confirm ₹${outcome.totalInr} before this order is placed, because ${why}.`, {

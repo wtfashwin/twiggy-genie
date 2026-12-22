@@ -36,6 +36,14 @@ describe("suggestions by time of day", () => {
     expect(mealAt(hour)).toBe(meal);
   });
 
+  it("never suggests a sold-out dish", () => {
+    const all = suggestDishes(cat, user("Mumbai", "nonveg"), 21, DEFAULT_RULES, {}, 50).dishes;
+    const soldOut = new Set(all.slice(0, 5).map((d) => d.dish_id));
+    const after = suggestDishes(cat, user("Mumbai", "nonveg"), 21, DEFAULT_RULES, { soldOut }, 50).dishes;
+    expect(after.some((d) => soldOut.has(d.dish_id))).toBe(false);
+    expect(after.length).toBeGreaterThan(0);
+  });
+
   it("offers safe breakfast dishes in the morning: diet, allergens, budget, open, one per restaurant and per dish", () => {
     const s = suggestDishes(cat, user("Bengaluru", "veg", ["peanut", "dairy"]), 8, DEFAULT_RULES, { maxPriceInr: 300 });
     expect(s.meal).toBe("breakfast");
