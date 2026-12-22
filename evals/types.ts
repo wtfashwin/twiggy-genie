@@ -31,6 +31,8 @@ export interface TurnRecord {
   requestsLeft?: number;
   /** Every model that served a request in this turn, in order (a rate-limited model hands requests on). */
   modelsUsed?: string[];
+  /** Requests Groq rejected for a malformed tool call and Genie re-sent: billed, but not in the token counts. */
+  rejectedRequests?: number;
   /** Set when the turn ended because the model quota ran out. */
   errorCode?: string;
   error?: string;

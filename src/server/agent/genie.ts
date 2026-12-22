@@ -42,6 +42,8 @@ export interface TurnStats {
   requestsLeft?: number;
   /** Every model that served a request this turn, in order: a rate-limited model hands the next request to the next one. */
   modelsUsed?: string[];
+  /** Requests the provider rejected for a malformed tool call and Genie sent again. They count against the quota, but their tokens are not in the usage. */
+  rejectedRequests?: number;
   /** Set when the turn ended because every allowed model is out of quota. */
   errorCode?: "LLM_QUOTA_EXHAUSTED";
   retryAfterSeconds?: number;
@@ -58,6 +60,7 @@ export interface TurnMetadata {
   costUsd?: number;
   requestsLeft?: number;
   modelsUsed?: string[];
+  rejectedRequests?: number;
   errorCode?: "LLM_QUOTA_EXHAUSTED";
   retryAfterSeconds?: number;
 }
@@ -73,6 +76,7 @@ function metadataOf(stats: TurnStats): TurnMetadata {
     ...(stats.costUsd !== undefined ? { costUsd: stats.costUsd } : {}),
     ...(stats.requestsLeft !== undefined ? { requestsLeft: stats.requestsLeft } : {}),
     ...(stats.modelsUsed ? { modelsUsed: stats.modelsUsed } : {}),
+    ...(stats.rejectedRequests ? { rejectedRequests: stats.rejectedRequests } : {}),
     ...(stats.errorCode ? { errorCode: stats.errorCode, retryAfterSeconds: stats.retryAfterSeconds } : {}),
   };
 }
@@ -282,7 +286,8 @@ async function cancelConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClien
 function turnStats(model: ResolvedModel, steps: number): TurnStats {
   const modelId = model.chain?.served() ?? model.id;
   const left = requestsLeft(modelId);
-  return { modelId, path: "model", steps, modelsUsed: model.chain?.servedModels() ?? [model.id], ...(left !== undefined ? { requestsLeft: left } : {}) };
+  const rejected = model.chain?.rejectedRequests() ?? 0;
+  return { modelId, path: "model", steps, modelsUsed: model.chain?.servedModels() ?? [model.id], ...(rejected ? { rejectedRequests: rejected } : {}), ...(left !== undefined ? { requestsLeft: left } : {}) };
 }
 
 const TOO_SLOW = "Genie took too long to answer. Check your cart and orders before trying again.";

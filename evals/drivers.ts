@@ -118,6 +118,7 @@ export function genieSession(base: string, token: string, opts: { model?: string
         ...(meta?.path ? { path: meta.path } : {}),
         ...(meta?.modelId ? { modelId: meta.modelId } : {}),
         ...(meta?.modelsUsed ? { modelsUsed: meta.modelsUsed } : {}),
+        ...(meta?.rejectedRequests ? { rejectedRequests: meta.rejectedRequests } : {}),
         ...(meta?.requestsLeft !== undefined ? { requestsLeft: meta.requestsLeft } : {}),
         ...(meta?.errorCode ? { errorCode: meta.errorCode } : {}),
         ...(error ? { error } : {}),

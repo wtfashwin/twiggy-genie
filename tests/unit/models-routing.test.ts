@@ -215,16 +215,20 @@ describe("malformed tool call rejected by Groq", () => {
 
   it("sends the same request again and the user sees only the second answer", async () => {
     const { slots, seen } = groqSlots(["a"], { a: [rejection, reply("Hello.")] });
-    const { text, errors } = await run(chainModels(slots));
+    const chain = chainModels(slots);
+    const { text, errors } = await run(chain);
     expect(text).toBe("Hello.");
     expect(errors).toEqual([]);
     expect(seen).toEqual(["a", "a"]);
+    expect(chain.chain!.rejectedRequests()).toBe(1);
   });
 
   it("retries the same model first, then the next ready model, and at most twice", async () => {
     const { slots, seen } = groqSlots(["a", "b"], { a: [rejection, rejection, rejection], b: [rejection] });
-    const { text, errors } = await run(chainModels(slots));
+    const chain = chainModels(slots);
+    const { text, errors } = await run(chain);
     expect(seen).toEqual(["a", "a", "b"]);
+    expect(chain.chain!.rejectedRequests()).toBe(3);
     expect(text).toBe("");
     expect(errors).toHaveLength(1);
     expect(String((errors[0] as Error).message)).toContain("Tool call validation failed");

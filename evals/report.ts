@@ -91,6 +91,7 @@ export function summarize(meta: RunMeta, tasks: TaskRecord[], stopped?: string) 
       cached: turns.reduce((s, t) => s + (t.cachedInputTokens ?? 0), 0),
       output: turns.reduce((s, t) => s + (t.outputTokens ?? 0), 0),
     },
+    rejectedRequests: turns.reduce((s, t) => s + (t.rejectedRequests ?? 0), 0),
   };
 }
 
@@ -122,6 +123,7 @@ export function markdown(s: Summary, tasks: TaskRecord[]): string {
     `| Latency per gate turn p50 / p95 | ${seconds(s.latencyMs.gateTurn)} |`,
     `| Latency per task p50 / p95 | ${seconds(s.latencyMs.task)} |`,
     `| Cost | ${s.cost ? `$${s.cost.totalUsd.toFixed(4)} total, $${s.cost.perTaskUsd.toFixed(5)} per task${s.cost.estimated ? " (at Groq on-demand prices; free tier, $0 spent)" : ""}` : "not reported by provider"} (${s.tokens.input.toLocaleString("en-US")} in, ${s.tokens.cached.toLocaleString("en-US")} of them cached / ${s.tokens.output.toLocaleString("en-US")} out tokens) |`,
+    ...(s.rejectedRequests ? [`| Model requests Groq rejected and Genie re-sent | ${s.rejectedRequests} (billed against the quota; their tokens are not in the counts above) |`] : []),
     "",
     "| Check | Pass rate |",
     "|---|---|",

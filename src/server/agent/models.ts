@@ -27,8 +27,11 @@ export interface ResolvedModel {
   id: string;
   provider: Provider;
   model: LanguageModel;
-  /** Set on a model chain: the model that served the latest request, every distinct model that served this chain's requests in order, and how long until any can serve again. */
-  chain?: { served(): string; servedModels(): string[]; exhaustedFor(): number | undefined };
+  /**
+   * Set on a model chain: the model that served the latest request, every distinct model that served this chain's requests in order,
+   * how many requests the provider rejected for a malformed tool call (billed, but their usage never reaches the SDK), and how long until any model can serve again.
+   */
+  chain?: { served(): string; servedModels(): string[]; rejectedRequests(): number; exhaustedFor(): number | undefined };
 }
 
 export function defaultModelId(): string {
@@ -186,6 +189,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 export function chainModels(slots: ResolvedModel[]): ResolvedModel {
   let served = slots[0]!.id;
   const servedModels: string[] = [];
+  let rejectedRequests = 0;
   const exhaustedFor = () => {
     const waits = slots.map((s) => secondsLeft(s.id));
     return waits.every((w) => w > 0) ? Math.min(...waits) : undefined;
@@ -223,6 +227,7 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
         }
         return result;
       } catch (error) {
+        if (toolCallRejected(error)) rejectedRequests++;
         // Nothing ran, so the same request is safe to send again, unless the turn is over.
         if (toolCallRejected(error) && !params.abortSignal?.aborted && Date.now() < deadline && ++rejected <= MAX_TOOL_REJECTIONS_PER_CALL) {
           if (rejected === MAX_TOOL_REJECTIONS_PER_CALL) rejectedTwice = ready;
@@ -253,7 +258,7 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
       wrapStream: ({ params }) => route(params, async (m, p) => holdUntilCommit(await m.doStream(p))),
     },
   });
-  return { id: slots[0]!.id, provider: slots[0]!.provider, model, chain: { served: () => served, servedModels: () => [...servedModels], exhaustedFor } };
+  return { id: slots[0]!.id, provider: slots[0]!.provider, model, chain: { served: () => served, servedModels: () => [...servedModels], rejectedRequests: () => rejectedRequests, exhaustedFor } };
 }
 
 /** The model for a turn. A pinned id (a client that chose its model) gets no fallbacks. */

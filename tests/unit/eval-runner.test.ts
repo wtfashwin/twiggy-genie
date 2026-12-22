@@ -102,6 +102,14 @@ describe("cost", () => {
     expect(s.cost?.estimated).toBe(true);
     expect(markdown(s, tasks)).toContain("1,000 in, 400 of them cached / 100 out tokens");
     expect(markdown(s, tasks)).toContain("at Groq on-demand prices; free tier, $0 spent");
+    expect(markdown(s, tasks)).not.toContain("rejected");
+  });
+
+  it("discloses requests Groq rejected, whose tokens are missing from the counts", () => {
+    const tasks = [task(1, 1, { turns: [turn({ inputTokens: 1000, outputTokens: 100, rejectedRequests: 2 }), turn({ rejectedRequests: 1 })] })];
+    const s = summarize(meta, tasks);
+    expect(s.rejectedRequests).toBe(3);
+    expect(markdown(s, tasks)).toContain("| Model requests Groq rejected and Genie re-sent | 3 (billed against the quota; their tokens are not in the counts above) |");
   });
 });
 
