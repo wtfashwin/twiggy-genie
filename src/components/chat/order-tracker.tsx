@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { OrderView } from "@/core/schemas";
 
 import { api } from "../api";
+import { trackingProblem } from "./live";
 import { Badge, Button, Card, cn, inr } from "../ui";
 
 const STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
@@ -28,11 +29,10 @@ export function useOrderStream(orderId: string): { view?: OrderView; problem?: s
       setView(JSON.parse((e as MessageEvent<string>).data) as OrderView);
     });
     source.addEventListener("end", () => source.close());
-    // The server's named "error" event is a MessageEvent; a dropped connection is a plain Event.
-    // Either way EventSource reconnects after the server's `retry` delay, so only say so.
+    // The server's named "error" event is a MessageEvent; a dropped connection is a plain Event and EventSource retries it.
     source.addEventListener("error", (e) => {
-      if (!(e instanceof MessageEvent)) return;
-      setProblem((JSON.parse(e.data as string) as { message?: string }).message ?? "Live tracking failed; reconnecting.");
+      const message = trackingProblem(e, source.readyState === EventSource.CLOSED);
+      if (message) setProblem(message);
     });
     return () => source.close();
   }, [orderId]);

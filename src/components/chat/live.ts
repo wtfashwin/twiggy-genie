@@ -15,7 +15,16 @@ export function cartRefreshKey(messages: UIMessage[], status: string): string {
   for (const m of messages)
     for (const part of m.parts) {
       const t = toolView(part);
-      if (t && CART_TOOLS.has(t.name) && t.state.startsWith("output")) done++;
+      if (t && CART_TOOLS.has(t.name) && t.state === "output-available") done++;
     }
   return `${messages.length}:${status}:${done}`;
+}
+
+/**
+ * Message for a failed tracking stream, or undefined when EventSource will retry by itself.
+ * A plain Event on a CLOSED source (401, 404, wrong content type) never reconnects.
+ */
+export function trackingProblem(e: Event, closed: boolean): string | undefined {
+  if (e instanceof MessageEvent) return (JSON.parse(e.data as string) as { message?: string }).message ?? "Live tracking failed; reconnecting.";
+  return closed ? "Live tracking unavailable." : undefined;
 }

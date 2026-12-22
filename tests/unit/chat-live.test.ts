@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
 
-import { autoSendsTranscript, cartRefreshKey } from "@/components/chat/live";
+import { autoSendsTranscript, cartRefreshKey, trackingProblem } from "@/components/chat/live";
 
 const tool = (name: string, state: string, id = name): UIMessage["parts"][number] =>
   ({ type: `tool-${name}`, toolCallId: id, state, input: {} }) as unknown as UIMessage["parts"][number];
@@ -33,5 +33,24 @@ describe("cartRefreshKey", () => {
     const one = cartRefreshKey([msg(tool("add_to_cart", "output-available", "a"))], "streaming");
     const two = cartRefreshKey([msg(tool("add_to_cart", "output-available", "a"), tool("clear_cart", "output-available", "b"))], "streaming");
     expect(two).not.toBe(one);
+  });
+});
+
+describe("cartRefreshKey on errors", () => {
+  it("ignores a failed cart tool", () => {
+    const before = cartRefreshKey([msg()], "streaming");
+    expect(cartRefreshKey([msg(tool("add_to_cart", "output-error"))], "streaming")).toBe(before);
+  });
+});
+
+describe("trackingProblem", () => {
+  it("reports a closed source that got a plain error", () => {
+    expect(trackingProblem(new Event("error"), true)).toBe("Live tracking unavailable.");
+  });
+  it("stays quiet while EventSource is retrying", () => {
+    expect(trackingProblem(new Event("error"), false)).toBeUndefined();
+  });
+  it("shows the server's message", () => {
+    expect(trackingProblem(new MessageEvent("error", { data: '{"message":"Order gone"}' }), false)).toBe("Order gone");
   });
 });
