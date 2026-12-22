@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import { getDb, type Executor } from "@/server/db/client";
 import { soldOutDishes } from "@/server/db/schema";
@@ -23,7 +23,7 @@ export interface StockState {
   note?: string;
 }
 
-/** Marks a dish sold out (keeping the first time it ran out) or back in stock. The catalogue itself is never edited. */
+/** Marks a dish sold out (keeping the first time it ran out, and the earlier note unless a new one is given) or back in stock. The catalogue itself is never edited. */
 export async function setDishStock(input: { dishId: string; soldOut: boolean; note?: string }): Promise<StockState> {
   const id = input.dishId.trim().toUpperCase();
   if (!(await getCatalogue()).dishes.has(id)) throw new DomainError("DISH_NOT_FOUND", `No dish has the id "${input.dishId}".`);
@@ -36,7 +36,7 @@ export async function setDishStock(input: { dishId: string; soldOut: boolean; no
   const [row] = await db
     .insert(soldOutDishes)
     .values({ dishId: id, note })
-    .onConflictDoUpdate({ target: soldOutDishes.dishId, set: { note } })
+    .onConflictDoUpdate({ target: soldOutDishes.dishId, set: { note: sql`coalesce(excluded.note, ${soldOutDishes.note})` } })
     .returning();
   return { dish_id: id, sold_out: true, since: row!.since.toISOString(), ...(row!.note ? { note: row!.note } : {}) };
 }

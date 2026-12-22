@@ -168,4 +168,14 @@ describe("POST /api/admin/stock", () => {
     expect(await (await getDb()).select().from(soldOutDishes)).toEqual([]);
     expect((await post(KEY, { dish_id: "D9999", sold_out: true })).status).toBe(404);
   });
+
+  it("keeps the earlier note when a repeat sold-out call gives none", async () => {
+    process.env.ADMIN_KEY = KEY;
+    resetConfig();
+    await post(KEY, { dish_id: dishes[0]!.id, sold_out: true, note: "out till 5pm" });
+    const again = await post(KEY, { dish_id: dishes[0]!.id, sold_out: true });
+    expect(await again.json()).toMatchObject({ sold_out: true, note: "out till 5pm" });
+    const replaced = await post(KEY, { dish_id: dishes[0]!.id, sold_out: true, note: "out for the day" });
+    expect(await replaced.json()).toMatchObject({ note: "out for the day" });
+  });
 });
