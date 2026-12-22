@@ -16,13 +16,31 @@ export interface RunIdentity {
   trials: number;
 }
 
+/** Skips a line cut short by a crash mid-write, so the run can still resume. */
 export const readJsonl = (path: string): TaskRecord[] =>
   existsSync(path)
     ? readFileSync(path, "utf8")
         .split("\n")
         .filter(Boolean)
-        .map((line) => JSON.parse(line) as TaskRecord)
+        .flatMap((line) => {
+          try {
+            return [JSON.parse(line) as TaskRecord];
+          } catch {
+            return [];
+          }
+        })
     : [];
+
+/** True for the server's quota code and for a provider's own daily-quota 429 (the bare agent), not a per-minute one. */
+export function isQuota(error: unknown): boolean {
+  const e = error as { code?: string; statusCode?: number; responseHeaders?: Record<string, string>; message?: string };
+  if (e?.code === QUOTA) return true;
+  // The SDK itself waits out a retry-after of 60 s or less, so a longer one means the daily limit.
+  return e?.statusCode === 429 && (Number(e.responseHeaders?.["retry-after"]) > 60 || /per day|quota/i.test(e.message ?? ""));
+}
+
+/** A resumed run keeps writing the file, so only a README for a finished run may be replaced. */
+export const writesReadme = (readme: boolean, stopped: string | undefined) => readme && !stopped;
 
 /** One record per (intentId, trial): the latest one, ordered by intent then trial. */
 export function latestRecords(tasks: TaskRecord[]): TaskRecord[] {
@@ -53,8 +71,8 @@ export function stopReason(task: TaskRecord, minRequestsLeft: number): string | 
   if (left !== undefined && left < minRequestsLeft) return `only ${left} requests left today (--min-requests-left ${minRequestsLeft})`;
 }
 
-/** Groq allows about 2 requests a minute with these prompts, so more workers only wait. */
-export const defaultConcurrency = (model: string | undefined) => (model?.startsWith("groq:") ? 1 : 3);
+/** An unset model is the server default, which is Groq. Groq allows about 2 requests a minute with these prompts, so more workers only wait. */
+export const defaultConcurrency = (model: string | undefined) => (!model || model.startsWith("groq:") ? 1 : 3);
 
 /** The command that continues a stopped run: the same arguments plus --resume. */
 export function resumeCommand(argv: string[], file: string): string {

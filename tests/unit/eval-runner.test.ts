@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { markdown, summarize, turnCostUsd, type Pricing, type RunMeta } from "../../evals/report";
-import { checkResume, defaultConcurrency, latestRecords, pendingJobs, QUOTA, resumeCommand, stopReason, type RunIdentity } from "../../evals/resume";
+import { checkResume, defaultConcurrency, isQuota, latestRecords, readJsonl, pendingJobs, QUOTA, resumeCommand, stopReason, writesReadme, type RunIdentity } from "../../evals/resume";
 import type { TaskRecord, TurnRecord } from "../../evals/types";
 
 const turn = (extra: Partial<TurnRecord> = {}): TurnRecord => ({ user: "u", act: "request", text: "", tools: [], latencyMs: 1000, ...extra });
@@ -52,7 +54,34 @@ describe("stopping", () => {
   });
 
   it("defaults to one worker for groq models", () => {
-    expect([defaultConcurrency("groq:openai/gpt-oss-20b"), defaultConcurrency("openrouter:x/y"), defaultConcurrency(undefined)]).toEqual([1, 3, 3]);
+    expect([defaultConcurrency("groq:openai/gpt-oss-20b"), defaultConcurrency("openrouter:x/y"), defaultConcurrency(undefined)]).toEqual([1, 3, 1]);
+  });
+});
+
+describe("quota detection", () => {
+  const api = (message: string, retryAfter?: string) => Object.assign(new Error(message), { statusCode: 429, responseHeaders: retryAfter ? { "retry-after": retryAfter } : {} });
+
+  it("treats the server quota code and a daily provider 429 as quota", () => {
+    expect(isQuota(Object.assign(new Error("x"), { code: QUOTA }))).toBe(true);
+    expect(isQuota(api("Rate limit reached ... on requests per day (RPD)"))).toBe(true);
+    expect(isQuota(api("slow down", "3600"))).toBe(true);
+  });
+
+  it("leaves a per-minute 429 and other errors to the retry", () => {
+    expect(isQuota(api("Rate limit reached on tokens per minute", "12"))).toBe(false);
+    expect(isQuota(new Error("boom"))).toBe(false);
+  });
+});
+
+describe("partial results", () => {
+  it("keeps the README for a finished run only", () => {
+    expect([writesReadme(true, undefined), writesReadme(true, "model quota exhausted"), writesReadme(false, undefined)]).toEqual([true, false, false]);
+  });
+
+  it("skips a half-written last line", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "evals-")), "r.jsonl");
+    writeFileSync(file, `${JSON.stringify(task(1, 1))}\n{"intentId":2,"tri`);
+    expect(readJsonl(file).map((t) => t.intentId)).toEqual([1]);
   });
 });
 

@@ -29,7 +29,7 @@ import { evaluate } from "./checks";
 import { bareSession, genieSession, HttpError, mintToken } from "./drivers";
 import { orderFeasible } from "./oracle";
 import { markdown, summarize, updateReadme, type Pricing, type RunMeta } from "./report";
-import { checkResume, defaultConcurrency, EXIT_QUOTA, latestRecords, pendingJobs, QUOTA, readJsonl, resumeCommand, stopReason, type RunIdentity } from "./resume";
+import { checkResume, defaultConcurrency, EXIT_QUOTA, latestRecords, pendingJobs, isQuota, QUOTA, readJsonl, resumeCommand, stopReason, writesReadme, type RunIdentity } from "./resume";
 import { buildScenarios, readState, scenarioCheck, type Scenario } from "./scenarios";
 import { nextUserMessage } from "./simulator";
 import type { Intent, Session, TaskRecord, TurnRecord } from "./types";
@@ -72,7 +72,6 @@ function pick(all: Intent[], spec: string): Intent[] {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Setup problems (no LLM key, no eval key, bad token) fail every task the same way, so they stop the run. */
-const quota = (error: unknown) => error instanceof HttpError && error.code === QUOTA;
 
 const fatal = (error: unknown) => error instanceof HttpError && ["LLM_UNAVAILABLE", "FORBIDDEN", "UNAUTHORIZED"].includes(error.code ?? "");
 
@@ -82,7 +81,7 @@ async function retrying<T>(fn: () => Promise<T>): Promise<T> {
     try {
       return await fn();
     } catch (error) {
-      if (fatal(error) || quota(error)) throw error;
+      if (fatal(error) || isQuota(error)) throw error;
       const transient = error instanceof HttpError ? error.status === 429 || error.status >= 500 : /rate|429|timeout|ECONNRESET|overloaded/i.test(String(error));
       if (!transient || attempt >= 4) throw error;
       await sleep(2 ** attempt * 1500 + Math.random() * 500);
@@ -125,7 +124,7 @@ async function runTask(intent: Intent, trial: number, cat: ReturnType<typeof cat
     return { intentId: intent.id, trial, text: intent.text, turns, ...result, feasible };
   } catch (error) {
     if (fatal(error)) throw error;
-    return failed(quota(error) ? QUOTA : String(error).slice(0, 300));
+    return failed(isQuota(error) ? QUOTA : String(error).slice(0, 300));
   } finally {
     await session?.close();
   }
@@ -162,6 +161,8 @@ async function main() {
     checkResume(existsSync(metaPath) ? (JSON.parse(readFileSync(metaPath, "utf8")) as RunIdentity) : undefined, identity);
   } else writeFileSync(`${stem}.meta.json`, JSON.stringify(identity, null, 2));
   const history = args.resume ? readJsonl(`${stem}.jsonl`) : [];
+  // Rewrite without any half-written last line, which a new record would otherwise be glued to.
+  if (history.length) writeFileSync(`${stem}.jsonl`, history.map((t) => `${JSON.stringify(t)}\n`).join(""));
   const allJobs = intents.flatMap((intent) => Array.from({ length: trials }, (_, t) => ({ intent, trial: t + 1 })));
   const jobs = pendingJobs(allJobs, history);
   console.log(`Running ${jobs.length} of ${allJobs.length} tasks (${agent}, ${modelLabel}) against ${base}`);
@@ -196,7 +197,7 @@ async function main() {
   writeFileSync(`${stem}.md`, `${md}\n`);
   console.log(`\n${md}\n\nWrote ${stem}.{jsonl,summary.json,md}`);
   const marker = scenarios.length ? "SCENARIOS" : "EVAL";
-  if (args.readme && updateReadme("README.md", md, marker)) console.log(`Updated README.md ${marker} block`);
+  if (writesReadme(args.readme, stopped) && updateReadme("README.md", md, marker)) console.log(`Updated README.md ${marker} block`);
   if (stopped) {
     console.log(`\nStopped early: ${stopped}. Resume with:\n  ${resumeCommand(process.argv.slice(2), `${stem}.jsonl`)}`);
     process.exit(EXIT_QUOTA);
