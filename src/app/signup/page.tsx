@@ -7,6 +7,7 @@ import { useState } from "react";
 import { api } from "@/components/api";
 import { AuthShell } from "@/components/auth-shell";
 import { DEFAULT_PROFILE, ProfileFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
+import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
 
 export default function SignupPage() {
@@ -31,7 +32,7 @@ export default function SignupPage() {
         </>
       }
     >
-      <Card className="p-6">
+      <Card className="p-5 sm:p-6">
         <form
           className="grid gap-5"
           onSubmit={async (e) => {
@@ -47,21 +48,31 @@ export default function SignupPage() {
             }
           }}
         >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Name">
+          <section aria-labelledby="acct" className="grid gap-4">
+            <div>
+              <h2 id="acct" className="text-sm font-semibold">Your account</h2>
+              <p className="text-xs text-stone-500">How you log in.</p>
+            </div>
+            <Field label="Name (optional)">
               <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="Asha" />
             </Field>
             <Field label="Email">
               <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
             </Field>
-          </div>
-          <Field label="Password" hint="At least 8 characters.">
-            <Input type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
-          </Field>
+              <PasswordField label="Password" hint="At least 8 characters." required minLength={8} maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+          </section>
           <hr className="border-stone-200" />
-          <ProfileFields value={profile} onChange={setProfile} />
-          {error && <ErrorNote>{error}</ErrorNote>}
-          <Button type="submit" disabled={busy}>
+          <section aria-labelledby="food" className="grid gap-4">
+            <div>
+              <h2 id="food" className="text-sm font-semibold">Your food profile</h2>
+              <p className="text-xs text-stone-500">Twiggy applies this to every order. You can change it later.</p>
+            </div>
+            <ProfileFields value={profile} onChange={setProfile} />
+          </section>
+          <div role="alert" className="min-h-10">
+            {error && <ErrorNote>{error}</ErrorNote>}
+          </div>
+          <Button type="submit" disabled={busy} aria-busy={busy}>
             {busy ? "Creating account…" : "Create account"}
           </Button>
         </form>

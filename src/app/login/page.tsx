@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { api } from "@/components/api";
 import { AuthShell } from "@/components/auth-shell";
+import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
 
 export default function LoginPage() {
@@ -28,9 +29,9 @@ export default function LoginPage() {
         </>
       }
     >
-      <Card className="max-w-md p-6">
+      <Card className="p-5 sm:p-6">
         <form
-          className="grid gap-4"
+          className="grid gap-3.5"
           onSubmit={async (e) => {
             e.preventDefault();
             setBusy(true);
@@ -45,13 +46,14 @@ export default function LoginPage() {
           }}
         >
           <Field label="Email">
-            <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+            <Input autoFocus className="w-full" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
           </Field>
-          <Field label="Password">
-            <Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-          </Field>
-          {error && <ErrorNote>{error}</ErrorNote>}
-          <Button type="submit" disabled={busy}>
+          <PasswordField label="Password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          {/* Reserved slot so the card does not jump when the error appears. */}
+          <div role="alert" className="min-h-10">
+            {error && <ErrorNote>{error}</ErrorNote>}
+          </div>
+          <Button type="submit" disabled={busy} aria-busy={busy} className="w-full">
             {busy ? "Logging in…" : "Log in"}
           </Button>
         </form>

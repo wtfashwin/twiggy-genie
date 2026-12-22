@@ -63,7 +63,7 @@ export function ProfileFields({ value, onChange }: { value: ProfileForm; onChang
                 aria-pressed={on}
                 onClick={() => set({ allergens: on ? value.allergens.filter((x) => x !== a) : [...value.allergens, a] })}
                 className={cn(
-                  "h-8 rounded-full border px-3 text-[13px] transition-colors",
+                  "h-10 rounded-full border px-3.5 text-[13px] transition-colors",
                   on ? "border-red-300 bg-red-50 font-medium text-red-700" : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50",
                 )}
               >
