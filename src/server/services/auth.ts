@@ -12,7 +12,7 @@ import { randomId, sha256Hex } from "@/server/ids";
 
 import { AddressLineInput, keepLocation, LocationInput, resolveLocation } from "./location";
 import { verifyApiToken } from "./tokens";
-import { createUserWithProfile, EvalProfileInput, normalizeProfile, profileRow } from "./users";
+import { checkCustomAllergens, createUserWithProfile, EvalProfileInput, normalizeProfile, profileRow, unsetProfile } from "./users";
 
 export const SESSION_COOKIE = "twiggy_session";
 
@@ -35,6 +35,9 @@ export const ProfileInput = EvalProfileInput.extend({
   address_line: AddressLineInput.optional(),
 });
 
+/** Saving the profile page. Diet may be left out when only the place changes: the saved food then stays as it is. */
+export const ProfileUpdateInput = ProfileInput.extend({ diet: ProfileInput.shape.diet.optional() });
+
 export const SignupInput = z.object({
   // Trim and lower-case first, so " A@B.com " is the same address as "a@b.com".
   email: z
@@ -45,7 +48,8 @@ export const SignupInput = z.object({
     .refine(isValidEmailSyntax, "Enter a valid email address, like name@example.com."),
   password: z.string().min(PASSWORD_MIN_LENGTH, `Use at least ${PASSWORD_MIN_LENGTH} characters`).max(PASSWORD_MAX_LENGTH),
   name: z.string().trim().min(1).max(60).optional(),
-  profile: ProfileInput,
+  /** Optional: food and place live on the profile page. Without it the account starts with no food restriction. */
+  profile: ProfileInput.optional(),
 });
 
 export const LoginInput = z.object({ email: z.string().max(200), password: z.string().max(PASSWORD_MAX_LENGTH) });
@@ -70,14 +74,15 @@ async function createSession(ex: Executor, userId: string): Promise<string> {
 
 export async function signUp(input: z.infer<typeof SignupInput>): Promise<{ userId: string; session: string }> {
   const email = normalizeEmail(input.email);
-  const profile = normalizeProfile(input.profile);
+  const profile = input.profile ? normalizeProfile(input.profile) : unsetProfile();
+  if (input.profile) checkCustomAllergens(profile.untrackedAllergens);
   const db = await getDb();
   const userId = randomId("usr", 16);
   const passwordHash = await hash(input.password, ARGON2);
-  const location = await resolveLocation(input.profile.location ?? { source: "centre" }, profile.city, input.profile.address_line);
+  const location = await resolveLocation(input.profile?.location ?? { source: "centre" }, profile.city, input.profile?.address_line);
   try {
     const session = await db.transaction(async (tx) => {
-      await createUserWithProfile(tx, { id: userId, email, passwordHash, displayName: input.name }, profile, location);
+      await createUserWithProfile(tx, { id: userId, email, passwordHash, displayName: input.name }, profile, location, input.profile !== undefined);
       return createSession(tx, userId);
     });
     return { userId, session };
@@ -115,7 +120,7 @@ export async function changePassword(userId: string, currentSession: string | un
   const [user] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, userId));
   // One message for every failure, so the answer never says whether the account has a password.
   if (!user?.passwordHash || !(await verify(user.passwordHash, input.current_password))) {
-    throw new DomainError("INVALID_INPUT", "Current password is wrong");
+    throw new DomainError("WRONG_PASSWORD", "Current password is wrong");
   }
   if (input.new_password === input.current_password) throw new DomainError("INVALID_INPUT", "Choose a new password that is different from the current one.");
   const passwordHash = await hash(input.new_password, ARGON2);
@@ -132,19 +137,23 @@ export async function logOutEverywhere(userId: string): Promise<void> {
   await db.delete(sessions).where(eq(sessions.userId, userId));
 }
 
-export async function updateProfile(userId: string, input: z.infer<typeof ProfileInput>): Promise<void> {
-  const profile = normalizeProfile(input);
+export async function updateProfile(userId: string, input: z.infer<typeof ProfileUpdateInput>): Promise<void> {
   const db = await getDb();
+  // Food counts as chosen when the save carries diet or allergies. A place-only save must not mark it.
+  const foodSent = input.diet !== undefined || input.allergens !== undefined;
   // The row lock makes a concurrent save wait, so it never writes back a point this one just replaced.
   await db.transaction(async (tx) => {
     const [saved] = await tx.select().from(profiles).where(eq(profiles.userId, userId)).for("update");
+    const next = normalizeProfile({ ...input, diet: input.diet ?? saved?.diet ?? unsetProfile().diet });
+    const profile = foodSent ? next : { ...next, allergens: saved?.allergens ?? [], untrackedAllergens: saved?.untrackedAllergens ?? [] };
+    if (foodSent) checkCustomAllergens(profile.untrackedAllergens);
     // Editing diet or budget must not move the saved point; a different city has no meaningful point, so it falls back to that city's centre.
     // An omitted address line always keeps the saved one.
     const location =
       !input.location && saved?.city === profile.city
         ? keepLocation(saved, input.address_line)
         : await resolveLocation(input.location ?? { source: "centre" }, profile.city, input.address_line ?? saved?.addressLine ?? undefined);
-    await tx.update(profiles).set(profileRow(userId, profile, location)).where(eq(profiles.userId, userId));
+    await tx.update(profiles).set(profileRow(userId, profile, location, foodSent)).where(eq(profiles.userId, userId));
   });
 }
 

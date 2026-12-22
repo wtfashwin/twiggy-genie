@@ -60,6 +60,8 @@ export const profiles = pgTable(
     addressLine: text("address_line"),
     /** H3 cell (res 8, about a neighbourhood) of lat/lng. Null until the db-setup backfill reaches a legacy row; reads recompute it. */
     h3Cell: text("h3_cell"),
+    /** Null until the user first saves diet or allergies. Until then the stored diet is "nonveg" (no restriction) and the app says food is not set. */
+    foodSetAt: ts("food_set_at"),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [

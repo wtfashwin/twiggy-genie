@@ -131,6 +131,7 @@ export async function getProfileView(userId: string): Promise<ProfileView> {
     });
   const now = new Date();
   return {
+    food_set: ctx.profile.foodSetAt !== null,
     diet: ctx.profile.diet,
     allergens: ctx.profile.allergens,
     untracked_allergens: ctx.profile.untrackedAllergens,

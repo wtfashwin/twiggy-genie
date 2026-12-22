@@ -89,7 +89,7 @@ describe("change password", () => {
     const wrong2 = await changePassword(cookie, { current_password: "x", new_password: "a brand new passphrase" });
     expect(wrong1.status).toBe(400);
     const body = (await wrong1.json()) as { error: { code: string; message: string } };
-    expect(body.error).toMatchObject({ code: "INVALID_INPUT", message: "Current password is wrong" });
+    expect(body.error).toMatchObject({ code: "WRONG_PASSWORD", message: "Current password is wrong" });
     expect(await wrong2.json()).toEqual(body);
     const same = await changePassword(cookie, { current_password: PASSWORD, new_password: PASSWORD });
     expect(same.status).toBe(400);

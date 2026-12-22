@@ -43,6 +43,7 @@ async function modelText(t: Tool, output: unknown): Promise<string> {
 const subset = (names: string[], from: Record<string, Tool>) => Object.fromEntries(names.filter((n) => n in from).map((n) => [n, from[n]!]));
 
 const PROFILE: ProfileView = {
+  food_set: true,
   diet: "veg",
   allergens: ["peanut"],
   untracked_allergens: [],

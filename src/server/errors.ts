@@ -1,5 +1,6 @@
 export type ErrorCode =
   | "INVALID_INPUT"
+  | "WRONG_PASSWORD"
   | "UNAUTHORIZED"
   | "FORBIDDEN"
   | "NOT_FOUND"
@@ -52,6 +53,7 @@ export class DomainError extends Error {
 
 export const HTTP_STATUS: Record<ErrorCode, number> = {
   INVALID_INPUT: 400,
+  WRONG_PASSWORD: 400,
   UNAUTHORIZED: 401,
   FORBIDDEN: 403,
   NOT_FOUND: 404,

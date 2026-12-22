@@ -2,7 +2,7 @@ import * as z from "zod";
 
 import { normalizeAllergens } from "@/core/allergens";
 import { parseCity } from "@/core/cities";
-import { CITIES, MAX_BUDGET_INR } from "@/core/constants";
+import { CITIES, CUSTOM_ALLERGEN_MAX_LENGTH, CUSTOM_ALLERGENS_MAX, DEFAULT_CITY, MAX_BUDGET_INR } from "@/core/constants";
 import { parseDiet } from "@/core/diet";
 import { getConfig } from "@/server/config";
 import { getDb, type Executor } from "@/server/db/client";
@@ -38,13 +38,24 @@ export interface NormalizedProfile {
   budgetInr: number | null;
 }
 
+/** What a user who has not chosen food yet gets: no restriction, no budget, the default city. */
+export function unsetProfile(): NormalizedProfile {
+  return { diet: "nonveg", allergens: [], untrackedAllergens: [], city: DEFAULT_CITY, budgetInr: null };
+}
+
+/** The caps the "Add your own" allergy box shows. Eval tokens skip them: their body is a fixed contract. */
+export function checkCustomAllergens(untracked: readonly string[]): void {
+  if (untracked.length > CUSTOM_ALLERGENS_MAX) throw new DomainError("INVALID_INPUT", `Add at most ${CUSTOM_ALLERGENS_MAX} allergies of your own.`);
+  if (untracked.some((a) => a.length > CUSTOM_ALLERGEN_MAX_LENGTH)) throw new DomainError("INVALID_INPUT", `Each allergy can be at most ${CUSTOM_ALLERGEN_MAX_LENGTH} letters.`);
+}
+
 export function normalizeProfile(input: z.infer<typeof EvalProfileInput>): NormalizedProfile {
   const diet = parseDiet(input.diet);
   if (!diet) {
     throw new DomainError("INVALID_INPUT", `Unknown diet "${input.diet}".`, { hint: 'Use one of "veg", "jain", "eggetarian", "nonveg".' });
   }
   // A missing city defaults to Bengaluru so a bare token request still works; diet has no safe default.
-  const cityInput = input.city || "Bengaluru";
+  const cityInput = input.city || DEFAULT_CITY;
   const city = parseCity(cityInput);
   if (!city) {
     throw new DomainError("INVALID_INPUT", `Twiggy does not deliver in "${cityInput}".`, { hint: `Supported cities: ${CITIES.join(", ")}.` });
@@ -60,7 +71,7 @@ export function normalizeProfile(input: z.infer<typeof EvalProfileInput>): Norma
 }
 
 /** The profiles columns for a normalised profile and a resolved delivery point. One place, so signup, edit and test users cannot drift. */
-export function profileRow(userId: string, profile: NormalizedProfile, location: ResolvedLocation) {
+export function profileRow(userId: string, profile: NormalizedProfile, location: ResolvedLocation, foodSet: boolean) {
   return {
     userId,
     diet: profile.diet,
@@ -73,6 +84,7 @@ export function profileRow(userId: string, profile: NormalizedProfile, location:
     lat: location.lat,
     lng: location.lng,
     h3Cell: location.h3Cell,
+    ...(foodSet ? { foodSetAt: new Date() } : {}),
     updatedAt: new Date(),
   };
 }
@@ -83,9 +95,10 @@ export async function createUserWithProfile(
   user: { id: string; email?: string; passwordHash?: string; displayName?: string; isEval?: boolean },
   profile: NormalizedProfile,
   location: ResolvedLocation,
+  foodSet: boolean,
 ): Promise<void> {
   await tx.insert(users).values({ id: user.id, email: user.email, passwordHash: user.passwordHash, displayName: user.displayName, isEval: user.isEval });
-  await tx.insert(profiles).values(profileRow(user.id, profile, location));
+  await tx.insert(profiles).values(profileRow(user.id, profile, location, foodSet));
   await tx.insert(carts).values({ userId: user.id });
 }
 
@@ -95,7 +108,7 @@ export async function createEvalUser(profile: NormalizedProfile): Promise<{ user
   const centre = await resolveLocation({ source: "centre" }, profile.city);
   const userId = randomId("usr", 16);
   const token = await db.transaction(async (tx) => {
-    await createUserWithProfile(tx, { id: userId, isEval: true, displayName: "Test user" }, profile, { ...centre, label: `${profile.city} city centre (test address)` });
+    await createUserWithProfile(tx, { id: userId, isEval: true, displayName: "Test user" }, profile, { ...centre, label: `${profile.city} city centre (test address)` }, true);
     return issueApiToken(tx, userId, "eval", getConfig().evalTokenTtlMs);
   });
   return { userId, token: token.token };

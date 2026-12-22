@@ -206,6 +206,7 @@ export const CancelResultSchema = z.object({
 export type CancelResult = z.infer<typeof CancelResultSchema>;
 
 export const ProfileViewSchema = z.object({
+  food_set: z.boolean().describe("false until the user first saves diet or allergies. Until then diet is nonveg (no restriction) and allergens is empty because nothing was chosen, not because the user has none."),
   diet: z.enum(DIETS),
   allergens: z.array(z.enum(ALLERGENS)),
   untracked_allergens: z

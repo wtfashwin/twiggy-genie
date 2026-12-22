@@ -114,3 +114,14 @@ export function nameMentions(dishName: string, allergen: string): boolean {
 export function isAllergen(value: string): value is Allergen {
   return (ALLERGENS as readonly string[]).includes(value);
 }
+
+/** What the form shows for each allergen the menu data tags: a plain name, and what it includes. */
+export const ALLERGEN_INFO: Record<Allergen, { name: string; includes: string }> = {
+  peanut: { name: "Peanuts", includes: "peanuts, groundnuts, peanut butter" },
+  tree_nut: { name: "Tree nuts", includes: "cashew, almond, walnut, pistachio" },
+  dairy: { name: "Dairy", includes: "milk, cheese, paneer, butter, ghee, curd" },
+  gluten: { name: "Gluten", includes: "wheat, maida, atta" },
+  soy: { name: "Soy", includes: "soya beans, soy sauce" },
+  egg: { name: "Egg", includes: "eggs and dishes made with egg" },
+  shellfish: { name: "Shellfish", includes: "prawn, shrimp, crab, lobster" },
+};

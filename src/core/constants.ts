@@ -23,6 +23,8 @@ export type Cuisine = (typeof CUISINES)[number];
 
 export const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"] as const;
 export type City = (typeof CITIES)[number];
+/** The city a new account starts in when sign-up sends no profile. */
+export const DEFAULT_CITY: City = "Bengaluru";
 
 export const DATASET_URL =
   "https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip";
@@ -37,6 +39,10 @@ export const ADDRESS_LINE_MAX = 200;
 // Product rules, not deployment settings: the server checks them and the forms show them.
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 200;
+
+// Allergies the user types themselves ("Add your own"). The server rejects more than this; the form shows the caps.
+export const CUSTOM_ALLERGENS_MAX = 10;
+export const CUSTOM_ALLERGEN_MAX_LENGTH = 30;
 
 // Location form rules shared by the place search route and the picker.
 export const SEARCH_QUERY_MIN = 3;
