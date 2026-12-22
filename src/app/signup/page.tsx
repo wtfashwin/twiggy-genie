@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { api } from "@/components/api";
 import { AuthShell } from "@/components/auth-shell";
 import { formProblem, isEmailTaken, loginHref } from "@/components/form-errors";
 import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
+import { ErrorRegion } from "@/components/use-focus";
 import { suggestEmailFix } from "@/core/email";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
 
@@ -42,10 +43,6 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<{ message: string; taken?: boolean }>();
   const [busy, setBusy] = useState(false);
-  const alertRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (error) alertRef.current?.focus();
-  }, [error]);
 
   async function submit() {
     setBusy(true);
@@ -53,6 +50,8 @@ export default function SignupPage() {
     try {
       await api("/api/auth/signup", { method: "POST", body: { name: name || undefined, email, password } });
       // Food and place are chosen on the profile page, which opens first.
+      // The form stays mounted under the next page for a moment, so it must not keep the password.
+      setPassword("");
       router.replace(WELCOME_PATH);
     } catch (err) {
       setError({ message: formProblem(err, copy.failed), taken: isEmailTaken(err) });
@@ -126,14 +125,14 @@ export default function SignupPage() {
             </div>
             <PasswordField label={copy.password} hint={copy.passwordRule} required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
           </section>
-          <div ref={alertRef} tabIndex={-1} role="alert" className="grid gap-2 outline-none">
+          <ErrorRegion error={error}>
             {error && <ErrorNote>{error.message}</ErrorNote>}
             {error?.taken && (
               <Link className="inline-flex min-h-11 items-center font-medium text-orange-800 underline" href={loginHref(email)}>
                 {copy.loginInstead}
               </Link>
             )}
-          </div>
+          </ErrorRegion>
           <Button type="submit" size="lg" disabled={busy} aria-busy={busy}>
             {busy ? copy.creating : copy.create}
           </Button>

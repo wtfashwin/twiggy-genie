@@ -89,3 +89,13 @@ export function requestPosition(geo: { getCurrentPosition: Geolocation["getCurre
     { timeout: GEOLOCATION_TIMEOUT_MS },
   );
 }
+
+/** Counts actions so only the newest may apply its late reply. `begin` starts one; `invalidate` cancels any still running. */
+export function createLatest() {
+  let n = 0;
+  return { begin: () => ++n, invalidate: () => void n++, current: (token: number) => token === n };
+}
+
+export function searchFoundLine(count: number): string {
+  return count === 1 ? "1 place found. Pick it." : `${count} places found. Pick one.`;
+}

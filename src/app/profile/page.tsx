@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 
 import type { City } from "@/core/constants";
 import type { ProfileView } from "@/core/schemas";
@@ -13,7 +13,9 @@ import { Nav } from "@/components/nav";
 import { profileChanged } from "@/components/food-state";
 import { FoodFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
 import { SecuritySection } from "@/components/security-section";
+import { SaveBar } from "@/components/save-bar";
 import { Button, Card, ErrorNote } from "@/components/ui";
+import { ErrorRegion, useFocusWhen } from "@/components/use-focus";
 import { useMe, type Me } from "@/components/use-me";
 
 const copy = {
@@ -26,8 +28,6 @@ const copy = {
   closePicker: "Done choosing",
   centreNote: "This is the middle of the city, not your own spot yet. Tap Change place to set it.",
   noReach: "We could not work out what delivers here yet.",
-  save: "Save changes",
-  saving: "Saving…",
   saved: "Saved. Genie and your connected AI assistants use it from the next message.",
   failed: "Could not save. Check your connection and try again. Your changes are still here.",
   centreFix: (city: string) => `Use ${city} city centre`,
@@ -60,11 +60,9 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
   const [open, setOpen] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [state, setState] = useState<{ busy?: boolean; error?: string; fixCity?: City; saved?: boolean }>({});
-  const alertRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (state.error) alertRef.current?.focus();
-  }, [state.error]);
   const dirty = profileChanged(form, base);
+  // The Save bar leaves when the save lands, so focus moves to the "Saved" line instead of dropping to the page.
+  const savedRef = useFocusWhen<HTMLParagraphElement>(state.saved && !dirty);
   const deliver = me.profile.deliver_to;
   const welcome = (useSearchParams().get("welcome") === "1" && !state.saved) || !me.profile.food_set;
   useEffect(() => {
@@ -130,7 +128,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
           />
         )}
       </Card>
-      <div ref={alertRef} tabIndex={-1} role="alert" className="grid gap-2 outline-none">
+      <ErrorRegion error={state.error}>
         {state.error && <ErrorNote>{state.error}</ErrorNote>}
         {state.fixCity && (
           <Button
@@ -147,16 +145,10 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
             {copy.centreFix(state.fixCity)}
           </Button>
         )}
-      </div>
-      <p aria-live="polite" className="text-base text-emerald-800">{state.saved && !dirty ? copy.saved : ""}</p>
-      {/* Appears only when something changed. Sticks to the bottom and clears the home bar on notched phones. */}
-      {dirty && (
-        <div className="sticky bottom-0 -mx-4 border-t border-stone-200 bg-[#fbf8f4]/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
-          <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={state.busy || blocked} aria-busy={state.busy}>
-            {state.busy ? copy.saving : copy.save}
-          </Button>
-        </div>
-      )}
+      </ErrorRegion>
+      <p ref={savedRef} tabIndex={-1} aria-live="polite" className="text-base text-emerald-800 outline-none">{state.saved && !dirty ? copy.saved : ""}</p>
+      {/* Appears only when something changed. */}
+      {dirty && <SaveBar busy={!!state.busy} blocked={blocked} />}
     </form>
   );
 }

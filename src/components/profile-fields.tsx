@@ -142,7 +142,7 @@ export function FoodFields({
                 )}
               >
                 <span className="font-medium">
-                  {on ? "✕ " : ""}
+                  {on && <span aria-hidden="true">✕ </span>}
                   {ALLERGEN_INFO[a].name}
                 </span>
                 <span className="text-stone-700">

@@ -66,3 +66,12 @@ describe("chat food prompt", () => {
     expect(renderToStaticMarkup(<DietBadge foodSet diet="jain" />)).toContain("Jain");
   });
 });
+
+describe("food section screen reader labels", () => {
+  it("groups diet and allergies in a fieldset with a legend, and hides the selected glyph from the button name", () => {
+    const h = html({ allergens: ["peanut"] });
+    expect(h.match(/<fieldset/g)).toHaveLength(2);
+    expect(h).toContain("<legend");
+    expect(h).toContain('<span aria-hidden="true">✕ </span>');
+  });
+});

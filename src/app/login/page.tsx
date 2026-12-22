@@ -48,6 +48,7 @@ function LoginForm() {
             setError(undefined);
             try {
               await api("/api/auth/login", { method: "POST", body: { email, password } });
+              setPassword("");
               router.replace("/chat");
             } catch (err) {
               setError(err instanceof Error ? err.message : "Login failed");
