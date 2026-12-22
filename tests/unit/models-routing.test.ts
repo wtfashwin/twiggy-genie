@@ -243,6 +243,15 @@ describe("malformed tool call rejected by Groq", () => {
     expect(errors).toHaveLength(1);
   });
 
+  it.each(["Failed to parse tool call arguments as JSON", "Failed to call a function. Please adjust your prompt. See 'failed_generation' for more details."])("also sends the request again after Groq's %s", async (message) => {
+    const malformed = sse(delta({ role: "assistant", reasoning: "thinking" }), { error: { message, type: "invalid_request_error" } });
+    const { slots, seen } = groqSlots(["a"], { a: [malformed, reply("Hello.")] });
+    const { text, errors } = await run(chainModels(slots));
+    expect(text).toBe("Hello.");
+    expect(errors).toEqual([]);
+    expect(seen).toEqual(["a", "a"]);
+  });
+
   it("does not retry other 400s", async () => {
     const other = sse({ error: { message: "Request too large", type: "invalid_request_error" } });
     const { slots, seen } = groqSlots(["a"], { a: [other, reply("Again.")] });

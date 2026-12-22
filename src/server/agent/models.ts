@@ -123,11 +123,13 @@ function exceedsBucket({ message }: APICallError): boolean {
   return Number(requested) > Number(limit);
 }
 
-/** Groq's "Tool call validation failed" 400 (code tool_use_failed): the model's tool call was malformed, so nothing ran. */
+/** Groq's tool_use_failed 400s, whose code the stream error drops: the model's tool call was malformed (a name with a leaked tag, arguments that are not JSON), so nothing ran. */
+const TOOL_USE_FAILED = /tool call validation failed|failed to parse tool call arguments|failed to call a function/i;
+
 function toolCallRejected(error: unknown): boolean {
   const e = error as { statusCode?: number; message?: unknown; responseBody?: unknown } | null;
   if (e?.statusCode !== 400) return false;
-  return /tool call validation failed/i.test(String(e.message)) || String(e.responseBody).includes("tool_use_failed");
+  return TOOL_USE_FAILED.test(String(e.message)) || String(e.responseBody).includes("tool_use_failed");
 }
 
 type StreamResult = Awaited<ReturnType<ModelV4["doStream"]>>;
