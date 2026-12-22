@@ -111,6 +111,31 @@ describe("per-minute 429 routing", () => {
   });
 });
 
+describe("per-minute 429 that never clears", () => {
+  const failure = async (chain: ResolvedModel) => {
+    const run = ask(chain);
+    const settled = run.text.then(() => undefined, (e: unknown) => e);
+    for (let i = 0; i < 40; i++) await vi.advanceTimersByTimeAsync(1_000);
+    return settled;
+  };
+
+  it("stops after the cap and the SDK does not retry the error", async () => {
+    const a = scripted("a", Array.from({ length: 100 }, () => limit({ "retry-after": "1" })));
+    const error = await failure(chainModels([a.slot]));
+    expect(APICallError.isInstance(error) && error.isRetryable).toBe(false);
+    expect(a.calls).toHaveLength(9);
+  });
+
+  it("rethrows at once when the request is larger than the whole bucket", async () => {
+    const a = scripted("a", [limit({}, "Request too large on tokens per minute (TPM): Limit 8000, Used 0, Requested 9000")]);
+    const b = scripted("b", ["Wrong."]);
+    const error = await failure(chainModels([a.slot, b.slot]));
+    expect(APICallError.isInstance(error) && error.isRetryable).toBe(false);
+    expect(a.calls).toHaveLength(1);
+    expect(b.calls).toHaveLength(0);
+  });
+});
+
 describe("per-model call options", () => {
   const bodies: Record<string, unknown>[] = [];
   const groq = createGroq({

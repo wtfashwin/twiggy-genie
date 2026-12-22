@@ -107,6 +107,15 @@ function withReasoning(id: string, params: CallParams): CallParams {
 
 const MAX_RATE_LIMITS_PER_CALL = 8;
 
+/** The same error, but the SDK must not retry it: the chain already did, and a retry would reset its cap. */
+const final = (e: APICallError) => new APICallError({ message: e.message, url: e.url, requestBodyValues: e.requestBodyValues, statusCode: e.statusCode, responseHeaders: e.responseHeaders, responseBody: e.responseBody, cause: e.cause, isRetryable: false });
+
+/** A request bigger than the whole bucket ("Limit 8000, Requested 9000") never fits, however long it waits. */
+function exceedsBucket({ message }: APICallError): boolean {
+  const [, limit, requested] = /Limit (\d+), (?:Used \d+, )?Requested (\d+)/.exec(message) ?? [];
+  return Number(requested) > Number(limit);
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason);
@@ -167,9 +176,10 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
           remaining.set(ready.id, 0);
           exhaustedUntil.set(ready.id, Date.now() + daily * 1000);
         } else {
+          if (exceedsBucket(error as APICallError)) throw final(error as APICallError);
           coolingUntil.set(ready.id, Date.now() + minute! * 1000);
           // A bucket that never refills ends in the provider's own error, not an endless loop.
-          if (++limited > MAX_RATE_LIMITS_PER_CALL) throw error;
+          if (++limited > MAX_RATE_LIMITS_PER_CALL) throw final(error as APICallError);
         }
       }
     }
