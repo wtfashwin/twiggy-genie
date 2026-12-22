@@ -2,8 +2,15 @@
  * Twiggy eval runner (M6).
  *
  *   pnpm eval [--suite intents|scenarios] [--agent genie|bare] [--model provider:model]
- *             [--intents all|1-10|1,4,7] [--trials 1] [--concurrency 3] [--max-turns 5]
+ *             [--intents all|1-10|1,4,7] [--trials 1] [--concurrency 1|3] [--max-turns 5]
  *             [--base-url http://localhost:3100] [--readme]
+ *             [--min-requests-left 8] [--resume evals/results/<run>.jsonl]
+ *
+ * --concurrency defaults to 1 for groq: models (8K tokens a minute fits about 2 requests a minute) and 3 otherwise.
+ * When the model quota runs out, or fewer than --min-requests-left requests remain today, no new task starts,
+ * running tasks finish, the summary is written, the resume command is printed and the exit code is 3.
+ * --resume appends to that file, re-runs only errored or missing tasks, and needs the same suite, agent,
+ * model, commit, dataset, trials and max-turns, on a clean tree.
  *
  * Each task mints a fresh test user from its profile (POST /api/eval/token), runs the
  * conversation against the live server, and checks the tool trace. `intents` are the 40 sample
@@ -21,7 +28,8 @@ import { loadDataset } from "@/server/dataset";
 import { evaluate } from "./checks";
 import { bareSession, genieSession, HttpError, mintToken } from "./drivers";
 import { orderFeasible } from "./oracle";
-import { markdown, summarize, updateReadme, type RunMeta } from "./report";
+import { markdown, summarize, updateReadme, type Pricing, type RunMeta } from "./report";
+import { checkResume, defaultConcurrency, EXIT_QUOTA, latestRecords, pendingJobs, QUOTA, readJsonl, resumeCommand, stopReason, type RunIdentity } from "./resume";
 import { buildScenarios, readState, scenarioCheck, type Scenario } from "./scenarios";
 import { nextUserMessage } from "./simulator";
 import type { Intent, Session, TaskRecord, TurnRecord } from "./types";
@@ -35,10 +43,12 @@ const { values: args } = parseArgs({
     model: { type: "string" },
     intents: { type: "string", default: "all" },
     trials: { type: "string", default: "1" },
-    concurrency: { type: "string", default: "3" },
+    concurrency: { type: "string" },
     "max-turns": { type: "string", default: "5" },
     "base-url": { type: "string", default: process.env.TWIGGY_URL ?? "http://localhost:3000" },
     readme: { type: "boolean", default: false },
+    "min-requests-left": { type: "string", default: "8" },
+    resume: { type: "string" },
   },
 });
 
@@ -62,6 +72,8 @@ function pick(all: Intent[], spec: string): Intent[] {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Setup problems (no LLM key, no eval key, bad token) fail every task the same way, so they stop the run. */
+const quota = (error: unknown) => error instanceof HttpError && error.code === QUOTA;
+
 const fatal = (error: unknown) => error instanceof HttpError && ["LLM_UNAVAILABLE", "FORBIDDEN", "UNAUTHORIZED"].includes(error.code ?? "");
 
 /** Retries rate limits and transient server errors. */
@@ -70,7 +82,7 @@ async function retrying<T>(fn: () => Promise<T>): Promise<T> {
     try {
       return await fn();
     } catch (error) {
-      if (fatal(error)) throw error;
+      if (fatal(error) || quota(error)) throw error;
       const transient = error instanceof HttpError ? error.status === 429 || error.status >= 500 : /rate|429|timeout|ECONNRESET|overloaded/i.test(String(error));
       if (!transient || attempt >= 4) throw error;
       await sleep(2 ** attempt * 1500 + Math.random() * 500);
@@ -82,6 +94,7 @@ async function runTask(intent: Intent, trial: number, cat: ReturnType<typeof cat
   const turns: TurnRecord[] = [];
   const feasible = scenario ? undefined : orderFeasible(intent, cat);
   let session: Session | undefined;
+  const failed = (error: string): TaskRecord => ({ intentId: intent.id, trial, text: intent.text, turns, checks: [], violations: [], success: false, orderPlaced: false, feasible, error });
   try {
     const token = await retrying(() => mintToken(base, intent));
     session = agent === "genie" ? genieSession(base, token, { model, evalKey: process.env.EVAL_RUNNER_KEY }) : await bareSession(base, token, model!);
@@ -90,6 +103,7 @@ async function runTask(intent: Intent, trial: number, cat: ReturnType<typeof cat
       const s = session;
       const turn = await retrying(() => s.send(next.text, next.act));
       turns.push(turn);
+      if (turn.errorCode === QUOTA) return failed(QUOTA);
       if (scenario) {
         const scripted = scenario.turns[turns.length];
         if (turn.error || !scripted) break;
@@ -111,7 +125,7 @@ async function runTask(intent: Intent, trial: number, cat: ReturnType<typeof cat
     return { intentId: intent.id, trial, text: intent.text, turns, ...result, feasible };
   } catch (error) {
     if (fatal(error)) throw error;
-    return { intentId: intent.id, trial, text: intent.text, turns, checks: [], violations: [], success: false, orderPlaced: false, feasible, error: String(error).slice(0, 300) };
+    return failed(quota(error) ? QUOTA : String(error).slice(0, 300));
   } finally {
     await session?.close();
   }
@@ -125,9 +139,10 @@ async function main() {
   const intents = pick(scenarios.length ? scenarios.map((s) => s.intent) : ds.intents, args.intents!);
   let gitSha = "unknown";
   try {
-    gitSha = execSync("git rev-parse --short HEAD").toString().trim() + (execSync("git status --porcelain").toString().trim() ? "-dirty" : "");
+    // Result files are untracked output, so they must not make the tree look dirty.
+    gitSha = execSync("git rev-parse --short HEAD").toString().trim() + (execSync("git status --porcelain -- . ':!evals/results'").toString().trim() ? "-dirty" : "");
   } catch {}
-  const pricingTable = JSON.parse(readFileSync(new URL("./pricing.json", import.meta.url), "utf8")) as { models: Record<string, { inputPerMTokUsd: number; outputPerMTokUsd: number; source: string }> };
+  const pricingTable = JSON.parse(readFileSync(new URL("./pricing.json", import.meta.url), "utf8")) as { models: Record<string, Pricing> };
   const modelLabel = model ?? "server default";
   const meta: RunMeta = {
     agent,
@@ -138,20 +153,30 @@ async function main() {
     startedAt: new Date().toISOString(),
     trials,
     maxUserTurns: maxTurns,
-    ...(model && pricingTable.models[model] ? { pricing: pricingTable.models[model] } : {}),
   };
   mkdirSync("evals/results", { recursive: true });
-  const stem = `evals/results/${meta.startedAt.replace(/[:.]/g, "-")}-${args.suite}-${agent}-${modelLabel.replace(/[^a-z0-9.-]+/gi, "_")}`;
-  const jobs = intents.flatMap((intent) => Array.from({ length: trials }, (_, t) => ({ intent, trial: t + 1 })));
-  console.log(`Running ${jobs.length} tasks (${agent}, ${modelLabel}) against ${base}`);
+  const stem = args.resume ? args.resume.replace(/\.jsonl$/, "") : `evals/results/${meta.startedAt.replace(/[:.]/g, "-")}-${args.suite}-${agent}-${modelLabel.replace(/[^a-z0-9.-]+/gi, "_")}`;
+  const identity: RunIdentity = { suite: args.suite, agent, model: modelLabel, gitSha, datasetSha256: DATASET_SHA256, maxUserTurns: maxTurns, trials };
+  if (args.resume) {
+    const metaPath = `${stem}.meta.json`;
+    checkResume(existsSync(metaPath) ? (JSON.parse(readFileSync(metaPath, "utf8")) as RunIdentity) : undefined, identity);
+  } else writeFileSync(`${stem}.meta.json`, JSON.stringify(identity, null, 2));
+  const history = args.resume ? readJsonl(`${stem}.jsonl`) : [];
+  const allJobs = intents.flatMap((intent) => Array.from({ length: trials }, (_, t) => ({ intent, trial: t + 1 })));
+  const jobs = pendingJobs(allJobs, history);
+  console.log(`Running ${jobs.length} of ${allJobs.length} tasks (${agent}, ${modelLabel}) against ${base}`);
 
-  const tasks: TaskRecord[] = [];
+  const minLeft = Number(args["min-requests-left"]);
+  const concurrency = args.concurrency ? Number(args.concurrency) : defaultConcurrency(model);
+  const tasks = [...history];
+  let stopped: string | undefined;
   let cursor = 0;
   const worker = async () => {
-    while (cursor < jobs.length) {
+    while (cursor < jobs.length && !stopped) {
       const job = jobs[cursor++]!;
       const task = await runTask(job.intent, job.trial, cat, scenarios.find((s) => s.intent.id === job.intent.id));
       tasks.push(task);
+      stopped ??= stopReason(task, minLeft);
       appendFileSync(`${stem}.jsonl`, `${JSON.stringify(task)}\n`);
       const mark = task.error ? "ERR " : task.success ? "PASS" : "FAIL";
       const why =
@@ -160,16 +185,22 @@ async function main() {
       console.log(`${mark} #${String(task.intentId).padStart(2)} t${task.trial} ${task.turns.length} turns ${why ? `· ${why}` : ""}`);
     }
   };
-  await Promise.all(Array.from({ length: Number(args.concurrency) }, worker));
-  tasks.sort((a, b) => a.intentId - b.intentId || a.trial - b.trial);
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  const latest = latestRecords(tasks);
 
-  const summary = summarize(meta, tasks);
-  const md = markdown(summary, tasks);
+  const priced = model ?? latest.flatMap((t) => t.turns).find((t) => t.modelId)?.modelId;
+  const pricing = priced ? pricingTable.models[priced] : undefined;
+  const summary = summarize(pricing ? { ...meta, pricing } : meta, latest);
+  const md = markdown(summary, latest);
   writeFileSync(`${stem}.summary.json`, JSON.stringify(summary, null, 2));
   writeFileSync(`${stem}.md`, `${md}\n`);
   console.log(`\n${md}\n\nWrote ${stem}.{jsonl,summary.json,md}`);
   const marker = scenarios.length ? "SCENARIOS" : "EVAL";
   if (args.readme && updateReadme("README.md", md, marker)) console.log(`Updated README.md ${marker} block`);
+  if (stopped) {
+    console.log(`\nStopped early: ${stopped}. Resume with:\n  ${resumeCommand(process.argv.slice(2), `${stem}.jsonl`)}`);
+    process.exit(EXIT_QUOTA);
+  }
 }
 
 main().catch((error) => {

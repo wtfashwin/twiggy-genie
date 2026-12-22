@@ -1,4 +1,8 @@
 {
-  "note": "USD per million tokens, used only when the provider does not report cost itself (OpenRouter reports exact cost per call). Fill in from the provider's pricing page with the date checked.",
-  "models": {}
+  "note": "USD per million tokens, used only when the provider does not report cost itself (OpenRouter reports exact cost per call). Groq prices are on-demand list prices; the account is on the free tier, so real spend is $0.",
+  "models": {
+    "groq:openai/gpt-oss-120b": { "inputPerMTokUsd": 0.33, "cachedInputPerMTokUsd": 0.165, "outputPerMTokUsd": 0.71, "source": "https://console.groq.com/docs/models", "date": "2026-12-22" },
+    "groq:openai/gpt-oss-20b": { "inputPerMTokUsd": 0.17, "cachedInputPerMTokUsd": 0.085, "outputPerMTokUsd": 0.36, "source": "https://console.groq.com/docs/models", "date": "2026-12-22" },
+    "groq:qwen/qwen3.8-27b": { "inputPerMTokUsd": 0.8, "cachedInputPerMTokUsd": 0.8, "outputPerMTokUsd": 4.0, "source": "https://console.groq.com/docs/models", "date": "2026-12-22" }
+  }
 }

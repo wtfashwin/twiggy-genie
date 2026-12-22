@@ -1,0 +1,67 @@
+import { existsSync, readFileSync } from "node:fs";
+
+import type { TaskRecord } from "./types";
+
+export const QUOTA = "LLM_QUOTA_EXHAUSTED";
+export const EXIT_QUOTA = 3;
+
+/** The fields that must match for appended records to belong to the same run. */
+export interface RunIdentity {
+  suite: string;
+  agent: string;
+  model: string;
+  gitSha: string;
+  datasetSha256: string;
+  maxUserTurns: number;
+  trials: number;
+}
+
+export const readJsonl = (path: string): TaskRecord[] =>
+  existsSync(path)
+    ? readFileSync(path, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as TaskRecord)
+    : [];
+
+/** One record per (intentId, trial): the latest one, ordered by intent then trial. */
+export function latestRecords(tasks: TaskRecord[]): TaskRecord[] {
+  const latest = new Map<string, TaskRecord>();
+  for (const t of tasks) latest.set(`${t.intentId}:${t.trial}`, t);
+  return [...latest.values()].sort((a, b) => a.intentId - b.intentId || a.trial - b.trial);
+}
+
+/** Jobs whose latest record is missing or errored. */
+export function pendingJobs<J extends { intent: { id: number }; trial: number }>(jobs: J[], existing: TaskRecord[]): J[] {
+  const done = new Set(latestRecords(existing).filter((t) => !t.error).map((t) => `${t.intentId}:${t.trial}`));
+  return jobs.filter((j) => !done.has(`${j.intent.id}:${j.trial}`));
+}
+
+/** Throws unless the saved meta describes the same run, so resumed numbers stay comparable. */
+export function checkResume(saved: RunIdentity | undefined, now: RunIdentity): void {
+  if (!saved) throw new Error("--resume: the .meta.json next to the results file is missing");
+  if (saved.gitSha.endsWith("-dirty") || now.gitSha.endsWith("-dirty")) throw new Error("--resume refused: the working tree is dirty, so the commit does not identify the code");
+  for (const key of Object.keys(now) as (keyof RunIdentity)[]) {
+    if (saved[key] !== now[key]) throw new Error(`--resume refused: ${key} was ${saved[key]}, now ${now[key]}`);
+  }
+}
+
+/** Why no new task should start after this one, if any. */
+export function stopReason(task: TaskRecord, minRequestsLeft: number): string | undefined {
+  if (task.error === QUOTA) return "model quota exhausted";
+  const left = task.turns.findLast((t) => t.requestsLeft !== undefined)?.requestsLeft;
+  if (left !== undefined && left < minRequestsLeft) return `only ${left} requests left today (--min-requests-left ${minRequestsLeft})`;
+}
+
+/** Groq allows about 2 requests a minute with these prompts, so more workers only wait. */
+export const defaultConcurrency = (model: string | undefined) => (model?.startsWith("groq:") ? 1 : 3);
+
+/** The command that continues a stopped run: the same arguments plus --resume. */
+export function resumeCommand(argv: string[], file: string): string {
+  const rest: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--resume") i++;
+    else if (!argv[i]!.startsWith("--resume=")) rest.push(argv[i]!);
+  }
+  return ["pnpm", "eval", ...rest, "--resume", file].join(" ");
+}

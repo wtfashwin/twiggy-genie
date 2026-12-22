@@ -22,9 +22,15 @@ export interface TurnRecord {
   latencyMs: number;
   inputTokens?: number;
   outputTokens?: number;
+  cachedInputTokens?: number;
   costUsd?: number;
   /** "gate" when Genie's code handled the turn without the model. */
   path?: string;
+  modelId?: string;
+  /** Provider-reported requests left today for modelId. */
+  requestsLeft?: number;
+  /** Set when the turn ended because the model quota ran out. */
+  errorCode?: string;
   error?: string;
 }
 

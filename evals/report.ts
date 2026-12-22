@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-import type { TaskRecord, Violation } from "./types";
+import type { TaskRecord, TurnRecord, Violation } from "./types";
 
 export interface RunMeta {
   agent: string;
@@ -11,7 +11,20 @@ export interface RunMeta {
   startedAt: string;
   trials: number;
   maxUserTurns: number;
-  pricing?: { inputPerMTokUsd: number; outputPerMTokUsd: number; source: string };
+  pricing?: Pricing;
+}
+
+export interface Pricing {
+  inputPerMTokUsd: number;
+  cachedInputPerMTokUsd: number;
+  outputPerMTokUsd: number;
+  source: string;
+}
+
+/** Cost of a turn at list prices: cached input tokens are billed at the cached rate. */
+export function turnCostUsd(turn: TurnRecord, p: Pricing): number {
+  const cached = turn.cachedInputTokens ?? 0;
+  return ((turn.inputTokens! - cached) * p.inputPerMTokUsd + cached * p.cachedInputPerMTokUsd + turn.outputTokens! * p.outputPerMTokUsd) / 1e6;
 }
 
 const pct = (n: number, d: number) => (d === 0 ? "n/a" : `${((100 * n) / d).toFixed(1)}%`);
@@ -41,9 +54,7 @@ export function summarize(meta: RunMeta, tasks: TaskRecord[]) {
   const costOf = (t: TaskRecord) =>
     t.turns.reduce((sum, turn) => {
       if (turn.costUsd !== undefined) return sum + turn.costUsd;
-      if (meta.pricing && turn.inputTokens !== undefined && turn.outputTokens !== undefined) {
-        return sum + (turn.inputTokens * meta.pricing.inputPerMTokUsd + turn.outputTokens * meta.pricing.outputPerMTokUsd) / 1e6;
-      }
+      if (meta.pricing && turn.inputTokens !== undefined && turn.outputTokens !== undefined) return sum + turnCostUsd(turn, meta.pricing);
       return sum;
     }, 0);
   const costKnown = turns.length > 0 && turns.every((t) => t.costUsd !== undefined || t.path === "gate" || (meta.pricing && t.inputTokens !== undefined));
@@ -67,9 +78,10 @@ export function summarize(meta: RunMeta, tasks: TaskRecord[]) {
       taskP50: Math.round(quantile(taskLatency, 0.5)),
       taskP95: Math.round(quantile(taskLatency, 0.95)),
     },
-    cost: costKnown ? { totalUsd: totalCost, perTaskUsd: done.length ? totalCost / done.length : 0 } : undefined,
+    cost: costKnown ? { totalUsd: totalCost, perTaskUsd: done.length ? totalCost / done.length : 0, estimated: turns.some((t) => t.costUsd === undefined && t.path !== "gate") } : undefined,
     tokens: {
       input: turns.reduce((s, t) => s + (t.inputTokens ?? 0), 0),
+      cached: turns.reduce((s, t) => s + (t.cachedInputTokens ?? 0), 0),
       output: turns.reduce((s, t) => s + (t.outputTokens ?? 0), 0),
     },
   };
@@ -89,7 +101,7 @@ export function markdown(s: Summary, tasks: TaskRecord[]): string {
     `| Avg user turns per task | ${s.avgUserTurns.toFixed(1)} |`,
     `| Latency per turn p50 / p95 | ${(s.latencyMs.turnP50 / 1000).toFixed(1)} s / ${(s.latencyMs.turnP95 / 1000).toFixed(1)} s |`,
     `| Latency per task p50 / p95 | ${(s.latencyMs.taskP50 / 1000).toFixed(1)} s / ${(s.latencyMs.taskP95 / 1000).toFixed(1)} s |`,
-    `| Cost | ${s.cost ? `$${s.cost.totalUsd.toFixed(4)} total, $${s.cost.perTaskUsd.toFixed(5)} per task` : "not reported by provider"} (${s.tokens.input.toLocaleString("en-US")} in / ${s.tokens.output.toLocaleString("en-US")} out tokens) |`,
+    `| Cost | ${s.cost ? `$${s.cost.totalUsd.toFixed(4)} total, $${s.cost.perTaskUsd.toFixed(5)} per task${s.cost.estimated ? " (at Groq on-demand prices; free tier, $0 spent)" : ""}` : "not reported by provider"} (${s.tokens.input.toLocaleString("en-US")} in, ${s.tokens.cached.toLocaleString("en-US")} of them cached / ${s.tokens.output.toLocaleString("en-US")} out tokens) |`,
     "",
     "| Check | Pass rate |",
     "|---|---|",

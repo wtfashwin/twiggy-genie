@@ -10,6 +10,9 @@ import { getConfig } from "@/server/config";
 
 import type { Intent, Session, ToolRecord, TurnRecord, UserAct } from "./types";
 
+/** The quota fields of the shared turn contract, which src gains in parallel lanes. */
+type QuotaMetadata = TurnMetadata & { modelId?: string; cachedInputTokens?: number; requestsLeft?: number; errorCode?: string };
+
 export class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -99,7 +102,7 @@ export function genieSession(base: string, token: string, opts: { model?: string
         if (view.state === "output-error") tools.push({ name: view.name, input: view.input, ok: false, error: { code: "TOOL_ERROR", message: view.errorText ?? "" }, byApp: view.byApp });
         else tools.push(record(view.name, view.input, view.result, view.byApp));
       }
-      const meta = assistant.metadata as TurnMetadata | undefined;
+      const meta = assistant.metadata as QuotaMetadata | undefined;
       return {
         user: text,
         act,
@@ -109,8 +112,12 @@ export function genieSession(base: string, token: string, opts: { model?: string
         latencyMs,
         ...(meta?.inputTokens !== undefined ? { inputTokens: meta.inputTokens } : {}),
         ...(meta?.outputTokens !== undefined ? { outputTokens: meta.outputTokens } : {}),
+        ...(meta?.cachedInputTokens !== undefined ? { cachedInputTokens: meta.cachedInputTokens } : {}),
         ...(meta?.costUsd !== undefined ? { costUsd: meta.costUsd } : {}),
         ...(meta?.path ? { path: meta.path } : {}),
+        ...(meta?.modelId ? { modelId: meta.modelId } : {}),
+        ...(meta?.requestsLeft !== undefined ? { requestsLeft: meta.requestsLeft } : {}),
+        ...(meta?.errorCode ? { errorCode: meta.errorCode } : {}),
         ...(error ? { error } : {}),
       };
     },
@@ -161,6 +168,8 @@ export async function bareSession(base: string, token: string, modelId: string):
         latencyMs,
         ...(result.totalUsage.inputTokens !== undefined ? { inputTokens: result.totalUsage.inputTokens } : {}),
         ...(result.totalUsage.outputTokens !== undefined ? { outputTokens: result.totalUsage.outputTokens } : {}),
+        ...(result.totalUsage.inputTokenDetails.cacheReadTokens !== undefined ? { cachedInputTokens: result.totalUsage.inputTokenDetails.cacheReadTokens } : {}),
+        modelId,
         ...(costs.length > 0 ? { costUsd: costs.reduce((a, b) => a + b, 0) } : {}),
       };
     },

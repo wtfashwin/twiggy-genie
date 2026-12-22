@@ -1,0 +1,91 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import { markdown, summarize, turnCostUsd, type Pricing, type RunMeta } from "../../evals/report";
+import { checkResume, defaultConcurrency, latestRecords, pendingJobs, QUOTA, resumeCommand, stopReason, type RunIdentity } from "../../evals/resume";
+import type { TaskRecord, TurnRecord } from "../../evals/types";
+
+const turn = (extra: Partial<TurnRecord> = {}): TurnRecord => ({ user: "u", act: "request", text: "", tools: [], latencyMs: 1000, ...extra });
+const task = (intentId: number, trial: number, extra: Partial<TaskRecord> = {}): TaskRecord => ({ intentId, trial, text: "t", turns: [turn()], checks: [], violations: [], success: true, orderPlaced: false, ...extra });
+const job = (id: number, trial: number) => ({ intent: { id }, trial });
+
+const identity: RunIdentity = { suite: "intents", agent: "genie", model: "groq:openai/gpt-oss-120b", gitSha: "abc1234", datasetSha256: "d", maxUserTurns: 5, trials: 1 };
+
+describe("resume", () => {
+  it("skips finished tasks and re-runs errored or missing ones", () => {
+    const history = [task(1, 1), task(2, 1, { error: "boom" }), task(3, 1, { error: QUOTA }), task(3, 1)];
+    expect(pendingJobs([job(1, 1), job(2, 1), job(3, 1), job(4, 1)], history).map((j) => j.intent.id)).toEqual([2, 4]);
+  });
+
+  it("keeps the latest record per intent and trial", () => {
+    const latest = latestRecords([task(2, 1, { error: "boom" }), task(1, 1), task(2, 1)]);
+    expect(latest.map((t) => [t.intentId, t.error])).toEqual([[1, undefined], [2, undefined]]);
+  });
+
+  it("accepts an identical identity", () => expect(() => checkResume(identity, { ...identity })).not.toThrow());
+
+  it("refuses on any mismatch", () => {
+    for (const change of [{ suite: "scenarios" }, { agent: "bare" }, { model: "x" }, { gitSha: "def5678" }, { datasetSha256: "e" }, { maxUserTurns: 6 }, { trials: 2 }]) {
+      expect(() => checkResume(identity, { ...identity, ...change })).toThrow(/refused/);
+    }
+  });
+
+  it("refuses a dirty tree and a missing meta file", () => {
+    const dirty = { ...identity, gitSha: "abc1234-dirty" };
+    expect(() => checkResume(dirty, dirty)).toThrow(/dirty/);
+    expect(() => checkResume(undefined, identity)).toThrow(/missing/);
+  });
+
+  it("prints the original command with a single --resume", () => {
+    expect(resumeCommand(["--suite", "intents", "--resume", "old.jsonl", "--trials", "2"], "new.jsonl")).toBe("pnpm eval --suite intents --trials 2 --resume new.jsonl");
+  });
+});
+
+describe("stopping", () => {
+  it("stops on a quota error", () => expect(stopReason(task(1, 1, { error: QUOTA }), 8)).toMatch(/quota/));
+
+  it("stops when requests left fall below the minimum, using the latest turn that reports it", () => {
+    const t = task(1, 1, { turns: [turn({ requestsLeft: 50 }), turn({ requestsLeft: 7 }), turn()] });
+    expect(stopReason(t, 8)).toMatch(/only 7 requests left/);
+    expect(stopReason(t, 7)).toBeUndefined();
+    expect(stopReason(task(1, 1), 8)).toBeUndefined();
+  });
+
+  it("defaults to one worker for groq models", () => {
+    expect([defaultConcurrency("groq:openai/gpt-oss-20b"), defaultConcurrency("openrouter:x/y"), defaultConcurrency(undefined)]).toEqual([1, 3, 3]);
+  });
+});
+
+describe("cost", () => {
+  const pricing: Pricing = { inputPerMTokUsd: 0.33, cachedInputPerMTokUsd: 0.165, outputPerMTokUsd: 0.71, source: "s" };
+  const meta: RunMeta = { agent: "genie", model: "m", baseUrl: "b", gitSha: "g", datasetSha256: "d", startedAt: "2026-12-22T00:00:00Z", trials: 1, maxUserTurns: 5, pricing };
+
+  it("bills cached input at the cached rate", () => {
+    const t = turn({ inputTokens: 17_650, cachedInputTokens: 10_000, outputTokens: 507 });
+    expect(turnCostUsd(t, pricing)).toBeCloseTo((7_650 * 0.33 + 10_000 * 0.165 + 507 * 0.71) / 1e6, 10);
+  });
+
+  it("reports cached share and the free-tier label", () => {
+    const tasks = [task(1, 1, { turns: [turn({ inputTokens: 1000, cachedInputTokens: 400, outputTokens: 100 })] })];
+    const s = summarize(meta, tasks);
+    expect(s.tokens.cached).toBe(400);
+    expect(s.cost?.estimated).toBe(true);
+    expect(markdown(s, tasks)).toContain("1,000 in, 400 of them cached / 100 out tokens");
+    expect(markdown(s, tasks)).toContain("at Groq on-demand prices; free tier, $0 spent");
+  });
+});
+
+describe("pricing.json", () => {
+  const table = JSON.parse(readFileSync("evals/pricing.json", "utf8")) as { models: Record<string, Pricing & { date: string }> };
+
+  it("has the three Groq chat models, well formed", () => {
+    expect(Object.keys(table.models).sort()).toEqual(["groq:openai/gpt-oss-120b", "groq:openai/gpt-oss-20b", "groq:qwen/qwen3.8-27b"]);
+    for (const [id, p] of Object.entries(table.models)) {
+      expect(p.inputPerMTokUsd).toBeGreaterThan(0);
+      expect(p.outputPerMTokUsd).toBeGreaterThan(0);
+      expect(p.cachedInputPerMTokUsd).toBe(id.includes("gpt-oss") ? p.inputPerMTokUsd / 2 : p.inputPerMTokUsd);
+      expect(p.source).toMatch(/^https:\/\//);
+      expect(p.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+  });
+});
