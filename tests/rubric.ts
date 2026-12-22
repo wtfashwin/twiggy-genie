@@ -132,7 +132,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
         id: "M4.1",
         claim: "The model never gets place_order; code places the previewed order only on a plain yes",
         tests: [
-          "Genie agent > never gives the model place_order, and offers ask_user",
+          "Genie agent > offers the model only this turn's tools: never place_order, nor the profile and cart the context carries",
           "Genie agent > places the previewed order in code on a plain yes, without calling the model",
           "Genie agent > sends a yes with an edit, or a yes with no preview on screen, to the model",
           "isAffirmation",
