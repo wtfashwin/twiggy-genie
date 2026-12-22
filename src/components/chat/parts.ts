@@ -44,6 +44,26 @@ export function toolView(part: Part): ToolView | undefined {
   };
 }
 
+/** One line of the call's key inputs. Some models send null for unused fields: null means not given. */
+export function argSummary(view: ToolView): string {
+  const a = view.input;
+  const bits: string[] = [];
+  if (a.query) bits.push(`“${String(a.query)}”`);
+  if (a.cuisine) bits.push(String(a.cuisine));
+  if (a.restaurant_id) bits.push(String(a.restaurant_id));
+  if (a.dish_id) bits.push(`${String(a.dish_id)}${a.quantity != null ? ` × ${String(a.quantity)}` : ""}`);
+  if (a.max_price) bits.push(`≤ ₹${String(a.max_price)}`);
+  if (a.max_total_inr) bits.push(`total ≤ ₹${String(a.max_total_inr)}`);
+  if (a.max_eta_minutes) bits.push(`≤ ${String(a.max_eta_minutes)} min`);
+  if (a.veg) bits.push("veg");
+  if (a.min_spice != null) bits.push(`spice ≥ ${String(a.min_spice)}`);
+  if (a.max_spice != null) bits.push(`spice ≤ ${String(a.max_spice)}`);
+  if (a.confirmation_id) bits.push(String(a.confirmation_id).slice(0, 12) + "…");
+  if (a.reconfirmed) bits.push("reconfirmed");
+  if (a.question) bits.push(`“${String(a.question)}”`);
+  return bits.join(" · ");
+}
+
 export function toolError(result: McpResult | undefined): ToolError | undefined {
   if (!result?.isError) return undefined;
   try {

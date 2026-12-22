@@ -1,8 +1,9 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
 
-import { autoSendsTranscript, cartRefreshKey, newestOnly, trackingProblem } from "@/components/chat/live";
-import { outcome, type ToolView } from "@/components/chat/parts";
+import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly, trackingProblem } from "@/components/chat/live";
+import { argSummary, outcome, type ToolView } from "@/components/chat/parts";
+import { MAX_CHAT_MESSAGES } from "@/server/agent/policy";
 
 const tool = (name: string, state: string, id = name): UIMessage["parts"][number] =>
   ({ type: `tool-${name}`, toolCallId: id, state, input: {} }) as unknown as UIMessage["parts"][number];
@@ -101,5 +102,30 @@ describe("newestOnly", () => {
     f.reject(new Error("down"));
     await f.p.catch(() => undefined);
     expect(seen).toEqual([]);
+  });
+});
+
+describe("chatRequest", () => {
+  it("sends the transport's default fields with only the newest messages the server reads", () => {
+    const messages = Array.from({ length: MAX_CHAT_MESSAGES + 5 }, (_, i) => ({ id: `m${i}`, role: "user", parts: [] }) as UIMessage);
+    expect(chatRequest({ body: { model: "m" }, id: "c1", messages, trigger: "submit-message", messageId: undefined }).body).toEqual({
+      model: "m",
+      id: "c1",
+      messages: messages.slice(5),
+      trigger: "submit-message",
+      messageId: undefined,
+    });
+  });
+});
+
+describe("argSummary", () => {
+  const view = (input: Record<string, unknown>): ToolView => ({ id: "t1", name: "search_restaurants", state: "output-available", input, byApp: false });
+
+  it("treats null inputs as not given", () => {
+    expect(argSummary(view({ query: "dosa", cuisine: null, max_spice: null, min_spice: null, max_price: null }))).toBe("“dosa”");
+  });
+
+  it("still shows a spice limit of zero", () => {
+    expect(argSummary(view({ max_spice: 0 }))).toBe("spice ≤ 0");
   });
 });

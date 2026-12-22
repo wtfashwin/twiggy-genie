@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 
 import { isAffirmation } from "@/server/agent/affirm";
+import { MAX_CHAT_MESSAGES } from "@/server/agent/policy";
 
 import { toolView } from "./parts";
 
@@ -42,4 +43,12 @@ export function newestOnly<T>(apply: (value: T) => void): { track: (p: Promise<T
     },
     cancel: () => void latest++,
   };
+}
+
+/**
+ * The chat request body. Same fields as the transport's default, but only the newest MAX_CHAT_MESSAGES:
+ * the server reads no more, and long chats then stay far below the 1 MiB body cap.
+ */
+export function chatRequest(o: { body: object | undefined; id: string; messages: UIMessage[]; trigger: string; messageId: string | undefined }) {
+  return { body: { ...o.body, id: o.id, messages: o.messages.slice(-MAX_CHAT_MESSAGES), trigger: o.trigger, messageId: o.messageId } };
 }

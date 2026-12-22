@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/components/api";
 import { CartPanel } from "@/components/chat/cart-panel";
 import { Message } from "@/components/chat/message";
-import { autoSendsTranscript, cartRefreshKey, newestOnly } from "@/components/chat/live";
+import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly } from "@/components/chat/live";
 import { textOf } from "@/components/chat/parts";
 import { speak, useVoice, type VoiceLang } from "@/components/chat/use-voice";
 import { Nav } from "@/components/nav";
@@ -47,7 +47,7 @@ function chips(me: Me, ideas?: Suggestions): Chip[] {
 
 function Chat({ me }: { me: Me }) {
   const storageKey = `genie:v1:${me.account.id}`;
-  const [transport] = useState(() => new DefaultChatTransport({ api: "/api/chat" }));
+  const [transport] = useState(() => new DefaultChatTransport({ api: "/api/chat", prepareSendMessagesRequest: chatRequest }));
   const { messages, sendMessage, status, setMessages, stop, error, regenerate } = useChat({ transport });
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
