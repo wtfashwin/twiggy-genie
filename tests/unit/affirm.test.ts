@@ -6,7 +6,7 @@ describe("isAffirmation", () => {
   it.each([
     "yes", "Yes!", "YES PLEASE", "yep", "yeah go ahead", "ok", "okay, place it", "confirm", "Confirmed.", "sure",
     "place the order", "go ahead", "yes place it now", "sounds good", "haan", "haan kar do", "theek hai", "ji haan",
-    "bilkul", "chalo order kar do", "👍", "yesss", "ok thanks",
+    "bilkul", "chalo order kar do", "haan de do", "kar do", "kardo", "Haan, kar do!", "order kar do", "do it", "yes do it", "👍", "yesss", "ok thanks",
   ])("accepts %j", (text) => {
     expect(isAffirmation(text)).toBe(true);
   });
@@ -15,18 +15,18 @@ describe("isAffirmation", () => {
     "", "no", "nope", "not yet", "wait", "yes but make it two", "yes, and add a coke", "ok remove the paneer",
     "change it to biryani", "yes?", "is it spicy?", "cancel", "haan par less spicy", "nahi", "mat karo",
     "yes no", "something spicy under 300", "make it two", "swap the paneer", "what is the total", "👎",
-    "yes ".repeat(30),
+    "yes ".repeat(30), "haan do", "Haan, do", "haan do.", "yes do", "do", "haan do kar do", "haan de do do",
   ])("rejects %j", (text) => {
     expect(isAffirmation(text)).toBe(false);
   });
 });
 
 describe("isAffirmation in Devanagari (Hindi voice input)", () => {
-  it.each(["हाँ", "हाँ कर दो", "ठीक है", "जी हाँ", "हाँ, ऑर्डर कर दो।", "करदो", "हाँ कर दीजिये"])("accepts %j", (text) => {
+  it.each(["हाँ", "हाँ कर दो", "ठीक है", "जी हाँ", "हाँ, ऑर्डर कर दो।", "करदो", "हाँ कर दीजिये", "हाँ दे दो"])("accepts %j", (text) => {
     expect(isAffirmation(text)).toBe(true);
   });
 
-  it.each(["नहीं", "मत करो", "हाँ पर कम तीखा", "हाँ और एक पनीर", "क्या?", "पनीर बिरयानी", "हाँ दो", "हाँ, दो"])("rejects %j", (text) => {
+  it.each(["नहीं", "मत करो", "हाँ पर कम तीखा", "हाँ और एक पनीर", "क्या?", "पनीर बिरयानी", "हाँ दो", "हाँ, दो", "हाँ दो।", "दो"])("rejects %j", (text) => {
     expect(isAffirmation(text)).toBe(false);
   });
 });

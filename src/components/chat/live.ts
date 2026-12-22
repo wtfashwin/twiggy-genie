@@ -1,0 +1,21 @@
+import type { UIMessage } from "ai";
+
+import { isAffirmation } from "@/server/agent/affirm";
+
+import { toolView } from "./parts";
+
+/** A misheard "yes" must not order: an affirmation transcript waits in the input for one tap. */
+export const autoSendsTranscript = (text: string, busy: boolean): boolean => !busy && !isAffirmation(text);
+
+const CART_TOOLS = new Set(["add_to_cart", "update_cart_item", "clear_cart", "set_cart_constraints", "preview_order", "place_order", "cancel_order"]);
+
+/** Changes whenever a cart-changing tool finishes, even inside a message that is still streaming. */
+export function cartRefreshKey(messages: UIMessage[], status: string): string {
+  let done = 0;
+  for (const m of messages)
+    for (const part of m.parts) {
+      const t = toolView(part);
+      if (t && CART_TOOLS.has(t.name) && t.state.startsWith("output")) done++;
+    }
+  return `${messages.length}:${status}:${done}`;
+}

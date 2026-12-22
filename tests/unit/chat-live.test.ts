@@ -1,0 +1,37 @@
+import type { UIMessage } from "ai";
+import { describe, expect, it } from "vitest";
+
+import { autoSendsTranscript, cartRefreshKey } from "@/components/chat/live";
+
+const tool = (name: string, state: string, id = name): UIMessage["parts"][number] =>
+  ({ type: `tool-${name}`, toolCallId: id, state, input: {} }) as unknown as UIMessage["parts"][number];
+const msg = (...parts: UIMessage["parts"]): UIMessage => ({ id: "m", role: "assistant", parts });
+
+describe("autoSendsTranscript", () => {
+  it.each(["yes", "ok", "haan", "हाँ", "haan kar do"])("holds %j for a tap", (text) => {
+    expect(autoSendsTranscript(text, false)).toBe(false);
+  });
+  it.each(["something spicy under 300", "haan do", "make it two"])("sends %j", (text) => {
+    expect(autoSendsTranscript(text, false)).toBe(true);
+  });
+  it("never sends while busy", () => {
+    expect(autoSendsTranscript("paneer biryani", true)).toBe(false);
+  });
+});
+
+describe("cartRefreshKey", () => {
+  it("changes when a cart tool finishes inside a streaming message", () => {
+    const running = cartRefreshKey([msg(tool("add_to_cart", "input-available"))], "streaming");
+    const done = cartRefreshKey([msg(tool("add_to_cart", "output-available"))], "streaming");
+    expect(done).not.toBe(running);
+  });
+  it("ignores read-only tools", () => {
+    const before = cartRefreshKey([msg()], "streaming");
+    expect(cartRefreshKey([msg(tool("search_restaurants", "output-available"))], "streaming")).toBe(before);
+  });
+  it("counts each cart tool once", () => {
+    const one = cartRefreshKey([msg(tool("add_to_cart", "output-available", "a"))], "streaming");
+    const two = cartRefreshKey([msg(tool("add_to_cart", "output-available", "a"), tool("clear_cart", "output-available", "b"))], "streaming");
+    expect(two).not.toBe(one);
+  });
+});

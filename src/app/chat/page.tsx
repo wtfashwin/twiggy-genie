@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/components/api";
 import { CartPanel } from "@/components/chat/cart-panel";
 import { Message } from "@/components/chat/message";
+import { autoSendsTranscript, cartRefreshKey } from "@/components/chat/live";
 import { textOf } from "@/components/chat/parts";
 import { speak, useVoice, type VoiceLang } from "@/components/chat/use-voice";
 import { Nav } from "@/components/nav";
@@ -54,9 +55,25 @@ function Chat({ me }: { me: Me }) {
   const busy = status === "submitted" || status === "streaming";
   const [ideas, setIdeas] = useState<Suggestions>();
   useEffect(() => {
-    void api<Suggestions>(`/api/suggestions?hour=${new Date().getHours()}`)
-      .then(setIdeas)
-      .catch(() => undefined); // the chat works without ideas
+    // Ideas follow the time of day: reload when the hour turns over or the tab is shown again.
+    let hour = -1;
+    const load = () => {
+      hour = new Date().getHours();
+      void api<Suggestions>(`/api/suggestions?hour=${hour}`)
+        .then(setIdeas)
+        .catch(() => undefined); // the chat works without ideas
+    };
+    const check = () => {
+      if (document.visibilityState === "visible" && new Date().getHours() !== hour) load();
+    };
+    const show = () => document.visibilityState === "visible" && load();
+    load();
+    const timer = setInterval(check, 60_000);
+    document.addEventListener("visibilitychange", show);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", show);
+    };
   }, []);
   const [lang, setLang] = useState<VoiceLang>("en-IN");
   const [readAloud, setReadAloud] = useState(false);
@@ -161,7 +178,7 @@ function Chat({ me }: { me: Me }) {
               type="button"
               variant="secondary"
               aria-pressed={voice.listening}
-              onClick={() => voice.listen((text) => (busyRef.current ? setInput(text) : send(text)))}
+              onClick={() => voice.listen((text) => (autoSendsTranscript(text, busyRef.current) ? send(text) : setInput(text)))}
             >
               {voice.listening ? "Listening…" : "Speak"}
             </Button>
@@ -205,7 +222,7 @@ function Chat({ me }: { me: Me }) {
       </section>
 
       <aside className="grid content-start gap-4">
-        <CartPanel refreshKey={`${messages.length}:${status}`} />
+        <CartPanel refreshKey={cartRefreshKey(messages, status)} />
         <Card className="px-4 py-3 text-[13px] text-stone-600">
           <div className="flex items-center justify-between">
             <h2 className="font-medium text-stone-900">Your profile</h2>

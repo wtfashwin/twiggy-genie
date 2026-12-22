@@ -13,10 +13,16 @@ const YES_WORDS = new Set([
 ]);
 
 const FILLER = new Set([
-  "please", "pls", "plz", "go", "ahead", "it", "the", "order", "now", "and", "do", "that", "this", "kar", "karo",
+  "please", "pls", "plz", "go", "ahead", "it", "the", "order", "now", "and", "that", "this", "kar", "karo",
   "kardo", "de", "dijiye", "hai", "bhai", "sir", "thanks", "thank", "you", "sounds", "good", "looks", "all", "set",
   "its", "is", "for", "with", "just", "me", "a", "my", "on", "then", "send", "book", "lets",
 ]);
+
+/**
+ * "do" is a filler only as a verb: "kar do", "de do", "do it". Otherwise it can be the number two
+ * ("haan do"), which edits the order, so it stays an unknown word and the reply goes to the model.
+ */
+const DO_VERB = /\b(?:kar|de)\s*do\b|\bdo it\b/g;
 
 /** Phrases that are a yes on their own, made only of filler words. */
 const YES_PHRASE = /\b(go ahead|sounds good|looks good|do it|place it|place the order|place order|book it|kar do|kardo|order karo|send it|lets go)\b/;
@@ -31,7 +37,7 @@ const UNREADABLE = /[\p{L}\p{N}\p{Extended_Pictographic}]/u;
 
 /**
  * Hindi voice input arrives in Devanagari. Known words get their Latin spelling; any other word blocks.
- * A bare दो can mean "two" ("हाँ, दो"), so only the phrase कर दो ("do it") counts.
+ * A bare दो can mean "two" ("हाँ, दो"), so only the phrases कर दो and दे दो ("do it", "give it") count.
  */
 const DEVANAGARI = new Map(
   Object.entries({
@@ -45,7 +51,7 @@ const toLatin = (text: string) =>
   text
     .normalize("NFC")
     .replace(/[।॥]/g, " ")
-    .replace(/कर\s*दो/g, " kar do ")
+    .replace(/(कर|दे)\s*दो/g, (_, verb: string) => ` ${verb === "कर" ? "kar" : "de"} do `)
     .replace(/[\u0900-\u097F]+/g, (w) => ` ${DEVANAGARI.get(w) ?? "unknownword"} `);
 
 export function isAffirmation(text: string): boolean {
@@ -57,7 +63,7 @@ export function isAffirmation(text: string): boolean {
   if (/\?\s*$/.test(raw)) return false;
   const t = normalize(toLatin(raw));
   if (!t || BLOCKERS.test(t)) return false;
-  const words = t.split(" ");
+  const words = t.replace(DO_VERB, " ").split(" ").filter(Boolean);
   const strong = YES_PHRASE.test(t) || words.some((w) => YES_WORDS.has(w) || /^y+e+s+$/.test(w) || /^o+k+$/.test(w));
   return strong && words.every((w) => YES_WORDS.has(w) || FILLER.has(w) || /^y+e+s+$/.test(w) || /^o+k+$/.test(w));
 }

@@ -18,22 +18,32 @@ const LABEL: Record<string, string> = {
 };
 
 /** Live order status over server-sent events (G3): the server pushes each change. */
-export function useOrderStream(orderId: string): OrderView | undefined {
+export function useOrderStream(orderId: string): { view?: OrderView; problem?: string } {
   const [view, setView] = useState<OrderView>();
+  const [problem, setProblem] = useState<string>();
   useEffect(() => {
     const source = new EventSource(`/api/orders/${orderId}/events`);
-    source.addEventListener("status", (e) => setView(JSON.parse((e as MessageEvent<string>).data) as OrderView));
+    source.addEventListener("status", (e) => {
+      setProblem(undefined);
+      setView(JSON.parse((e as MessageEvent<string>).data) as OrderView);
+    });
     source.addEventListener("end", () => source.close());
+    // The server's named "error" event is a MessageEvent; a dropped connection is a plain Event.
+    // Either way EventSource reconnects after the server's `retry` delay, so only say so.
+    source.addEventListener("error", (e) => {
+      if (!(e instanceof MessageEvent)) return;
+      setProblem((JSON.parse(e.data as string) as { message?: string }).message ?? "Live tracking failed; reconnecting.");
+    });
     return () => source.close();
   }, [orderId]);
-  return view;
+  return { view, problem };
 }
 
 export function OrderTracker({ orderId, compact = false }: { orderId: string; compact?: boolean }) {
-  const view = useOrderStream(orderId);
+  const { view, problem } = useOrderStream(orderId);
   const [cancelling, setCancelling] = useState(false);
   const [note, setNote] = useState<string>();
-  if (!view) return <Card className="px-4 py-3 text-sm text-stone-500">Connecting to order {orderId}…</Card>;
+  if (!view) return <Card className="px-4 py-3 text-sm text-stone-500">{problem ?? `Connecting to order ${orderId}…`}</Card>;
   const reached = new Set(view.timeline.map((t) => t.status));
   const cancelled = view.status === "CANCELLED";
   return (
@@ -61,7 +71,7 @@ export function OrderTracker({ orderId, compact = false }: { orderId: string; co
             : view.status === "DELIVERED"
               ? "Delivered. Enjoy your meal!"
               : `About ${view.eta_remaining_minutes} min to go`}
-          {note && <span className="ml-2 text-red-700">{note}</span>}
+          {(note ?? problem) && <span className="ml-2 text-red-700">{note ?? problem}</span>}
         </span>
         {view.can_cancel && (
           <Button
