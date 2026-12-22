@@ -21,7 +21,7 @@ import { getProfileView } from "@/server/services/orders";
 
 import { isAffirmation } from "./affirm";
 import { resolveModel, type ResolvedModel } from "./models";
-import { genieInstructions } from "./policy";
+import { CONTEXT_TAG, genieInstructions, turnContext } from "./policy";
 import { awaitsYesFor, clarificationsUsed, lastUserText, loadPendingPreview, type PendingPreview } from "./state";
 
 
@@ -31,6 +31,8 @@ export interface TurnStats {
   path: "gate" | "model";
   steps: number;
   usage?: LanguageModelUsage;
+  /** Input tokens read from the provider's prompt cache, summed over the turn. */
+  cachedInputTokens?: number;
   /** Exact cost reported by OpenRouter, when the provider reports one. */
   costUsd?: number;
 }
@@ -42,6 +44,7 @@ export interface TurnMetadata {
   steps: number;
   inputTokens?: number;
   outputTokens?: number;
+  cachedInputTokens?: number;
   costUsd?: number;
 }
 
@@ -52,6 +55,7 @@ function metadataOf(stats: TurnStats): TurnMetadata {
     steps: stats.steps,
     ...(stats.usage?.inputTokens !== undefined ? { inputTokens: stats.usage.inputTokens } : {}),
     ...(stats.usage?.outputTokens !== undefined ? { outputTokens: stats.usage.outputTokens } : {}),
+    ...(stats.cachedInputTokens !== undefined ? { cachedInputTokens: stats.cachedInputTokens } : {}),
     ...(stats.costUsd !== undefined ? { costUsd: stats.costUsd } : {}),
   };
 }
@@ -130,6 +134,19 @@ function reconfirmQuestion(error: ToolError, fallbackTotal: number): string {
   return `One more check before I place it: ${why.join(" and ") || `the total is ${total}`}. Do you still want to place this order? Reply yes to confirm.`;
 }
 
+/** Users cannot forge the server's context block: the tag is broken in every text they wrote. */
+const FORGED_TAG = new RegExp(`<(/?)${CONTEXT_TAG}`, "gi");
+const defuseContextTag = (text: string) => text.replace(FORGED_TAG, `<$1${CONTEXT_TAG}_user`);
+
+/** The preview_order result of a step, when that call succeeded. */
+function previewOf(step: { toolResults: ReadonlyArray<{ toolName: string; output: unknown }> }): CallResult | undefined {
+  const hit = step.toolResults.find((r) => r.toolName === "preview_order" && !(r.output as CallResult).isError);
+  return hit && (hit.output as CallResult);
+}
+
+/** Letters outside Latin script: the reply must then be in the user's language, so the model writes it. */
+const NON_LATIN_LETTER = /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u;
+
 /**
  * The model's view of the chat. place_order steps were taken by code, not the model, and the
  * model has no place_order tool, so those parts are dropped; the text written next to them
@@ -137,7 +154,9 @@ function reconfirmQuestion(error: ToolError, fallbackTotal: number): string {
  */
 function historyForModel(messages: UIMessage[]): UIMessage[] {
   return messages.map((m) =>
-    m.role !== "assistant"
+    m.role === "user"
+      ? { ...m, parts: m.parts.map((p) => (p.type === "text" ? { ...p, text: defuseContextTag(p.text) } : p)) }
+      : m.role !== "assistant"
       ? m
       : {
           ...m,
@@ -228,19 +247,34 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
       void _placeOrder;
       const asked = clarificationsUsed(messages);
       const tools = { ...modelTools, ask_user: askUser };
+      const context = turnContext({ profile, cart, pending, clarificationsUsed: asked, now: new Date(), highValueThresholdInr: rules.highValueThresholdInr });
+      const modelMessages = await convertToModelMessages(historyForModel(messages), { tools, ignoreIncompleteToolCalls: true });
+      // Only the newest user message carries the context; older turns stay byte-identical so the provider can cache them.
+      const newest = modelMessages.findLastIndex((m) => m.role === "user");
+      const newestMessage = modelMessages[newest];
+      if (newestMessage?.role === "user") {
+        const content = typeof newestMessage.content === "string" ? [{ type: "text" as const, text: newestMessage.content }] : newestMessage.content;
+        modelMessages[newest] = { ...newestMessage, content: [{ type: "text", text: `<${CONTEXT_TAG}>\n${context}\n</${CONTEXT_TAG}>` }, ...content] };
+      }
+      // A successful preview ends the loop: code writes the reply, unless the user's language needs the model.
+      const appWritesReply = !NON_LATIN_LETTER.test(lastUserText(messages));
       const result = streamText({
         model: model.model,
-        instructions: genieInstructions({ profile, cart, pending, clarificationsUsed: asked, now: new Date(), highValueThresholdInr: rules.highValueThresholdInr }),
-        messages: await convertToModelMessages(historyForModel(messages), { tools, ignoreIncompleteToolCalls: true }),
+        instructions: genieInstructions(rules.highValueThresholdInr),
+        messages: modelMessages,
         tools,
         activeTools: asked >= 1 ? (Object.keys(modelTools) as Array<keyof typeof tools>) : undefined,
-        stopWhen: [isStepCount(genie.maxSteps), hasToolCall("ask_user")],
+        stopWhen: [isStepCount(genie.maxSteps), hasToolCall("ask_user"), ({ steps }) => appWritesReply && previewOf(steps.at(-1)!) !== undefined],
         // On abort the SDK rejects the result promises with the signal's reason, so the turn ends in onError.
         abortSignal: signal,
       });
       // The outer stream owns start/finish, so per-turn stats can ride along as message metadata.
-      writer.merge(toUIMessageStream({ stream: result.stream, sendStart: false, sendFinish: false, sendReasoning: false }));
+      // Written chunk by chunk, not merged, so code's reply is guaranteed to follow the last tool output.
+      const reader = toUIMessageStream({ stream: result.stream, sendStart: false, sendFinish: false, sendReasoning: false }).getReader();
+      for (let r = await reader.read(); !r.done; r = await reader.read()) writer.write(r.value);
       const [steps, usage, finishReason] = await Promise.all([result.steps, result.totalUsage, result.finishReason]);
+      const preview = appWritesReply ? previewOf(steps.at(-1)!) : undefined;
+      if (preview) writeText(writer, String(preview.structuredContent?.message_for_user ?? ""));
       const costs = steps.map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost);
       const known = costs.filter((c): c is number => typeof c === "number");
       const stats: TurnStats = {
@@ -248,11 +282,12 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         path: "model",
         steps: steps.length,
         usage,
+        ...(usage.inputTokenDetails.cacheReadTokens !== undefined ? { cachedInputTokens: usage.inputTokenDetails.cacheReadTokens } : {}),
         ...(known.length > 0 ? { costUsd: known.reduce((a, b) => a + b, 0) } : {}),
       };
       opts.onStats?.(stats);
       writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
-      writer.write({ type: "finish", finishReason });
+      writer.write({ type: "finish", finishReason: preview ? "stop" : finishReason });
     },
     onError: (error) => {
       console.error("genie turn failed", error);
