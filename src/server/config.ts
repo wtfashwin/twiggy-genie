@@ -74,6 +74,8 @@ const geocoderUrl = z
     ctx.addIssue({ code: "custom", message: 'expected an https:// URL, or "off" to disable place search' });
     return z.NEVER;
   });
+// "auto" checks for bots only on Vercel, where BotID exists. Docker and local runs never call it.
+const botCheck = z.enum(["auto", "on", "off"]).default("auto");
 const secret = z.string().min(16, "use at least 16 characters").optional();
 
 const EnvSchema = z.object({
@@ -144,6 +146,8 @@ const EnvSchema = z.object({
   DATABASE_CONNECT_TIMEOUT_MS: int(5_000, 500, 60_000),
   // Longest a single statement may run, lock waits included; set on the database by migrateDb.
   DATABASE_STATEMENT_TIMEOUT_MS: int(15_000, 1_000, 600_000),
+  // Bot check on sign-up and login (Vercel BotID, Basic level).
+  BOT_CHECK: botCheck,
   // Network. Off by default: those headers are client-controlled without a proxy.
   TRUST_PROXY: flag,
   // Secrets.
@@ -188,6 +192,8 @@ export interface Config {
   telemetry: { toolLogSampleRate: number };
   retention: { toolCallsDays: number; confirmationsDays: number; evalUsersDays: number; batchSize: number };
   database: { poolMax: number; idleTimeoutMs: number; connectTimeoutMs: number; statementTimeoutMs: number };
+  /** True when sign-up and login must pass the BotID check. */
+  botCheck: boolean;
   trustProxy: boolean;
   secrets: { cronSecret?: string; evalRunnerKey?: string; adminKey?: string };
 }
@@ -256,6 +262,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       connectTimeoutMs: e.DATABASE_CONNECT_TIMEOUT_MS,
       statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
     },
+    botCheck: e.BOT_CHECK === "on" || (e.BOT_CHECK === "auto" && env.VERCEL === "1"),
     trustProxy: e.TRUST_PROXY === "1",
     secrets: { cronSecret: e.CRON_SECRET, evalRunnerKey: e.EVAL_RUNNER_KEY, adminKey: e.ADMIN_KEY },
   };

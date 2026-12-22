@@ -1,11 +1,13 @@
 import { getConfig } from "@/server/config";
 import { sha256Hex } from "@/server/ids";
 import { clientIp, errorResponse, json, rateLimited, readJson } from "@/server/http";
+import { assertNotBot } from "@/server/services/bot-check";
 import { LoginInput, logIn, sessionCookie } from "@/server/services/auth";
 import { hitRateLimit } from "@/server/services/telemetry";
 
 export async function POST(request: Request): Promise<Response> {
   try {
+    await assertNotBot();
     const input = LoginInput.parse(await readJson(request));
     const { loginIp, loginEmail } = getConfig().rateLimits;
     const byIp = await hitRateLimit(`login-ip:${clientIp(request)}`, loginIp);

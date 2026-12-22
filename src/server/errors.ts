@@ -3,6 +3,7 @@ export type ErrorCode =
   | "WRONG_PASSWORD"
   | "UNAUTHORIZED"
   | "FORBIDDEN"
+  | "BOT_DETECTED"
   | "NOT_FOUND"
   | "RATE_LIMITED"
   | "PAYLOAD_TOO_LARGE"
@@ -56,6 +57,7 @@ export const HTTP_STATUS: Record<ErrorCode, number> = {
   WRONG_PASSWORD: 400,
   UNAUTHORIZED: 401,
   FORBIDDEN: 403,
+  BOT_DETECTED: 403,
   NOT_FOUND: 404,
   RATE_LIMITED: 429,
   PAYLOAD_TOO_LARGE: 413,
