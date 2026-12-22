@@ -112,9 +112,12 @@ function Chat({ me }: { me: Me }) {
     speak(textOf(last));
   }, [messages, status, readAloud]);
 
+  // A wait belongs to the turn that streamed it. Cleared before each new turn: a retry can start from the same
+  // messages as the wait's key, and would show the old wait until the server answers.
   const send = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || busy) return;
+    setWait(undefined);
     void sendMessage({ text: trimmed });
     setInput("");
   };
@@ -162,7 +165,14 @@ function Chat({ me }: { me: Me }) {
           {error && (
             <div className="grid justify-items-start gap-2">
               <ErrorNote>Genie couldn&apos;t answer: {errorText(error)}</ErrorNote>
-              <Button size="sm" variant="secondary" onClick={() => void regenerate()}>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setWait(undefined);
+                  void regenerate();
+                }}
+              >
                 Try again
               </Button>
             </div>
