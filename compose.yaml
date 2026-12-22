@@ -48,6 +48,8 @@ services:
       GENIE_FALLBACK_MODELS: ${GENIE_FALLBACK_MODELS:-}
       # Unset keeps POST /api/admin/stock switched off (404).
       ADMIN_KEY: ${ADMIN_KEY:-}
+      # Origin printed by /llms.txt, robots.txt and the sitemap. This app is plain http on localhost; behind an https proxy set PUBLIC_URL to the https address.
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${TWIGGY_APP_PORT:-3200}}
     restart: unless-stopped
 
 volumes:
