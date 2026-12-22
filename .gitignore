@@ -43,3 +43,6 @@ next-env.d.ts
 
 # local data (dataset cache, PGlite dev database)
 /.data/
+
+# agent worktrees (Claude Code)
+/.claude/worktrees/
