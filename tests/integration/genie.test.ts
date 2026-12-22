@@ -424,6 +424,77 @@ describe("Genie preview shortcut", () => {
   });
 });
 
+describe("Genie automatic preview", () => {
+  const previews = (chunks: UIMessageChunk[]) => chunks.filter((c) => c.type === "tool-input-available" && (c as { toolName: string }).toolName === "preview_order") as Array<{ toolCallId: string }>;
+
+  it("previews in code when the model changed the cart and ended with its own text, and the next yes places through the gate", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const { model, calls } = scripted([callTool("add_to_cart", { dish_id: dish.id }), say("Added. Shall I proceed?")]);
+    const first = await turn(userId, [user("something nice")], model);
+    expect(calls).toHaveLength(2);
+    expect(previews(first.chunks)).toHaveLength(1);
+    expect(previews(first.chunks)[0]!.toolCallId).toMatch(/^code-/);
+    const output = first.chunks.filter((c) => c.type === "tool-output-available").at(-1) as { output: { structuredContent: { message_for_user: string; confirmation_id: string } } };
+    expect(first.text).toContain(output.output.structuredContent.message_for_user);
+    const messages = [user("something nice"), first.message];
+    expect(awaitsYesFor(messages, output.output.structuredContent.confirmation_id)).toBe(true);
+    const next = scripted([]);
+    const second = await turn(userId, [...messages, user("yes")], next.model);
+    expect(next.calls).toHaveLength(0);
+    expect(second.text).toContain("Order placed");
+    expect((await expectOk<{ order_id: string }>(client, "track_order")).order_id).toBeTruthy();
+  });
+
+  it("above the high-value threshold the previewed order asks again before it places", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(150, 400);
+    const { model } = scripted([callTool("add_to_cart", { dish_id: dish.id, quantity: Math.ceil(2100 / dish.priceInr) }), say("Added.")]);
+    const first = await turn(userId, [user("a big order")], model);
+    const messages = [user("a big order"), first.message];
+    const second = await turn(userId, [...messages, user("yes")], scripted([]).model);
+    expect(second.text).toContain("One more check");
+    expect(second.text).not.toContain("Order placed");
+    const third = await turn(userId, [...messages, user("yes"), second.message, user("yes")], scripted([]).model);
+    expect(third.text).toContain("Order placed");
+  });
+
+  it("makes one preview when the model previews itself after changing the cart", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const { model } = scripted([callTool("add_to_cart", { dish_id: dish.id }), callTool("preview_order", {}), say("MODEL TEXT")]);
+    const { chunks } = await turn(userId, [user("something nice")], model);
+    expect(previews(chunks)).toHaveLength(1);
+  });
+
+  it("makes no preview when the model ends on ask_user after adding", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const { model } = scripted([callTool("add_to_cart", { dish_id: dish.id }), callTool("ask_user", { question: "Which size?" })]);
+    const { chunks } = await turn(userId, [user("something nice")], model);
+    expect(previews(chunks)).toHaveLength(0);
+  });
+
+  it("makes no preview when the turn only clears the cart", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    await expectOk(client, "add_to_cart", { dish_id: (await safeDish(100, 400)).id });
+    const { model } = scripted([callTool("clear_cart", {}), say("Cleared.")]);
+    const { chunks, text } = await turn(userId, [user("clear it")], model);
+    expect(previews(chunks)).toHaveLength(0);
+    expect(text).toBe("Cleared.");
+  });
+
+  it("writes one short sentence with the error when the preview fails", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const { model } = scripted([callTool("add_to_cart", { dish_id: dish.id }), callTool("set_cart_constraints", { max_total_inr: 1 }), say("Done.")]);
+    const { chunks, text } = await turn(userId, [user("something nice")], model);
+    expect(previews(chunks)).toHaveLength(1);
+    expect(text).toMatch(/I couldn't prepare the order summary: .+/);
+    expect(text.split("Done.").pop()!.trim().split("\n")).toHaveLength(1);
+  });
+});
+
 describe("Genie turn time limit", () => {
   it("ends a turn the model never answers with a clear message at the turn deadline", async () => {
     const silent = new MockLanguageModelV4({ doStream: async () => ({ stream: new ReadableStream<StreamPart>() }) });

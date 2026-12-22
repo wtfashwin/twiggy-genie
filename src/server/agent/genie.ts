@@ -193,6 +193,13 @@ function previewOf(step: { toolResults: ReadonlyArray<{ toolName: string; output
   return hit && (hit.output as CallResult);
 }
 
+/** True when the turn changed the cart's items and no successful preview_order came after, so no preview on screen shows the cart as it now is. */
+function cartChangedAfterPreview(steps: ReadonlyArray<{ toolResults: ReadonlyArray<{ toolName: string; output: unknown }> }>): boolean {
+  const ok = steps.flatMap((s) => s.toolResults).filter((r) => !(r.output as CallResult).isError);
+  const lastPreview = ok.findLastIndex((r) => r.toolName === "preview_order");
+  return ok.slice(lastPreview + 1).some((r) => r.toolName === "add_to_cart" || r.toolName === "update_cart_item");
+}
+
 /** The cancel_order result of a step: the question for the user, or why there is none. */
 function cancelOf(step: { toolResults: ReadonlyArray<{ toolName: string; output: unknown }> }): CallResult | undefined {
   const results = step.toolResults.filter((r) => r.toolName === "cancel_order").map((r) => r.output as CallResult);
@@ -394,7 +401,19 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           return;
         }
         const [steps, usage, finishReason] = await Promise.all([result.steps, result.totalUsage, result.finishReason]);
-        const preview = appWritesReply ? previewOf(steps.at(-1)!) : undefined;
+        let preview = appWritesReply ? previewOf(steps.at(-1)!) : undefined;
+        let previewFailed = false;
+        // The model may end a turn that changed the cart with its own summary and no preview_order, so no confirmation exists for a yes to answer.
+        // Only a normal end qualifies: "stop" excludes ask_user, the cancel question, the step cap and errors.
+        if (finishReason === "stop" && cartChangedAfterPreview(steps) && (await viewCart(opts.userId)).items.length > 0) {
+          writer.write({ type: "start-step" });
+          const auto = await codeToolCall(writer, mcp, "preview_order", {}, signal);
+          writer.write({ type: "finish-step" });
+          if (auto.isError) {
+            previewFailed = true;
+            writeText(writer, `I couldn't prepare the order summary: ${errorOf(auto).message ?? "unknown error"}`);
+          } else if (appWritesReply) preview = auto;
+        }
         if (preview) writeText(writer, String(preview.structuredContent?.message_for_user ?? ""));
         const cancel = cancelOf(steps.at(-1)!);
         if (cancel) writeText(writer, String(cancel.structuredContent?.message_for_user ?? errorOf(cancel).message ?? "I couldn't find that order."));
@@ -408,7 +427,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         };
         opts.onStats?.(stats);
         writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
-        writer.write({ type: "finish", finishReason: preview || cancel ? "stop" : finishReason });
+        writer.write({ type: "finish", finishReason: preview || cancel || previewFailed ? "stop" : finishReason });
       } finally {
         await mcp.close();
       }
