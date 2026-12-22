@@ -65,7 +65,7 @@ export function orderableCard(user: SearchUser, r: Restaurant, d: Dish, rules: R
  */
 export function suggestDishes(cat: Catalogue, user: SearchUser, hour: number, rules: Rules, limits: SuggestionLimits = {}, limit = 3, weather?: Weather): Suggestions {
   const meal = mealAt(hour);
-  const lean = weather && weather !== "pleasant" ? WEATHER_WORDS[weather] : [];
+  const leanWords = weather && weather !== "pleasant" ? WEATHER_WORDS[weather] : [];
   const picks: { dish: SuggestedDish; base: string; lean: boolean }[] = [];
   for (const r of cat.restaurantsByCity.get(user.city) ?? []) {
     if (!r.isOpen || !deliversTo(user, r, rules.deliveryRadiusKm)) continue;
@@ -73,17 +73,19 @@ export function suggestDishes(cat: Catalogue, user: SearchUser, hour: number, ru
       const tags = dishWords(d.baseName, r.cuisine);
       const fits = meal === "breakfast" || meal === "snack" ? tags.has(meal) : !tags.has("breakfast") && !tags.has("snack") && !tags.has("dessert");
       const card = fits ? orderableCard(user, r, d, rules, limits) : undefined;
-      if (card) picks.push({ dish: card, base: d.baseName, lean: lean.some((w) => tags.has(w)) });
+      if (card) picks.push({ dish: card, base: d.baseName, lean: leanWords.some((w) => tags.has(w)) });
     }
   }
   picks.sort((a, b) => Number(b.lean) - Number(a.lean) || b.dish.rating - a.dish.rating || a.dish.eta_minutes - b.dish.eta_minutes);
   const used = new Set<string>();
   const dishes: SuggestedDish[] = [];
-  for (const { dish, base } of picks) {
+  let leaned = false;
+  for (const { dish, base, lean } of picks) {
     if (dishes.length === limit) break;
     if (used.has(dish.restaurant_id) || used.has(base)) continue;
     used.add(dish.restaurant_id).add(base);
     dishes.push(dish);
+    leaned ||= lean;
   }
-  return { meal, dishes, ...(lean.length > 0 ? { reason: `${WEATHER_LABEL[weather!]} in ${user.city}` } : {}) };
+  return { meal, dishes, ...(leaned ? { reason: `${WEATHER_LABEL[weather!]} in ${user.city}` } : {}) };
 }

@@ -97,6 +97,16 @@ describe("suggestions by weather", () => {
     expect(flags).toEqual([...flags].sort((a, b) => Number(b) - Number(a)));
   });
 
+  it("names the weather only when a returned dish fits it", () => {
+    const words = { rain: ["snack", "fried", "curry"], hot: ["healthy", "salad", "light"], cold: ["curry", "comfort", "paratha"] };
+    for (const weather of ["rain", "hot", "cold"] as const) {
+      for (const hour of [8, 13, 17, 21]) {
+        const s = ranked(weather, hour);
+        expect(s.reason !== undefined).toBe(s.dishes.some((d) => fits(words[weather])(d.dish_id)));
+      }
+    }
+  });
+
   it("keeps every safety filter under a weather lean", () => {
     for (const weather of ["rain", "hot", "cold"] as const) {
       for (const d of ranked(weather).dishes) {

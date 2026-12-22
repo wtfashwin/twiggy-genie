@@ -8,11 +8,25 @@ const HIT_TTL_MS = 30 * 60_000;
 const MISS_TTL_MS = 2 * 60_000;
 
 const cache = new Map<City, { at: number; weather: Weather | undefined }>();
+// Concurrent first calls for a city share one fetch.
+const inFlight = new Map<City, Promise<Weather | undefined>>();
 
 /** Current weather bucket for a city from Open-Meteo (free, no key); undefined on any failure. */
-export async function currentWeather(city: City, now = Date.now()): Promise<Weather | undefined> {
+export function currentWeather(city: City, now = Date.now()): Promise<Weather | undefined> {
   const hit = cache.get(city);
-  if (hit && now - hit.at < (hit.weather ? HIT_TTL_MS : MISS_TTL_MS)) return hit.weather;
+  if (hit && now - hit.at < (hit.weather ? HIT_TTL_MS : MISS_TTL_MS)) return Promise.resolve(hit.weather);
+  let pending = inFlight.get(city);
+  if (!pending) {
+    pending = fetchWeather(city).then((weather) => {
+      cache.set(city, { at: now, weather });
+      return weather;
+    }).finally(() => inFlight.delete(city));
+    inFlight.set(city, pending);
+  }
+  return pending;
+}
+
+async function fetchWeather(city: City): Promise<Weather | undefined> {
   let weather: Weather | undefined;
   try {
     const { lat, lng } = CITY_COORDS[city];
@@ -27,10 +41,10 @@ export async function currentWeather(city: City, now = Date.now()): Promise<Weat
   } catch {
     // Offline, slow or malformed: suggestions fall back to time of day.
   }
-  cache.set(city, { at: now, weather });
   return weather;
 }
 
 export function clearWeatherCache(): void {
   cache.clear();
+  inFlight.clear();
 }

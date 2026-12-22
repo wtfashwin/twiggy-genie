@@ -33,6 +33,12 @@ describe("classifyWeather", () => {
 });
 
 describe("currentWeather", () => {
+  it("shares one fetch between concurrent callers", async () => {
+    fetchMock.mockImplementation(() => reply(sunny));
+    expect(await Promise.all([currentWeather("Pune", 0), currentWeather("Pune", 0), currentWeather("Pune", 0)])).toEqual(["pleasant", "pleasant", "pleasant"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("asks Open-Meteo for the city's coordinates and caches the answer for 30 minutes", async () => {
     fetchMock.mockImplementation(() => reply({ temperature_2m: 24, precipitation: 1.2, weather_code: 63 }));
     expect(await currentWeather("Mumbai", 0)).toBe("rain");

@@ -92,11 +92,14 @@ afterEach(() => vi.unstubAllGlobals());
 describe("suggestions over REST", () => {
   it("suggests safe dishes for the India hour and ignores a client hour", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
+    // 02:30 UTC is 08:00 in India; a client hour of 23 must not win.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-22T02:30:00Z") });
     const { GET } = await import("@/app/api/suggestions/route");
-    const res = await GET(req("/api/suggestions?hour=8"), params({}));
+    const res = await GET(req("/api/suggestions?hour=23"), params({}));
+    vi.useRealTimers();
     expect(res.status).toBe(200);
     const body = (await res.json()) as { meal: string; dishes: { price_inr: number; allergens: string[]; veg_type: string }[] };
-    expect(["breakfast", "lunch", "snack", "dinner"]).toContain(body.meal);
+    expect(body.meal).toBe("breakfast");
     expect(body.dishes.length).toBeGreaterThan(0);
     for (const d of body.dishes) expect([d.veg_type, d.allergens.includes("peanut"), d.price_inr <= 1000]).toEqual(["veg", false, true]);
     for (const any of ["?hour=24", "?hour=", ""]) expect((await GET(req(`/api/suggestions${any}`), params({}))).status).toBe(200);
