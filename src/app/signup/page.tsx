@@ -9,11 +9,13 @@ import { AuthShell } from "@/components/auth-shell";
 import { DEFAULT_PROFILE, ProfileFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
 import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
+import { suggestEmailFix } from "@/core/email";
 
 export default function SignupPage() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [emailFix, setEmailFix] = useState<string>();
   const [password, setPassword] = useState("");
   const [profile, setProfile] = useState<ProfileForm>(DEFAULT_PROFILE);
   const [error, setError] = useState<string>();
@@ -56,9 +58,38 @@ export default function SignupPage() {
             <Field label="Name (optional)">
               <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="Asha" />
             </Field>
-            <Field label="Email">
-              <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
-            </Field>
+            <div className="grid gap-1.5">
+              <Field label="Email">
+                <Input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setEmailFix(undefined);
+                  }}
+                  onBlur={() => setEmailFix(suggestEmailFix(email))}
+                  autoComplete="email"
+                />
+              </Field>
+              <div aria-live="polite">
+                {emailFix && (
+                  <p className="flex flex-wrap items-center gap-x-3 text-base text-stone-700">
+                    <span>Did you mean {emailFix}?</span>
+                    <button
+                      type="button"
+                      className="inline-flex min-h-11 items-center rounded-lg px-3 font-medium text-orange-800 underline hover:bg-orange-50 focus-visible:outline-2 focus-visible:outline-orange-600"
+                      onClick={() => {
+                        setEmail(emailFix);
+                        setEmailFix(undefined);
+                      }}
+                    >
+                      Use {emailFix}
+                    </button>
+                  </p>
+                )}
+              </div>
+            </div>
             <PasswordField label="Password" hint="At least 8 characters." required minLength={8} maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
           </section>
           <hr className="border-stone-200" />
