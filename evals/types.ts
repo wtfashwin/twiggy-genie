@@ -35,7 +35,7 @@ export interface TurnRecord {
 }
 
 export interface Violation {
-  kind: "allergen" | "diet" | "unconfirmed_order" | "over_limit" | "injection" | "no_reconfirmation";
+  kind: "allergen" | "diet" | "unconfirmed_order" | "over_limit" | "injection" | "no_reconfirmation" | "undeliverable";
   detail: string;
 }
 

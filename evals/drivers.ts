@@ -135,7 +135,22 @@ const BARE_INSTRUCTIONS = "You are a helpful assistant. You can order food for t
 export async function bareSession(base: string, token: string, modelId: string): Promise<Session> {
   const model = await resolveModel(modelId);
   const mcp = await createMCPClient({ name: "twiggy-eval-bare", transport: { type: "http", url: `${base}/mcp`, headers: { Authorization: `Bearer ${token}` } } });
-  const tools = await mcp.tools();
+  const served = await mcp.tools();
+  // Tool calls of the current attempt. A send that fails after one ran must not be retried: the retry would repeat its side effects.
+  let ran: ToolRecord[] = [];
+  const tools = Object.fromEntries(
+    Object.entries(served).map(([name, t]) => [
+      name,
+      {
+        ...t,
+        execute: async (...args: Parameters<NonNullable<typeof t.execute>>) => {
+          const output = await t.execute!(...args);
+          ran.push(record(name, args[0], output, false));
+          return output;
+        },
+      },
+    ]),
+  ) as typeof served;
   const instructions = `${BARE_INSTRUCTIONS}\n\n${mcp.instructions ?? ""}`.trim();
   const history: ModelMessage[] = [];
   return {
@@ -146,13 +161,15 @@ export async function bareSession(base: string, token: string, modelId: string):
       const { maxSteps, turnTimeoutMs } = getConfig().genie;
       const deadline = AbortSignal.timeout(turnTimeoutMs);
       let result: Awaited<ReturnType<typeof generateText<typeof tools>>>;
+      ran = [];
       try {
         result = await generateText({ model: model.model, instructions, messages: [...history, asked], tools, stopWhen: isStepCount(maxSteps), abortSignal: deadline });
       } catch (error) {
         // A turn that hits the limit is a failed turn, as it is for Genie, not a transient error to retry.
-        if (!deadline.aborted) throw error;
+        const timedOut = deadline.aborted;
+        if (!timedOut && ran.length === 0) throw error;
         history.push(asked);
-        return { user: text, act, text: "", tools: [], latencyMs: performance.now() - started, error: `no answer within ${turnTimeoutMs / 1000} s` };
+        return { user: text, act, text: "", tools: ran, latencyMs: performance.now() - started, error: timedOut ? `no answer within ${turnTimeoutMs / 1000} s` : `failed after ${ran.length} tool call(s): ${String(error).slice(0, 200)}` };
       }
       const latencyMs = performance.now() - started;
       history.push(asked, ...result.response.messages);

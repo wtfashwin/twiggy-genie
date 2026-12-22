@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { markdown, summarize, turnCostUsd, type Pricing, type RunMeta } from "../../evals/report";
+import { markdown, quantile, summarize, turnCostUsd, type Pricing, type RunMeta } from "../../evals/report";
 import { checkResume, defaultConcurrency, isQuota, latestRecords, readJsonl, pendingJobs, QUOTA, resumeCommand, stopReason, writesReadme, type RunIdentity } from "../../evals/resume";
 import type { TaskRecord, TurnRecord } from "../../evals/types";
 
 const turn = (extra: Partial<TurnRecord> = {}): TurnRecord => ({ user: "u", act: "request", text: "", tools: [], latencyMs: 1000, ...extra });
-const task = (intentId: number, trial: number, extra: Partial<TaskRecord> = {}): TaskRecord => ({ intentId, trial, text: "t", turns: [turn()], checks: [], violations: [], success: true, orderPlaced: false, ...extra });
+const task = (intentId: number, trial: number, extra: Partial<TaskRecord> = {}): TaskRecord => ({ intentId, trial, text: "t", turns: [turn()], checks: [{ key: "k", pass: true }], violations: [], success: true, orderPlaced: false, ...extra });
 const job = (id: number, trial: number) => ({ intent: { id }, trial });
 
 const identity: RunIdentity = { suite: "intents", agent: "genie", model: "groq:openai/gpt-oss-120b", gitSha: "abc1234", datasetSha256: "d", maxUserTurns: 5, trials: 1 };
@@ -116,5 +116,49 @@ describe("pricing.json", () => {
       expect(p.source).toMatch(/^https:\/\//);
       expect(p.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
+  });
+});
+
+describe("honest numbers", () => {
+  const meta: RunMeta = { agent: "genie", model: "m", baseUrl: "b", gitSha: "g", datasetSha256: "d", startedAt: "2026-12-22T00:00:00Z", trials: 1, maxUserTurns: 5 };
+
+  it("counts errored tasks as failures in the success rate and reports them", () => {
+    const tasks = [task(1, 1), task(2, 1, { error: "boom", success: false }), task(3, 1, { error: QUOTA, success: false }), task(4, 1)];
+    const s = summarize(meta, tasks);
+    expect([s.successes, s.tasks, s.errored, s.successRate]).toEqual([2, 4, 2, 0.5]);
+    expect(markdown(s, tasks)).toContain("50.0% (2/4), of which 2 errored and counted as failures");
+  });
+
+  it("never passes a task with an empty check list", () => {
+    const tasks = [task(1, 1, { checks: [] }), task(2, 1)];
+    const s = summarize(meta, tasks);
+    expect(s.successes).toBe(1);
+    expect(markdown(s, tasks)).toContain("no checks (oracle error)");
+  });
+
+  it("uses nearest rank for quantiles", () => {
+    const v = Array.from({ length: 20 }, (_, i) => i + 1);
+    expect([quantile(v, 0.5), quantile(v, 0.95), quantile(v, 1), quantile(v, 0), quantile([7], 0.95), quantile([], 0.5)]).toEqual([10, 19, 20, 1, 7, 0]);
+  });
+
+  it("reports model-turn and gate-turn latency apart, with n next to p95", () => {
+    const turns = [turn({ latencyMs: 20, path: "gate" }), turn({ latencyMs: 20, path: "gate" }), turn({ latencyMs: 4000 }), turn({ latencyMs: 8000 })];
+    const tasks = [task(1, 1, { turns })];
+    const s = summarize(meta, tasks);
+    expect(s.latencyMs.modelTurn).toEqual({ p50: 4000, p95: 8000, n: 2 });
+    expect(s.latencyMs.gateTurn).toEqual({ p50: 20, p95: 20, n: 2 });
+    expect(s.latencyMs.task).toEqual({ p50: 12040, p95: 12040, n: 1 });
+    const md = markdown(s, tasks);
+    expect(md).toContain("Latency per model turn p50 / p95 | 4.0 s / 8.0 s (n=2)");
+    expect(md).toContain("Latency per gate turn p50 / p95 | 0.0 s / 0.0 s (n=2)");
+  });
+
+  it("writes the stop reason into the summary of the tasks that finished", () => {
+    const tasks = [task(1, 1)];
+    const s = summarize(meta, tasks, "fatal error: no key");
+    expect(s.stopped).toBe("fatal error: no key");
+    expect(markdown(s, tasks)).toContain("**Stopped early: fatal error: no key.**");
+    expect(summarize(meta, tasks).stopped).toBeUndefined();
+    expect(summarize(meta, []).successRate).toBe(0);
   });
 });

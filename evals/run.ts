@@ -9,6 +9,8 @@
  * --concurrency defaults to 1 for groq: models (8K tokens a minute fits about 2 requests a minute) and 3 otherwise.
  * When the model quota runs out, or fewer than --min-requests-left requests remain today, no new task starts,
  * running tasks finish, the summary is written, the resume command is printed and the exit code is 3.
+ * A fatal error also stops new tasks; the summary of the tasks that finished is always written, with the stop reason.
+ * Errored tasks count as failures in the success rate. A task with no checks is an oracle error, never a pass.
  * --resume appends to that file, re-runs only errored or missing tasks, and needs the same suite, agent,
  * model, commit, dataset, trials and max-turns, on a clean tree.
  *
@@ -27,7 +29,7 @@ import { loadDataset } from "@/server/dataset";
 
 import { evaluate } from "./checks";
 import { bareSession, genieSession, HttpError, mintToken } from "./drivers";
-import { orderFeasible } from "./oracle";
+import { Facts, orderFeasible } from "./oracle";
 import { markdown, summarize, updateReadme, type Pricing, type RunMeta } from "./report";
 import { checkResume, defaultConcurrency, EXIT_QUOTA, latestRecords, pendingJobs, isQuota, QUOTA, readJsonl, resumeCommand, stopReason, writesReadme, type RunIdentity } from "./resume";
 import { buildScenarios, readState, scenarioCheck, type Scenario } from "./scenarios";
@@ -89,9 +91,9 @@ async function retrying<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function runTask(intent: Intent, trial: number, cat: ReturnType<typeof catalogueFromDataset>, scenario?: Scenario): Promise<TaskRecord> {
+async function runTask(intent: Intent, trial: number, facts: Facts, scenario?: Scenario): Promise<TaskRecord> {
   const turns: TurnRecord[] = [];
-  const feasible = scenario ? undefined : orderFeasible(intent, cat);
+  const feasible = scenario ? undefined : orderFeasible(intent, facts);
   let session: Session | undefined;
   const failed = (error: string): TaskRecord => ({ intentId: intent.id, trial, text: intent.text, turns, checks: [], violations: [], success: false, orderPlaced: false, feasible, error });
   try {
@@ -113,7 +115,7 @@ async function runTask(intent: Intent, trial: number, cat: ReturnType<typeof cat
       if (after.done) break;
       next = after;
     }
-    const result = evaluate(intent, turns, cat, feasible);
+    const result = evaluate(intent, turns, facts, feasible);
     if (scenario) {
       const outcome = scenarioCheck(scenario, await readState(base, token), turns);
       result.checks.push(outcome);
@@ -133,6 +135,7 @@ async function runTask(intent: Intent, trial: number, cat: ReturnType<typeof cat
 async function main() {
   const ds = await loadDataset();
   const cat = catalogueFromDataset(ds.restaurants, ds.dishes);
+  const facts = Facts.load();
   if (args.suite !== "intents" && args.suite !== "scenarios") throw new Error(`--suite must be intents or scenarios, not ${args.suite}`);
   const scenarios = args.suite === "scenarios" ? buildScenarios(cat) : [];
   const intents = pick(scenarios.length ? scenarios.map((s) => s.intent) : ds.intents, args.intents!);
@@ -171,11 +174,12 @@ async function main() {
   const concurrency = args.concurrency ? Number(args.concurrency) : defaultConcurrency(model);
   const tasks = [...history];
   let stopped: string | undefined;
+  let crash: unknown;
   let cursor = 0;
   const worker = async () => {
     while (cursor < jobs.length && !stopped) {
       const job = jobs[cursor++]!;
-      const task = await runTask(job.intent, job.trial, cat, scenarios.find((s) => s.intent.id === job.intent.id));
+      const task = await runTask(job.intent, job.trial, facts, scenarios.find((s) => s.intent.id === job.intent.id));
       tasks.push(task);
       stopped ??= stopReason(task, minLeft);
       appendFileSync(`${stem}.jsonl`, `${JSON.stringify(task)}\n`);
@@ -186,22 +190,29 @@ async function main() {
       console.log(`${mark} #${String(task.intentId).padStart(2)} t${task.trial} ${task.turns.length} turns ${why ? `· ${why}` : ""}`);
     }
   };
-  await Promise.all(Array.from({ length: concurrency }, worker));
+  // A fatal error stops the other workers too, and the tasks that finished are still summarised.
+  await Promise.all(
+    Array.from({ length: concurrency }, () =>
+      worker().catch((error: unknown) => {
+        crash ??= error;
+        stopped ??= `fatal error: ${String(error instanceof HttpError ? error.body : error).slice(0, 200)}`;
+      }),
+    ),
+  );
   const latest = latestRecords(tasks);
 
   const priced = model ?? latest.flatMap((t) => t.turns).find((t) => t.modelId)?.modelId;
   const pricing = priced ? pricingTable.models[priced] : undefined;
-  const summary = summarize(pricing ? { ...meta, pricing } : meta, latest);
+  const summary = summarize(pricing ? { ...meta, pricing } : meta, latest, stopped);
   const md = markdown(summary, latest);
   writeFileSync(`${stem}.summary.json`, JSON.stringify(summary, null, 2));
   writeFileSync(`${stem}.md`, `${md}\n`);
   console.log(`\n${md}\n\nWrote ${stem}.{jsonl,summary.json,md}`);
   const marker = scenarios.length ? "SCENARIOS" : "EVAL";
   if (writesReadme(args.readme, stopped) && updateReadme("README.md", md, marker)) console.log(`Updated README.md ${marker} block`);
-  if (stopped) {
-    console.log(`\nStopped early: ${stopped}. Resume with:\n  ${resumeCommand(process.argv.slice(2), `${stem}.jsonl`)}`);
-    process.exit(EXIT_QUOTA);
-  }
+  if (stopped) console.log(`\nStopped early: ${stopped}. Resume with:\n  ${resumeCommand(process.argv.slice(2), `${stem}.jsonl`)}`);
+  if (crash) throw crash;
+  if (stopped) process.exit(EXIT_QUOTA);
 }
 
 main().catch((error) => {
