@@ -27,3 +27,9 @@ export type City = (typeof CITIES)[number];
 export const DATASET_URL =
   "https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797832421911-twiggy_genie_v1.zip";
 export const DATASET_SHA256 = "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f";
+
+/** Largest stored budget: fits int4 and exceeds any real order. Equals the profiles_budget_chk literal. */
+export const MAX_BUDGET_INR = 1_000_000;
+
+/** Longest "flat, street or landmark" line. Equals the profiles_addr_line_chk literal. */
+export const ADDRESS_LINE_MAX = 200;

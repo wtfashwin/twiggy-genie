@@ -2,7 +2,7 @@ import * as z from "zod";
 
 import { normalizeAllergens } from "@/core/allergens";
 import { parseCity } from "@/core/cities";
-import { CITIES } from "@/core/constants";
+import { CITIES, MAX_BUDGET_INR } from "@/core/constants";
 import { parseDiet } from "@/core/diet";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
@@ -20,9 +20,6 @@ export const EvalProfileInput = z.object({
   city: z.string().nullish(),
   budget: z.union([z.number(), z.string(), z.null()]).optional(),
 });
-
-/** Largest stored budget: fits int4 and exceeds any real order. */
-export const MAX_BUDGET_INR = 1_000_000;
 
 /** Whole rupees, rounded first; zero, negative or missing means no budget; huge values clamp. */
 export function normalizeBudget(raw: number | string | null | undefined): number | null {

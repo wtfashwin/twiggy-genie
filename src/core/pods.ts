@@ -22,15 +22,15 @@ export function podOf(cell: string, podRes: number): string {
   return cellToParent(cell, podRes);
 }
 
-export interface PodIndex {
-  res: PodRes;
-  byPod: Map<string, Located[]>;
-}
-
 type Located = LatLng & { id: string };
 
+export interface PodIndex<T extends Located> {
+  res: PodRes;
+  byPod: Map<string, T[]>;
+}
+
 /** O(R) time and memory for R restaurants. Built once with the catalogue. */
-export function buildPodIndex<T extends Located>(restaurants: readonly T[], res: PodRes): PodIndex & { byPod: Map<string, T[]> } {
+export function buildPodIndex<T extends Located>(restaurants: readonly T[], res: PodRes): PodIndex<T> {
   const byPod = new Map<string, T[]>();
   for (const r of restaurants) {
     const pod = podOf(cellOf(r.lat, r.lng, res.cell), res.pod);
@@ -61,7 +61,7 @@ export function ringsFor(radiusKm: number, podRes: number): number {
  * 469 at 15 km and res 7) plus c candidates in them, whatever the catalogue size. Stopping at the first pod
  * with a hit would miss a nearer restaurant in a neighbouring pod, so the whole disk is always read.
  */
-export function inReach<T extends Located>(index: PodIndex & { byPod: Map<string, T[]> }, point: LatLng, radiusKm: number): Array<{ restaurant: T; km: number }> {
+export function inReach<T extends Located>(index: PodIndex<T>, point: LatLng, radiusKm: number): Array<{ restaurant: T; km: number }> {
   const home = podOf(cellOf(point.lat, point.lng, index.res.cell), index.res.pod);
   const disk = gridDisk(home, ringsFor(radiusKm, index.res.pod));
   const found: Array<{ restaurant: T; km: number }> = [];

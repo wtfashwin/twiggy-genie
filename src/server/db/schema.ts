@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   doublePrecision,
   index,
   integer,
@@ -14,7 +15,7 @@ import {
   timestamp,
 } from "drizzle-orm/pg-core";
 
-import { ALLERGENS, CITIES, CUISINES, DIETS, VEG_TYPES, type Allergen, type Diet } from "../../core/constants";
+import { ADDRESS_LINE_MAX, ALLERGENS, CITIES, CUISINES, DIETS, MAX_BUDGET_INR, VEG_TYPES, type Allergen, type Diet } from "../../core/constants";
 import type { EtaBreakdown } from "../../core/eta";
 import type { Schedule } from "../../core/simulator";
 
@@ -33,24 +34,44 @@ export const users = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   // The cleanup job removes old test users; only they need this index.
-  (t) => [index("users_eval_created_idx").on(t.createdAt).where(sql`${t.isEval}`)],
+  (t) => [
+    index("users_eval_created_idx").on(t.createdAt).where(sql`${t.isEval}`),
+    // Login looks the email up in lower case; a mixed-case row would be unreachable.
+    check("users_email_lower_chk", sql`${t.email} is null or ${t.email} = lower(${t.email})`),
+  ],
 );
 
-export const profiles = pgTable("profiles", {
-  userId: text("user_id")
-    .primaryKey()
-    .references(() => users.id, { onDelete: "cascade" }),
-  diet: text("diet", { enum: DIETS }).notNull(),
-  allergens: text("allergens", { enum: ALLERGENS }).array().notNull().default(emptyTextArray),
-  /** Allergens the user named that the Twiggy dataset does not track. We warn instead of pretending to filter. */
-  untrackedAllergens: text("untracked_allergens").array().notNull().default(emptyTextArray),
-  budgetInr: integer("budget_inr"),
-  city: text("city", { enum: CITIES }).notNull(),
-  addressLabel: text("address_label").notNull(),
-  lat: doublePrecision("lat").notNull(),
-  lng: doublePrecision("lng").notNull(),
-  updatedAt: ts("updated_at").notNull().defaultNow(),
-});
+export const profiles = pgTable(
+  "profiles",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    diet: text("diet", { enum: DIETS }).notNull(),
+    allergens: text("allergens", { enum: ALLERGENS }).array().notNull().default(emptyTextArray),
+    /** Allergens the user named that the Twiggy dataset does not track. We warn instead of pretending to filter. */
+    untrackedAllergens: text("untracked_allergens").array().notNull().default(emptyTextArray),
+    budgetInr: integer("budget_inr"),
+    city: text("city", { enum: CITIES }).notNull(),
+    addressLabel: text("address_label").notNull(),
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    /** Optional "flat, street or landmark" the user typed. Cleaned of control characters before it is stored. */
+    addressLine: text("address_line"),
+    /** H3 cell (res 8, about a neighbourhood) of lat/lng. Null until the db-setup backfill reaches a legacy row; reads recompute it. */
+    h3Cell: text("h3_cell"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("profiles_h3_idx").on(t.h3Cell),
+    check("profiles_budget_chk", sql`${t.budgetInr} is null or ${t.budgetInr} between 1 and ${sql.raw(String(MAX_BUDGET_INR))}`),
+    check("profiles_lat_chk", sql`${t.lat} between -90 and 90`),
+    check("profiles_lng_chk", sql`${t.lng} between -180 and 180`),
+    check("profiles_addr_line_chk", sql`${t.addressLine} is null or char_length(${t.addressLine}) between 1 and ${sql.raw(String(ADDRESS_LINE_MAX))}`),
+    check("profiles_h3_chk", sql`${t.h3Cell} is null or ${t.h3Cell} ~ '^[0-9a-f]{15}$'`),
+    check("profiles_diet_chk", sql`${t.diet} in (${sql.join(DIETS.map((d) => sql.raw(`'${d}'`)), sql`, `)})`),
+  ],
+);
 
 export const sessions = pgTable(
   "sessions",
@@ -187,6 +208,7 @@ export interface OrderLine {
 
 export interface AddressSnapshot {
   label: string;
+  addressLine?: string;
   city: (typeof CITIES)[number];
   lat: number;
   lng: number;

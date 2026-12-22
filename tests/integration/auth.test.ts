@@ -2,11 +2,12 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { eq } from "drizzle-orm";
 
+import { MAX_BUDGET_INR } from "@/core/constants";
+
 import { resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { apiTokens, users } from "@/server/db/schema";
 import { cleanLabel } from "@/server/services/auth";
-import { MAX_BUDGET_INR } from "@/server/services/users";
 import { sha256Hex } from "@/server/ids";
 
 import { evalTokenResponse, mintToken, setupDb } from "./helpers";

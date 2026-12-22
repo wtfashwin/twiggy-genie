@@ -22,7 +22,7 @@ export async function setupDb(): Promise<Db> {
 }
 
 /** Creates an empty database for one test file on the server at `serverUrl`; returns its URL. */
-async function createTestDatabase(serverUrl: string): Promise<string> {
+export async function createTestDatabase(serverUrl: string): Promise<string> {
   const { Client: PgClient } = await import("pg");
   const name = `twiggy_test_${randomUUID().replaceAll("-", "")}`;
   const admin = new PgClient({ connectionString: serverUrl });
