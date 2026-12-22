@@ -105,6 +105,13 @@ describe("Genie quota", () => {
     expect(metadata).toMatchObject({ modelId: fallback.slot.id, modelsUsed: [fallback.slot.id] });
   });
 
+  it("streams the wait as a transient part when every model is cooling, and keeps it out of the message", async () => {
+    const only = scripted("only", [quota429({ "retry-after": "1" }), say("Back.")]);
+    const { chunks, text } = await turn(userId, chainModels([only.slot]));
+    expect(chunks.filter((c) => c.type === "data-wait")).toEqual([{ type: "data-wait", data: { seconds: 1 }, transient: true }]);
+    expect(text).toBe("Back.");
+  });
+
   it("ends a pinned turn with the quota reply and never tries another model", async () => {
     const pinned = scripted("pinned", [DAILY]);
     const other = scripted("other", [say("Wrong model.")]);

@@ -81,6 +81,30 @@ describe("per-minute 429 routing", () => {
     expect(b.calls).toHaveLength(2);
   });
 
+  it("tells its listener the wait in seconds before each sleep, and not when a model is ready", async () => {
+    const a = scripted("a", [limit({ "retry-after": "12" }), "A back."]);
+    const chain = chainModels([a.slot]);
+    const waits: number[] = [];
+    chain.chain!.onWait((seconds) => waits.push(seconds));
+    const result = ask(chain).text;
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(await result).toBe("A back.");
+    expect(waits).toEqual([12]);
+    expect(await ask(chain).text).toBe("Done.");
+    expect(waits).toEqual([12]);
+  });
+
+  it("stops telling a listener once it is removed", async () => {
+    const a = scripted("a", [limit({ "retry-after": "5" }), "A back."]);
+    const chain = chainModels([a.slot]);
+    const waits: number[] = [];
+    chain.chain!.onWait((seconds) => waits.push(seconds))();
+    const result = ask(chain).text;
+    await vi.advanceTimersByTimeAsync(5_000);
+    await result;
+    expect(waits).toEqual([]);
+  });
+
   it("rejects promptly when aborted during that wait", async () => {
     const a = scripted("a", [limit({ "retry-after": "30" })]);
     const controller = new AbortController();

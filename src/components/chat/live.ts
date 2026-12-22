@@ -52,3 +52,18 @@ export function newestOnly<T>(apply: (value: T) => void): { track: (p: Promise<T
 export function chatRequest(o: { body: object | undefined; id: string; messages: UIMessage[]; trigger: string; messageId: string | undefined }) {
   return { body: { ...o.body, id: o.id, messages: o.messages.slice(-MAX_CHAT_MESSAGES), trigger: o.trigger, messageId: o.messageId } };
 }
+
+/** The wait status the server streams as a transient part; it never enters the message history. */
+export type ChatMessage = UIMessage<unknown, { wait: { seconds: number } }>;
+
+/** Changes whenever the newest message gains or advances a part, so a status shown before it can tell output has resumed. */
+export function outputKey(messages: UIMessage[]): string {
+  const parts = messages.at(-1)?.parts ?? [];
+  return `${messages.length}:${parts.map((p) => `${p.type}${"state" in p ? p.state : ""}${"text" in p ? p.text.length : ""}`).join(",")}`;
+}
+
+/** The line to show: only while streaming, and only until the newest message changes from what it was when the wait began. */
+export function waitLine(wait: { seconds: number; key: string } | undefined, key: string, status: string): string | undefined {
+  if (!wait || status !== "streaming" || wait.key !== key) return undefined;
+  return `Waiting for the free model quota, about ${wait.seconds} s`;
+}

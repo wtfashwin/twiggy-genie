@@ -30,8 +30,9 @@ export interface ResolvedModel {
   /**
    * Set on a model chain: the model that served the latest request, every distinct model that served this chain's requests in order,
    * how many requests the provider rejected for a malformed tool call (billed, but their usage never reaches the SDK), and how long until any model can serve again.
+   * onWait registers the one listener told, in whole seconds, before each sleep while every model is cooling; it returns a function that removes it.
    */
-  chain?: { served(): string; servedModels(): string[]; rejectedRequests(): number; exhaustedFor(): number | undefined };
+  chain?: { served(): string; servedModels(): string[]; rejectedRequests(): number; exhaustedFor(): number | undefined; onWait(listener: (seconds: number) => void): () => void };
 }
 
 export function defaultModelId(): string {
@@ -192,6 +193,8 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
   let served = slots[0]!.id;
   const servedModels: string[] = [];
   let rejectedRequests = 0;
+  // Per chain, and a chain serves one turn: the module-level cooldown maps stay free of any caller.
+  let waitListener: ((seconds: number) => void) | undefined;
   const exhaustedFor = () => {
     const waits = slots.map((s) => secondsLeft(s.id));
     return waits.every((w) => w > 0) ? Math.min(...waits) : undefined;
@@ -213,6 +216,7 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
         const wait = Math.min(...open.map((s) => coolingUntil.get(s.id)! - Date.now()));
         // Cooling slots outlive this call only through an earlier 429 here, so lastLimit is set once a wait can pass the deadline.
         if (Date.now() + wait > deadline && lastLimit) throw final(lastLimit);
+        waitListener?.(Math.ceil(wait / 1000));
         await sleep(wait, params.abortSignal);
         continue;
       }
@@ -260,7 +264,19 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
       wrapStream: ({ params }) => route(params, async (m, p) => holdUntilCommit(await m.doStream(p))),
     },
   });
-  return { id: slots[0]!.id, provider: slots[0]!.provider, model, chain: { served: () => served, servedModels: () => [...servedModels], rejectedRequests: () => rejectedRequests, exhaustedFor } };
+  const chain = {
+    served: () => served,
+    servedModels: () => [...servedModels],
+    rejectedRequests: () => rejectedRequests,
+    exhaustedFor,
+    onWait: (listener: (seconds: number) => void) => {
+      waitListener = listener;
+      return () => {
+        if (waitListener === listener) waitListener = undefined;
+      };
+    },
+  };
+  return { id: slots[0]!.id, provider: slots[0]!.provider, model, chain };
 }
 
 /** The model for a turn. A pinned id (a client that chose its model) gets no fallbacks. */

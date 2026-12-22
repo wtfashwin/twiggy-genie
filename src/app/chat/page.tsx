@@ -1,14 +1,14 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, type UIMessage } from "ai";
+import { DefaultChatTransport } from "ai";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "@/components/api";
 import { CartPanel } from "@/components/chat/cart-panel";
 import { Message } from "@/components/chat/message";
-import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly } from "@/components/chat/live";
+import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly, outputKey, waitLine, type ChatMessage } from "@/components/chat/live";
 import { textOf } from "@/components/chat/parts";
 import { speak, useVoice, type VoiceLang } from "@/components/chat/use-voice";
 import { Nav } from "@/components/nav";
@@ -48,7 +48,20 @@ function chips(me: Me, ideas?: Suggestions): Chip[] {
 function Chat({ me }: { me: Me }) {
   const storageKey = `genie:v1:${me.account.id}`;
   const [transport] = useState(() => new DefaultChatTransport({ api: "/api/chat", prepareSendMessagesRequest: chatRequest }));
-  const { messages, sendMessage, status, setMessages, stop, error, regenerate } = useChat({ transport });
+  const [wait, setWait] = useState<{ seconds: number; key: string }>();
+  const keyRef = useRef("");
+  const { messages, sendMessage, status, setMessages, stop, error, regenerate } = useChat<ChatMessage>({
+    transport,
+    // The server streams the wait as a transient part, so it arrives here and nowhere in `messages`.
+    onData: (part) => {
+      if (part.type === "data-wait") setWait({ seconds: part.data.seconds, key: keyRef.current });
+    },
+  });
+  const key = outputKey(messages);
+  useEffect(() => {
+    keyRef.current = key;
+  }, [key]);
+  const waiting = waitLine(wait, key, status);
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -87,7 +100,7 @@ function Chat({ me }: { me: Me }) {
   // Keep the conversation across reloads, per user, in this browser only.
   useEffect(() => {
     const saved = localStorage.getItem(storageKey);
-    if (saved) setMessages(JSON.parse(saved) as UIMessage[]);
+    if (saved) setMessages(JSON.parse(saved) as ChatMessage[]);
   }, [storageKey, setMessages]);
   useEffect(() => {
     if (status === "ready" && messages.length > 0) localStorage.setItem(storageKey, JSON.stringify(messages.slice(-60)));
@@ -145,6 +158,11 @@ function Chat({ me }: { me: Me }) {
             <Message key={m.id} message={m} latest={i === messages.length - 1 && !busy} actions={actions} />
           ))}
           {status === "submitted" && <p className="pl-10 text-sm text-stone-400">Genie is thinking…</p>}
+          {waiting && (
+            <p aria-live="polite" className="pl-10 text-sm text-stone-400">
+              {waiting}
+            </p>
+          )}
           {error && (
             <div className="grid justify-items-start gap-2">
               <ErrorNote>Genie couldn&apos;t answer: {errorText(error)}</ErrorNote>

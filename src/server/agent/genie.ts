@@ -323,6 +323,8 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
     originalMessages: messages,
     execute: async ({ writer }) => {
       // Closed here, not only in onEnd: onEnd runs once a reader pulls the stream, so a consumer that never reads would leak the client.
+      // A transient part reaches the client's onData only, never the message history; it tells the user why nothing is moving.
+      const stopWaitStatus = model.chain?.onWait((seconds) => writer.write({ type: "data-wait", data: { seconds }, transient: true }));
       try {
         writer.write({ type: "start" });
         if (gated || cancelId) {
@@ -430,6 +432,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
         writer.write({ type: "finish", finishReason: preview || cancel || previewFailed ? "stop" : finishReason });
       } finally {
+        stopWaitStatus?.();
         await mcp.close();
       }
     },

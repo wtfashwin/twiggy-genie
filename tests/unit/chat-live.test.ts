@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
 
-import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly, trackingProblem } from "@/components/chat/live";
+import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly, outputKey, trackingProblem, waitLine } from "@/components/chat/live";
 import { argSummary, outcome, type ToolView } from "@/components/chat/parts";
 import { MAX_CHAT_MESSAGES } from "@/server/agent/policy";
 
@@ -127,5 +127,30 @@ describe("argSummary", () => {
 
   it("still shows a spice limit of zero", () => {
     expect(argSummary(view({ max_spice: 0 }))).toBe("spice ≤ 0");
+  });
+});
+
+describe("waitLine", () => {
+  const text = (t: string): UIMessage["parts"][number] => ({ type: "text", text: t });
+  const waitAt = (key: string) => ({ seconds: 20, key });
+  it("shows the wait while the turn streams and nothing new has arrived", () => {
+    const key = outputKey([msg()]);
+    expect(waitLine(waitAt(key), key, "streaming")).toBe("Waiting for the free model quota, about 20 s");
+  });
+  it("hides when text or a tool part arrives", () => {
+    const before = outputKey([msg()]);
+    expect(waitLine(waitAt(before), outputKey([msg(text("Hi"))]), "streaming")).toBeUndefined();
+    expect(waitLine(waitAt(before), outputKey([msg(tool("search_restaurants", "input-available"))]), "streaming")).toBeUndefined();
+  });
+  it("hides when text grows or a tool part advances", () => {
+    const grown = outputKey([msg(text("Hi"))]);
+    expect(waitLine(waitAt(grown), outputKey([msg(text("Hi there"))]), "streaming")).toBeUndefined();
+    const running = outputKey([msg(tool("add_to_cart", "input-available"))]);
+    expect(waitLine(waitAt(running), outputKey([msg(tool("add_to_cart", "output-available"))]), "streaming")).toBeUndefined();
+  });
+  it("hides when the turn is over or nothing waited", () => {
+    const key = outputKey([msg()]);
+    expect(waitLine(waitAt(key), key, "ready")).toBeUndefined();
+    expect(waitLine(undefined, key, "streaming")).toBeUndefined();
   });
 });
