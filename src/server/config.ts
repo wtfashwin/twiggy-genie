@@ -205,7 +205,9 @@ let cached: Config | undefined;
 
 /** Neon's direct host exhausts connections under serverless fan-out; its pooled host contains "-pooler". Warns once per process. */
 function warnIfNotPooled(url: string | undefined): void {
-  if (url && /^postgres(ql)?:/.test(url) && !new URL(url).hostname.includes("-pooler")) {
+  // Only Neon hosts have a pooled twin; a local or Docker Postgres has nothing to switch to.
+  const host = url && /^postgres(ql)?:/.test(url) ? new URL(url).hostname : "";
+  if (host.endsWith(".neon.tech") && !host.includes("-pooler")) {
     console.warn('config: DATABASE_URL host is not a Neon pooled host (no "-pooler" in its name). Serverless instances may exhaust connections.');
   }
 }

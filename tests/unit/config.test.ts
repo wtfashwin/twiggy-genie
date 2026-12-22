@@ -109,6 +109,11 @@ describe("config", () => {
       expect(warnings("postgres://u:secret@ep-a-pooler.neon.tech/db")).toBe(0);
     });
 
+    it("never warns for a local or Docker Postgres, which has no pooled host", () => {
+      expect(warnings("postgres://twiggy:twiggy@127.0.0.1:5433/twiggy")).toBe(0);
+      expect(warnings("postgres://twiggy:twiggy@db:5432/twiggy")).toBe(0);
+    });
+
     it("warns once in production when no proxy setting makes per-IP buckets distinct", () => {
       const count = (env: Record<string, string>) => {
         vi.stubEnv("NODE_ENV", "production");
