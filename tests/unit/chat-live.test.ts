@@ -2,6 +2,7 @@ import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
 
 import { autoSendsTranscript, cartRefreshKey, trackingProblem } from "@/components/chat/live";
+import { outcome, type ToolView } from "@/components/chat/parts";
 
 const tool = (name: string, state: string, id = name): UIMessage["parts"][number] =>
   ({ type: `tool-${name}`, toolCallId: id, state, input: {} }) as unknown as UIMessage["parts"][number];
@@ -52,5 +53,18 @@ describe("trackingProblem", () => {
   });
   it("shows the server's message", () => {
     expect(trackingProblem(new MessageEvent("error", { data: '{"message":"Order gone"}' }), false)).toBe("Order gone");
+  });
+});
+
+describe("outcome", () => {
+  const view = (name: string, structuredContent: Record<string, unknown>): ToolView => ({ id: "t", name, state: "output-available", input: {}, result: { structuredContent }, byApp: false });
+  it("shows the refund of a cancelled order", () => {
+    expect(outcome(view("cancel_order", { refund_inr: 250 }))).toContain("cancelled, refund");
+  });
+  it("shows nothing for a cancel_order result that only asks a question", () => {
+    expect(outcome(view("cancel_order", { question: "Cancel order 42?" }))).toBe("");
+  });
+  it("shows nothing for a tool it does not know", () => {
+    expect(outcome(view("suggest_dishes", { dishes: [] }))).toBe("");
   });
 });

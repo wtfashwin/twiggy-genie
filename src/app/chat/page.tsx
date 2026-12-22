@@ -55,11 +55,11 @@ function Chat({ me }: { me: Me }) {
   const busy = status === "submitted" || status === "streaming";
   const [ideas, setIdeas] = useState<Suggestions>();
   useEffect(() => {
-    // Ideas follow the time of day: reload when the hour turns over or the tab is shown again.
+    // The server picks meal and weather itself; reload when the hour turns over or the tab is shown again.
     let hour = -1;
     const load = () => {
       hour = new Date().getHours();
-      void api<Suggestions>(`/api/suggestions?hour=${hour}`)
+      void api<Suggestions>("/api/suggestions")
         .then(setIdeas)
         .catch(() => undefined); // the chat works without ideas
     };
@@ -129,7 +129,10 @@ function Chat({ me }: { me: Me }) {
               <p className="mt-1 text-sm text-stone-500 text-pretty">
                 Genie only offers dishes that fit your profile, shows you a preview, and orders nothing until you say yes.
               </p>
-              <div className="mt-6 grid gap-2">
+              <p aria-live="polite" className="mt-6 mb-2 min-h-4 text-xs text-stone-500">
+                {ideas?.reason}
+              </p>
+              <div className="grid gap-2">
                 {chips(me, ideas).map((c) => (
                   <button key={c.text} onClick={() => send(c.text)} className="rounded-lg border border-stone-200 px-3 py-2 text-left text-sm text-stone-700 transition-colors hover:bg-stone-50">
                     {c.label}

@@ -1,7 +1,7 @@
 "use client";
 
-import { Badge, cn, inr } from "../ui";
-import { GUARDRAIL_CODES, toolError, type ToolView } from "./parts";
+import { Badge, cn } from "../ui";
+import { GUARDRAIL_CODES, outcome, toolError, type ToolView } from "./parts";
 
 function args(view: ToolView): string {
   const a = view.input;
@@ -20,34 +20,6 @@ function args(view: ToolView): string {
   if (a.reconfirmed) bits.push("reconfirmed");
   if (a.question) bits.push(`“${String(a.question)}”`);
   return bits.join(" · ");
-}
-
-function outcome(view: ToolView): string {
-  const data = view.result?.structuredContent;
-  if (!data) return "";
-  switch (view.name) {
-    case "search_restaurants": {
-      const results = (data.results as unknown[]) ?? [];
-      return results.length ? `${results.length} restaurant${results.length === 1 ? "" : "s"}` : String(data.no_match_reason ?? "no match");
-    }
-    case "get_menu":
-      return `${(data.dishes as unknown[])?.length ?? 0} dishes for you`;
-    case "add_to_cart":
-    case "update_cart_item":
-    case "view_cart":
-    case "clear_cart":
-      return `cart ${inr(Number(data.total_inr ?? 0))}`;
-    case "preview_order":
-      return `preview ${inr(Number(data.total_inr ?? 0))}`;
-    case "place_order":
-      return `order ${String(data.order_id)} placed`;
-    case "track_order":
-      return String(data.status ?? "");
-    case "cancel_order":
-      return `cancelled, refund ${inr(Number(data.refund_inr ?? 0))}`;
-    default:
-      return "";
-  }
 }
 
 /** One readable line per tool call; click to see the exact input and output. */

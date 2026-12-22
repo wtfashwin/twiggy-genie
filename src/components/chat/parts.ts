@@ -1,5 +1,7 @@
 import type { UIMessage } from "ai";
 
+import { inr } from "../ui";
+
 export interface McpResult {
   isError?: boolean;
   structuredContent?: Record<string, unknown>;
@@ -64,6 +66,35 @@ export const GUARDRAIL_CODES = new Set([
   "CONFIRMATION_USED",
   "RECONFIRMATION_REQUIRED",
 ]);
+
+/** Short result text for the trace line; empty for tools without one. */
+export function outcome(view: ToolView): string {
+  const data = view.result?.structuredContent;
+  if (!data) return "";
+  switch (view.name) {
+    case "search_restaurants": {
+      const results = (data.results as unknown[]) ?? [];
+      return results.length ? `${results.length} restaurant${results.length === 1 ? "" : "s"}` : String(data.no_match_reason ?? "no match");
+    }
+    case "get_menu":
+      return `${(data.dishes as unknown[])?.length ?? 0} dishes for you`;
+    case "add_to_cart":
+    case "update_cart_item":
+    case "view_cart":
+    case "clear_cart":
+      return `cart ${inr(Number(data.total_inr ?? 0))}`;
+    case "preview_order":
+      return `preview ${inr(Number(data.total_inr ?? 0))}`;
+    case "place_order":
+      return `order ${String(data.order_id)} placed`;
+    case "track_order":
+      return String(data.status ?? "");
+    case "cancel_order": // a result that only asks "are you sure?" has no refund yet
+      return typeof data.refund_inr === "number" ? `cancelled, refund ${inr(data.refund_inr)}` : "";
+    default:
+      return "";
+  }
+}
 
 export function textOf(message: UIMessage): string {
   return message.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join(" ");
