@@ -56,7 +56,7 @@ Every tool has typed input and output schemas. A failure inside a tool comes bac
 
 - **Restaurant descriptions.** They are third-party text and the way an injection would reach a model. The MCP output schemas omit `description` and `content_warning`, and every result is parsed through its schema, so no tool can return one (`OMIT_TEXT` in `src/server/mcp/server.ts`). REST and the web pages still show the cleaned text.
 - **Odd names.** At catalogue load, a restaurant or dish name longer than 60 characters, or with a character outside letters, digits, space and `' & . , ( ) - /`, is replaced by `Restaurant R###` or `Dish D####` and logged once (`safeName` in `src/core/sanitize.ts`, `cleanName` in `src/server/services/catalogue.ts`). A name that trips an injection pattern is replaced the same way.
-- **An address.** No tool takes or returns a free address; orders go to the profile address.
+- **An address in the model's view.** No tool takes an address; orders go to the profile address. `get_profile` returns the address line the user saved, as data, but Genie's prompt does not contain it and `diet.ts` drops it from tool results before they reach the model.
 
 ## Connect a real client
 
@@ -71,7 +71,7 @@ Sign up on the web app, open **Connect an AI** (`/connect`), and create a token.
 
 - **Profile rules everywhere.** Diet and allergens filter search and menus, and are re-checked at add, preview and place time.
 - **Untracked allergens.** An allergen outside the seven the dataset tracks (for example `mushroom`) is matched against dish names as a whole word, case-insensitive, with a simple plural, and with spaces, hyphens and underscores treated alike. A matching dish is hidden from search and menus, refused by `add_to_cart` and `update_cart_item` (when the quantity grows) with `ALLERGEN_CONFLICT`, and blocks `preview_order`. Dishes whose names do not say it can still contain the allergen, so `get_profile` and `preview_order` keep warning the user.
-- **No address in any tool.** Orders always go to the profile address, so injected "deliver to …" text has nothing to act on.
+- **No address parameter in any tool.** Orders always go to the profile address, so injected "deliver to …" text has nothing to act on.
 - **Injection removal at ingest.** Restaurant descriptions are cleaned when the data is loaded: 8 of the 120 contain instructions aimed at AI assistants, and those sentences are removed.
 - **Single-use confirmation.** `place_order` checks, in order:
   1. The confirmation exists for this user.
@@ -103,7 +103,16 @@ Settings go in `.env.local`. [`.env.example`](../.env.example) lists every one w
 | `ADMIN_KEY` | Turns on `POST /api/admin/stock` (see "Stock"). At least 16 characters. Unset: that route is 404. |
 | `HIGH_VALUE_THRESHOLD_INR`, `CONFIRMATION_TTL_SECONDS` | Second-confirmation threshold (default 2000) and preview lifetime (default 600). |
 | `SIM_SECONDS_PER_MINUTE` | Simulator speed. Default 6: a 40-minute delivery takes 4 real minutes. |
-| `RATE_LIMIT_*` | Per IP, user and token limits as `count/window`, e.g. `240/1m`. Defaults: signup 10/1m per IP, login 30/1m per IP and 10/10m per email, eval token 120/1m per IP, admin 30/1m per IP (`RATE_LIMIT_ADMIN_IP`), MCP 240/1m per token, chat 40/10m per user and 1500/1h in total, search index 30/1m per user (`RATE_LIMIT_SEARCH_INDEX_USER`). |
+| `RATE_LIMIT_*` | Per IP, user and token limits as `count/window`, e.g. `240/1m`. Defaults: signup 10/1m per IP, login 30/1m per IP and 10/10m per email, eval token 120/1m per IP, admin 30/1m per IP (`RATE_LIMIT_ADMIN_IP`), MCP 240/1m per token, chat 40/10m per user and 1500/1h in total, search index 30/1m per user (`RATE_LIMIT_SEARCH_INDEX_USER`), place search 10/1m per user and 60/1m in total, location check 30/1m per user, sign-up 5/1h per email, password change 5/1h per user, log out everywhere 10/1h per user. Names and details are in "Security". |
+| `BOT_CHECK` | `auto` (default), `on` or `off`. Whether sign-up and login ask Vercel BotID if the caller is a person. `auto` means on only when `VERCEL` is exactly `1`. A bad value stops the boot. See "Security". |
+| `H3_CELL_RES` | Default 8, allowed 6 to 9. The H3 resolution of the cell stored on a profile (about 0.9 km across). |
+| `H3_POD_RES` | Default 7, allowed 5 to 9, and not finer than `H3_CELL_RES`. The coarser resolution of a pod. |
+| `GEOCODER_URL` | Default `https://photon.komoot.io/api/`. Place search goes to this https address through our server. `off` turns place search off. An empty value means the default. |
+| `GEOCODER_USER_AGENT` | Default `twiggy-genie`. Sent with every place search. Keep it generic. |
+| `GEOCODER_TIMEOUT_MS` | Default 2500 (200 to 10000). How long one place search may take. |
+| `GEOCODER_CACHE_TTL_S`, `GEOCODER_NEG_CACHE_TTL_S` | Default 86400 and 600. How long a place search answer, and an empty answer, is remembered. A provider failure is never remembered. |
+| `EMAIL_DNS_TIMEOUT_MS` | Default 1500 (100 to 10000). How long sign-up waits for the mail-server check before letting the address through. |
+| `EMAIL_DNS_CACHE_TTL_S`, `EMAIL_DNS_CACHE_MAX` | Default 3600 and 1000. How long a definite mail-server answer is remembered, and for how many domains. A timeout or server error is never remembered. |
 
 `DATABASE_URL` is checked at boot (`src/server/config.ts`). When set, it must parse as a URL starting with `postgres://`, `postgresql://` or `pglite://`. On Vercel (`VERCEL` set) it is required and must be `postgres` or `postgresql`, because PGlite cannot persist on serverless. The error names `DATABASE_URL` and never prints its value, which holds the password. The first config load logs one warning if a Postgres host has no `-pooler` in its name (Neon's direct host runs out of connections under serverless fan-out).
 
@@ -117,6 +126,110 @@ Settings go in `.env.local`. [`.env.example`](../.env.example) lists every one w
 - **HSTS.** Every path sends `Strict-Transport-Security: max-age=63072000; includeSubDomains` (`next.config.ts`). There is no Content-Security-Policy: Next.js injects inline scripts, so a safe policy needs per-request nonces, which are not built.
 - **CORS.** Only `/mcp` sends CORS headers: any origin (`*`), methods `GET, POST, DELETE, OPTIONS`, and exposed headers `mcp-session-id`, `mcp-protocol-version`, `www-authenticate` and `retry-after`. That is safe because `/mcp` takes a bearer token, never cookies. The REST routes send no CORS headers, so browsers keep them same-origin.
 - **Logging.** `tool_calls.args` stores raw tool arguments. No current tool takes a token, password, email or address as input, and the bearer token is never logged (the row holds the user id and the token's id). A future tool with such an argument would need redaction first.
+
+## Accounts and profile API
+
+All of these are web routes under `/api`. A "session" route needs the web session cookie and refuses an API token with 403 `FORBIDDEN`. Errors are JSON `{ "error": { "code", "message", "hint"? } }`. These routes send `Cache-Control: no-store`: `/api/auth/*`, `/api/profile` and `/api/me`.
+
+**`POST /api/auth/signup`** (no login needed). Body: `email`, `password`, optional `name`, optional `profile`.
+- `email` is trimmed and lower-cased, at most 254 characters (local part at most 64). `password` is 8 to 200 characters (`PASSWORD_MIN_LENGTH`, `PASSWORD_MAX_LENGTH`). `name` is 1 to 60 characters.
+- Without `profile` the account starts with no food rules: diet `nonveg`, no allergies, no budget, Bengaluru city centre, `food_set` false. The web page then opens `/profile?welcome=1`.
+- With `profile` (`diet`, `city`, and optionally `allergens`, `budget`, `location`, `address_line`, same rules as the profile save below) `food_set` is true.
+- Answer: 201 `{ "user_id" }` and the session cookie. A duplicate email is 400 `INVALID_INPUT` ("An account with this email already exists. Log in instead.").
+- Checks run in this order: bot check, per-IP limit, body validation, per-email limit, email domain check, then the insert (user, profile and cart in one transaction). See "Security".
+
+**`POST /api/auth/login`**. Body `email`, `password` (each at most 200 characters). 200 `{ "user_id" }` and the cookie. A wrong email or password is 401 `UNAUTHORIZED` with one message ("Wrong email or password. Check both and try again, or sign up if you are new."). An unknown email takes as long as a wrong password and gets the same answer.
+
+**`GET /api/profile`** and **`GET /api/me`** (session or token). The profile view includes `food_set` (boolean), `diet`, `allergens` (tracked), `untracked_allergens`, `budget_inr`, `city`, and `deliver_to` with `label`, `city`, `address_line` and `pod`. `pod` holds `cell`, `restaurants_in_reach` (open or not), `nearest_restaurant` and `fastest_eta_min` (quickest single dish from an open restaurant). Omitted values are left out, never `null`.
+
+**`PUT /api/profile`** (session). Allowed keys: `diet`, `allergens`, `city`, `budget`, `location`, `address_line`. All are optional, and a key you leave out keeps its saved value. Any other key is 400 `INVALID_INPUT` naming the field (`Unknown field "allergies". ...`). The answer is the new profile view.
+- **Food.** A save that carries `diet` or `allergens` counts as a food save. A save with neither (a place-only or budget-only save) changes no food and does not set `food_set_at`. With `allergens` and no `diet`, the saved diet stays. With `diet` and no `allergens`, allergies are cleared. The first food save sets `food_set_at`; later saves keep that first time.
+- **Allergies.** `allergens` takes tracked ids and any other words together. The seven the menu data tags (`peanut`, `tree_nut`, `dairy`, `gluten`, `soy`, `egg`, `shellfish`, plus common spellings such as `peanuts` or `prawn`) go to `allergens`. Every other word goes to `untracked_allergens` and is matched against dish names only. More than 10 custom words (`CUSTOM_ALLERGENS_MAX`) or one longer than 30 letters (`CUSTOM_ALLERGEN_MAX_LENGTH`) is 400 `INVALID_INPUT`. The caps do not apply to `/api/eval/token`.
+- **Budget.** A whole number from 1 to 1,000,000 rupees, or `null` or empty to clear it. Anything else is 400 `INVALID_INPUT`. Leaving `budget` out keeps the saved one.
+- **Place.** `location` is one of `{ "source": "centre" }`, `{ "source": "gps", lat, lng }`, `{ "source": "pasted", lat, lng }` or `{ "source": "search", lat, lng, label }`. A point must be within `DELIVERY_RADIUS_KM` of some restaurant, or the answer is 422 `OUT_OF_DELIVERY_AREA` with `details.nearest_city` and `details.distance_km`. Opening hours play no part. The city of the nearest restaurant in reach wins over `city`. Labels are `Current location, <city>` (GPS), `Pinned location, <city>` (pasted) or the picked place name, cleaned of control characters. With no `location`, a save in the same city keeps the saved point; a new city moves to that city's centre. `address_line` is at most 200 characters; leaving it out keeps the saved line and an empty one clears it. Coordinates are rounded to 5 decimals.
+- Reading and writing the row happen in one transaction with a row lock, so two saves at once apply one after the other. A missing profile row is 409 `PROFILE_MISSING`.
+
+**`POST /api/location/search`** (session). Body `{ "q", "city" }`: `q` is 3 to 80 characters, `city` is one of the six cities. Answer 200 `{ "results": [{ label, lat, lng }], "attribution", "provider_ok" }`, at most 5 results. If the provider fails or place search is off, the answer is still 200 with an empty list and `provider_ok: false`. 400 `INVALID_INPUT` for a bad body or unknown city, 429 `RATE_LIMITED` over a limit.
+
+**`POST /api/location/resolve`** (session). Body `{ "lat", "lng" }`. It answers from memory, with no database and no outside call: `{ "serviceable": true, city, restaurants_in_reach, nearest_restaurant?, fastest_eta_min? }`, or `{ "serviceable": false, nearest_city, distance_km }`. It is a POST so coordinates stay out of URLs and logs.
+
+**`POST /api/auth/password`** (session). Body `current_password`, `new_password` (8 to 200 characters). 204 on success. The current session stays; every other session of the user is deleted in the same transaction as the new hash. A wrong current password is 400 `WRONG_PASSWORD`. A new password equal to the current one is 400 `INVALID_INPUT`.
+
+**`POST /api/auth/logout-all`** (session). Deletes every web session of the user and clears the cookie. Answer 200 `{ "ok": true, "api_tokens_kept": true }`. API tokens stay valid; revoke them on the tokens page.
+
+New error codes since the first version:
+
+| Code | HTTP | When |
+|---|---|---|
+| `WRONG_PASSWORD` | 400 | The current password on `/api/auth/password` is wrong. |
+| `BOT_DETECTED` | 403 | BotID says the caller is not a person (sign-up and login only). |
+
+Codes these routes also use: `INVALID_INPUT` 400, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `RATE_LIMITED` 429 (with `Retry-After`), `PAYLOAD_TOO_LARGE` 413, `PROFILE_MISSING` 409, `OUT_OF_DELIVERY_AREA` 422.
+
+`POST /api/eval/token` and `/mcp` work as before. `/api/me`, `GET /api/profile` and MCP `get_profile` only gained `food_set`, `address_line` and `pod`.
+
+## Data model: accounts and location
+
+`profiles` gained three columns (migrations 0003 and 0005):
+
+| Column | Meaning |
+|---|---|
+| `address_line` | Optional "flat, street or landmark" typed by the user. 1 to 200 characters, cleaned of control characters. |
+| `h3_cell` | The H3 cell of `lat`, `lng` at `H3_CELL_RES` (default 8, about 0.9 km across: a neighbourhood, not a house). Null only for a row from before migration 0003 until `pnpm db:setup` fills it; reads compute it from the coordinates, so they never wait. |
+| `food_set_at` | Null until the user first saves diet or allergies, then the time of that first save. While null, diet means no restriction and allergies mean none, and the app says so. Accounts that existed when migration 0005 ran, and test users from `/api/eval/token`, count as set. |
+
+Untracked allergens (`untracked_allergens`, an older column) hold the words the menu data does not tag. They have no CHECK, because any word is allowed. The server matches them against dish names only.
+
+**Pods.** A pod is the parent of a res-8 cell at `H3_POD_RES` (default 7). `src/core/pods.ts` groups the restaurants by pod once, on first use after the catalogue loads. To find the restaurants in reach, it reads every pod in a disk around the point, sized from the delivery radius and the smallest H3 cell (469 pods at 15 km and res 7), then ranks by exact distance. The result always equals a full scan. With 120 restaurants this is not faster than a scan. It gives each profile a pod id and a way to scale.
+
+**CHECK constraints** (a violation fails the write):
+
+| Name | Rule |
+|---|---|
+| `users_email_lower_chk` | email is null or lower-case |
+| `profiles_budget_chk` | `budget_inr` is null or 1 to 1,000,000 |
+| `profiles_lat_chk`, `profiles_lng_chk` | latitude -90 to 90, longitude -180 to 180 |
+| `profiles_addr_line_chk` | `address_line` is null or 1 to 200 characters |
+| `profiles_h3_chk` | `h3_cell` is null or 15 lower-case hex characters |
+| `profiles_diet_chk` | `diet` is `veg`, `eggetarian`, `jain` or `nonveg` |
+| `profiles_city_chk`, `restaurants_city_chk` | city is one of the six cities |
+| `profiles_allergens_chk`, `dishes_allergens_chk` | `allergens` only holds the seven tracked ids |
+| `restaurants_cuisine_chk` | cuisine is one of the eight cuisines |
+| `dishes_veg_type_chk` | `veg_type` is `veg`, `egg` or `nonveg` |
+
+The literals come from the same constants the code uses, and a test keeps them equal (`tests/integration/schema.test.ts`). There is no `orders.status` column: status is worked out from the schedule, so no constraint exists for it. Indexes added: `profiles_h3_idx`, `api_tokens_expires_idx`.
+
+Migrations: 0003 `profile_location_and_checks` (lower-cases emails, sets out-of-range budgets to null, clamps coordinates, adds the columns and the first seven CHECKs), 0004 `api_tokens_expires`, 0005 `profile_food_set_at`, 0006 `enum_value_checks` (the last six CHECKs). 0006 fails loudly if a row already breaks one.
+
+## Security
+
+**Sessions.** A session id is random, stored only as a SHA-256 hash, and lasts `SESSION_TTL_DAYS` (default 30). The cookie `twiggy_session` is `HttpOnly`, `SameSite=Lax` and `Secure` in production. The cleared cookie has the same attributes. Passwords use Argon2id with the library defaults. Every cookie write must come from our own origin (see "Limits and HTTP hardening"). Every per-user query takes the user id from the session or token, never from the request.
+
+**Rate limits** (all `count/window`, set in `.env.local`):
+
+| Setting | Default | Counts |
+|---|---|---|
+| `RATE_LIMIT_SIGNUP_IP` | 10/1m | sign-ups per IP |
+| `RATE_LIMIT_SIGNUP_EMAIL` | 5/1h | sign-ups per normalised email, from any IP |
+| `RATE_LIMIT_LOGIN_IP`, `RATE_LIMIT_LOGIN_EMAIL` | 30/1m, 10/10m | see "Limits and HTTP hardening" |
+| `RATE_LIMIT_PASSWORD_CHANGE_USER` | 5/1h | every attempt that passes input validation, right or wrong |
+| `RATE_LIMIT_LOGOUT_ALL_USER` | 10/1h | log out everywhere, per user |
+| `RATE_LIMIT_LOCATION_SEARCH_USER` | 10/1m | valid place searches, per user |
+| `RATE_LIMIT_LOCATION_SEARCH_GLOBAL` | 60/1m | place searches that need a provider call. Cached answers do not count. |
+| `RATE_LIMIT_LOCATION_RESOLVE` | 30/1m | location checks, per user |
+
+Trade-offs, accepted: sign-up keeps its "already registered" message, because the free setup has no way to send a neutral email. The per-email limit caps guessing at one address, but someone who sends 5 sign-ups for an address blocks its real owner for up to an hour. The password-change limit is per user, so a stolen session can block the owner from changing the password for an hour. It is also what caps guesses at the current password.
+
+**Email checks at sign-up.** In order: length and syntax (RFC 5321 limits; message "Enter a valid email address, like name@example.com."); a domain on the vendored list of throwaway inboxes (`src/server/data/disposable-domains.ts`, CC0, pinned by hash; its header says how to update it) gives "Use an email address you keep. Temporary inboxes are not allowed."; a domain with no mail server gives "We could not find a mail server for <domain>. Check the spelling." The mail-server check asks DNS for MX records, then A and AAAA, and treats a null MX as no mail. A timeout (`EMAIL_DNS_TIMEOUT_MS`) or a DNS server error lets the sign-up through and is not cached. A domain close to a big provider (`gmial.com`) gets a "Did you mean name@gmail.com?" hint, with `details.domain` and `details.suggestion`; the sign-up page offers a one-tap fix. `email.com`, `mail.co` and `aim.com` are never hinted (`REAL_NEAR_MISS_DOMAINS` in `src/core/email.ts`). Login never says whether an account exists.
+
+**Bot check (Vercel BotID, Basic).** `POST /api/auth/signup` and `POST /api/auth/login` call BotID first, before any rate limit, so a bot never spends a real person's limits. A bot gets 403 `BOT_DETECTED`: "We could not confirm you are a person. Reload the page and try again." Nothing else is checked: never `/mcp`, `/api/eval/token`, `/api/health`, cron or any other route, and tests prove it. `BOT_CHECK=auto` turns the check on only when `VERCEL` is exactly `1`, so local and Docker runs never load BotID; `on` forces it and `off` disables it. BotID Basic is free on the Hobby plan. Deep Analysis is paid, and the code never enables it (`checkBotId()` is called with no options). If BotID itself fails, the request goes through (rate limits still apply) and one `bot check failed, letting the request through` warning is logged: watch for it in Vercel logs. After the first deploy, confirm Basic mode with one real and one scripted sign-up.
+
+## Privacy
+
+- **GPS and pasted coordinates** go to Twiggy only. They are stored as coordinates rounded to 5 decimals plus the res-8 cell. Coordinates and the address line are never logged.
+- **Place search** sends the typed text, the city's bounding box and the generic user agent to Photon (OpenStreetMap data) through our server, one request per submit. Nothing else leaves.
+- **The address line** shows in the app and in REST and MCP output. It is not in Genie's prompt and is removed from tool results before they reach the model. The picked place name is in the prompt as the "Delivers to" label, cleaned of control characters and cut at 80 characters.
+- **Analytics.** Vercel Web Analytics loads only on Vercel (`VERCEL=1`). Vercel describes it as cookieless. Before an event is sent, the query string and hash are removed from the address, and path parts that look like ids (`ord_...`, UUIDs, digits) become `[id]`, so search text and order ids never leave. Route names with an underscore, such as `sign_up`, would be mistaken for ids: use hyphens.
 
 ## Genie turns
 
@@ -204,16 +317,22 @@ The dataset README says "Delivery ETA = `prep_minutes` + travel time" and "Resta
 
 ## Operations
 
-`GET /api/health` checks the database and the catalogue. `vercel.json` runs `GET /api/cron/cleanup` daily; it deletes expired sessions, confirmations, rate-limit windows, old tool logs and old test users in bounded batches.
+`GET /api/health` checks the database and the catalogue. `vercel.json` runs `GET /api/cron/cleanup` daily; it deletes expired sessions, expired API tokens, confirmations, rate-limit windows, old tool logs and old test users in bounded batches.
 
 ## Deploy (Vercel and Neon)
 
 1. Import the GitHub repo in Vercel. The defaults for Next.js are right.
 2. Add Neon to the project from the Vercel Marketplace (Storage). The app reads `DATABASE_URL`, which must be the pooled connection string; the integration also provides an unpooled one (check the names under the project's environment variables). Put the database and the Vercel functions in the same region, near your users: every statement is a round trip.
 3. Add the production variables in Vercel: one model key (`MODEL_ID` is optional; without it Genie uses the first provider with a key), `EVAL_RUNNER_KEY`, which lets test users from `/api/eval/token` use Genie, and `CRON_SECRET`, which Vercel sends with the daily cleanup call. For the two secrets, `openssl rand -hex 24` each.
-4. Set up the database once from your machine, as the database owner: `DATABASE_URL=<unpooled URL> pnpm db:setup`. It migrates, seeds the catalogue and sets the statement timeout. Run it again after a schema change.
+4. Set up the database once from your machine, as the database owner: `DATABASE_URL=<unpooled URL> pnpm db:setup`. It migrates, seeds the catalogue, fills `profiles.h3_cell` for old rows and sets the statement timeout. Run it again after a schema change. Only PGlite migrates by itself; Neon and Docker need this command. A database that still has migrations 0000 to 0002 gets 0003 to 0006 from it. Before the first run on a shared database, run these checks. Each must return no rows or 0, or a migration stops:
+   - `select lower(email), count(*) from users group by 1 having count(*) > 1;` (0003 lower-cases emails; two that differ only in case would collide.)
+   - `select count(*) from profiles where diet not in ('veg','eggetarian','jain','nonveg');` (0003 adds `profiles_diet_chk`; no automatic fix.)
+   - `select count(*) from profiles where city not in ('Bengaluru','Mumbai','Delhi','Hyderabad','Chennai','Pune') or not (allergens <@ array['peanut','tree_nut','dairy','gluten','soy','egg','shellfish']::text[]);`
+   - `select count(*) from restaurants where city not in ('Bengaluru','Mumbai','Delhi','Hyderabad','Chennai','Pune') or cuisine not in ('Biryani','Chinese','Desserts','Healthy','North Indian','Seafood','South Indian','Street Food');`
+   - `select count(*) from dishes where veg_type not in ('veg','egg','nonveg') or not (allergens <@ array['peanut','tree_nut','dairy','gluten','soy','egg','shellfish']::text[]);` (the last three are for 0006.)
 5. Deploy (push to `main`), then check it: `pnpm smoke https://<domain>` prints 11 PASS lines and `GET /api/health` answers `"status":"ok"`.
-6. Give graders the production domain, not a generated deployment URL: Vercel can put those behind a login (deployment protection).
+6. Bot check: `BOT_CHECK` defaults to `auto`, which turns BotID on in Vercel, so nothing needs setting. Set `BOT_CHECK=off` only to switch it off. Behind any proxy other than Vercel, set `TRUST_PROXY=1`, or every visitor shares one rate-limit bucket.
+7. Give graders the production domain, not a generated deployment URL: Vercel can put those behind a login (deployment protection).
 
 The live deployment is https://twig-brown.vercel.app. It runs on Vercel's Hobby plan with functions in Singapore (`sin1` in `vercel.json`), next to a Neon database on the Free plan in the same region; Neon on Vercel offers no Indian region. It costs nothing: Neon Free gives 1 GB and 100 compute hours a month per project and suspends the compute after 5 idle minutes, and Groq's free tier gives 100 requests a day per model. It was deployed with the Vercel CLI from a clean checkout (`vercel deploy --prod`) rather than from GitHub, and on 2026-12-22 `pnpm smoke https://twig-brown.vercel.app` printed 11 PASS lines and the MCP Inspector CLI listed and called the tools.
 
@@ -257,7 +376,7 @@ pnpm db:local:up     # Docker database (also db:local:setup, db:local:down, db:l
 pnpm rubric          # maps every scored item of the brief to the tests that prove it: docs/RUBRIC.md
 pnpm smoke <url>     # end-to-end check of a running server with the v1 MCP SDK client
 pnpm bench <url> [rounds] [clients]   # per-tool latency and tool calls/s of a running server; scripts/scale-volume.sql loads 100,000-user volume
-pnpm latency <url> [samples]          # warm latency of every MCP tool, REST endpoint and page (creates users and orders)
+pnpm latency <url> [samples]          # warm latency of every MCP tool, REST endpoint and page (creates users and orders). Run it on a local server or one with BOT_CHECK=off: it signs up and logs in through /api/auth/signup and /api/auth/login, so BotID on a Vercel deploy refuses it with 403 BOT_DETECTED. Its test addresses use example.com, which has a null MX record, so the sign-up email check also refuses them with 400 `INVALID_INPUT` whenever DNS answers: the script needs a real mail domain before it runs
 pnpm eval            # Genie on the 40 sample intents against a running server
 pnpm eval --agent bare --model openrouter:<model>   # a generic agent on /mcp, like a third-party client
 ```

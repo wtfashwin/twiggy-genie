@@ -27,6 +27,7 @@ The server enforces these rules in code, so a prompt cannot undo them:
 2. Set up the local database: `pnpm db:setup`
 3. Start the app: `pnpm dev`
 4. Open http://localhost:3000
+5. Sign up with your email and a password (a name is optional). The profile page opens next. Set your diet, allergies, budget and delivery place there. The browser asks for your location only if you tap "Use my current location".
 
 With Docker instead: `pnpm db:local:up`, `pnpm db:local:setup`, then `DATABASE_URL=postgres://twiggy:twiggy@127.0.0.1:5433/twiggy pnpm dev`. The whole app can run in Docker too; see the Docker section of [docs/REFERENCE.md](docs/REFERENCE.md).
 
@@ -95,4 +96,5 @@ _No scenario run recorded yet._
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it is built.
 - [docs/RUBRIC.md](docs/RUBRIC.md): which test proves each scored item.
-- [docs/REFERENCE.md](docs/REFERENCE.md): tools, settings, limits and other detail.
+- [docs/REFERENCE.md](docs/REFERENCE.md): tools, settings, limits, the accounts and profile API, security and privacy.
+- [docs/specs/M1.md](docs/specs/M1.md): what the accounts and profile milestone built, and the test behind each check.

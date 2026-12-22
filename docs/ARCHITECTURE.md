@@ -33,7 +33,11 @@ flowchart LR
 
 **Live tracking.** `GET /api/orders/:id/events` streams status over Server-Sent Events. Status comes from a schedule fixed when the order is placed, so the stream computes it from the clock: it sleeps until the next simulated minute, waking at least every `TRACKING_RECHECK_SECONDS` (default 5). It re-reads the order row on those wake-ups only while a cancellation is still possible, so a cancellation made elsewhere appears within that interval. It closes before the function time limit; the browser reconnects on its own.
 
-**Delivery address.** The user sets it at signup or on the profile page, choosing a locality preset in their city. Only a web session can change it: an API token gets 403 there, and no MCP tool accepts an address. The address is part of the preview fingerprint, so changing it voids open previews, and each order stores a snapshot of the address it was placed with.
+**Sign-up.** The page sends name (optional), email and password to `POST /api/auth/signup`. The route runs these steps in order: the bot check (Vercel BotID Basic, only on Vercel, only on sign-up and login), the per-IP limit, input validation, the per-email limit, the email check, then one transaction that creates the user, profile, cart and session. The email check refuses a throwaway domain from a vendored list, then asks DNS whether the domain can receive mail. A DNS timeout or error lets the address through. `/mcp` and `/api/eval/token` never go through the bot check. The new account lands on `/profile?welcome=1`.
+
+**Food set.** `profiles.food_set_at` is null until the user first saves diet or allergies. Until then the profile reads as no restriction (diet `nonveg`, no allergies) and the app says food is not set instead of showing a guess. Existing accounts and test users count as set, so Genie's rules and the grader contract are unchanged.
+
+**Delivery address and pods.** The user sets it on the profile page with one of four sources: the city centre (the default), the browser's GPS (asked only when the user taps the button), pasted coordinates, or a place found by typed search. Search goes through our server to Photon and sends only the typed text and the city's box. A point must lie within `DELIVERY_RADIUS_KM` of a restaurant, or the save fails with 422. The profile stores the point rounded to 5 decimals and its H3 cell at res 8 (about a neighbourhood). Restaurants are grouped by pod, the res-7 parent of a cell (`src/core/pods.ts`). "Which restaurants deliver here" reads the pods in a disk around the point and ranks by exact distance, so the answer equals a full scan. Only a web session can change the address: an API token gets 403 there, and no MCP tool accepts an address. The address is part of the preview fingerprint, so changing it voids open previews, and each order stores a snapshot of the address it was placed with.
 
 ## Confirmation state machine
 
@@ -95,7 +99,7 @@ ETA everywhere is the longest prep time in the cart plus `ceil(distance_km × TR
 
 | Table | Holds | Notes |
 |---|---|---|
-| `users`, `profiles` | Account; diet, allergens, budget, city, address | Test users from `/api/eval/token` are flagged `is_eval` and removed after `RETENTION_EVAL_USERS_DAYS`. |
+| `users`, `profiles` | Account; diet, allergens, budget, city, address, H3 cell, `food_set_at` | Test users from `/api/eval/token` are flagged `is_eval` and removed after `RETENTION_EVAL_USERS_DAYS`. |
 | `sessions`, `api_tokens` | Web sessions and MCP tokens | Only SHA-256 hashes are stored. |
 | `restaurants`, `dishes` | The dataset | Raw and cleaned descriptions both kept. Ids kept verbatim (`R001`, `D0001`). |
 | `sold_out_dishes` | Dishes that ran out | Operational state kept apart from the seeded catalogue; read per request, never cached. Set through `POST /api/admin/stock`. |
