@@ -37,6 +37,15 @@ describe("/mcp route", () => {
     expect(await small.text()).toBe("10");
   });
 
+  it("serves a request the platform Request constructor cannot copy, as it cannot copy Next's NextRequest", async () => {
+    const real = new Request("http://x/mcp", { method: "POST", headers: { authorization: "Bearer tw_x" }, body: "{}" });
+    // Request.prototype is in its chain, so new Request(foreign) tries to read its private state and throws, like a NextRequest at run time.
+    const foreign = Object.create(Request.prototype, { url: { value: real.url }, method: { value: real.method }, headers: { value: real.headers }, body: { value: real.body }, signal: { value: real.signal } }) as Request;
+    const res = await POST(foreign);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("2");
+  });
+
   it("exposes retry-after to browsers", () => {
     expect(OPTIONS().headers.get("access-control-expose-headers")).toContain("retry-after");
   });

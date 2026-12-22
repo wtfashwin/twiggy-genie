@@ -59,7 +59,10 @@ export function capBody(request: Request): { request: Request; tripped: () => bo
       },
     }),
   );
-  return { request: new Request(request, { body, duplex: "half" } as RequestInit), tripped: () => over };
+  // Rebuilt from its parts: new Request(request, init) throws on Next's NextRequest at run time
+  // ("Cannot read private member #state"), so every authenticated /mcp call would fail with 500.
+  const init = { method: request.method, headers: request.headers, body, signal: request.signal, duplex: "half" };
+  return { request: new Request(request.url, init as RequestInit), tripped: () => over };
 }
 
 /** Parses a JSON body of at most MAX_BODY_BYTES; a chunked body is counted as it streams in. */

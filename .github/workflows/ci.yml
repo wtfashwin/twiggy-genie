@@ -18,6 +18,14 @@ jobs:
       - name: docs/RUBRIC.md is current
         run: git diff --exit-code -- docs/RUBRIC.md
       - run: pnpm build
+      - name: The built server answers MCP end to end
+        # Unit tests build plain Requests; only the real Next runtime hands routes a NextRequest.
+        env:
+          DATABASE_URL: pglite://memory
+        run: |
+          pnpm start --port 3100 > server.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf -o /dev/null http://localhost:3100/api/health && break; sleep 2; done
+          pnpm smoke http://localhost:3100 || { tail -60 server.log; exit 1; }
   postgres:
     # The same tests on real Postgres through the production driver (node-postgres).
     runs-on: ubuntu-latest
