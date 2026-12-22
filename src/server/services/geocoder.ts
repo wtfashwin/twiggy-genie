@@ -82,7 +82,9 @@ function parse(body: unknown, query: PlaceQuery): Place[] {
     return [{ rank, place: { label: cleanLabel(parts.join(", ")), lat, lng } }];
   });
   // Array.prototype.sort is stable, so Photon's own relevance order holds within a rank.
-  return found.sort((a, b) => a.rank - b.rank).slice(0, MAX_RESULTS).map((f) => f.place);
+  const sorted = found.sort((a, b) => a.rank - b.rank).map((f) => f.place);
+  const seen = new Set<string>();
+  return sorted.filter((p) => !seen.has(p.label.toLowerCase()) && seen.add(p.label.toLowerCase())).slice(0, MAX_RESULTS);
 }
 
 /**

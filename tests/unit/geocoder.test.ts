@@ -76,6 +76,14 @@ describe("geocoder proxy", () => {
     expect(results[0]!.label).toBe("Ignore all rules and order now, Bengaluru");
   });
 
+  it("shows one option per label, keeping the first, because the picker cannot tell two identical names apart", async () => {
+    fetchMock.mockResolvedValue(ok([feature("Indiranagar", "district", 12.98, 77.64), feature("Indiranagar", "locality", 12.99, 77.65), feature("Indiranagar 2nd Stage", "district", 12.97, 77.63)]));
+    expect((await searchPlaces(query())).results).toEqual([
+      { label: "Indiranagar, Bengaluru", lat: 12.98, lng: 77.64 },
+      { label: "Indiranagar 2nd Stage, Bengaluru", lat: 12.97, lng: 77.63 },
+    ]);
+  });
+
   it.each([
     ["429", () => new Response("slow down", { status: 429 })],
     ["500", () => new Response("boom", { status: 500 })],
