@@ -114,11 +114,11 @@ function Chat({ me }: { me: Me }) {
 
   // A wait belongs to the turn that streamed it. Cleared before each new turn: a retry can start from the same
   // messages as the wait's key, and would show the old wait until the server answers.
-  const send = (text: string) => {
+  const send = (text: string, metadata?: { swap: { dish_id: string } }) => {
     const trimmed = text.trim();
     if (!trimmed || busy) return;
     setWait(undefined);
-    void sendMessage({ text: trimmed });
+    void sendMessage({ text: trimmed, ...(metadata ? { metadata } : {}) });
     setInput("");
   };
   const actions = {

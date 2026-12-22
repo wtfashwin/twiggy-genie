@@ -14,23 +14,26 @@ import {
 } from "ai";
 import * as z from "zod";
 
-import type { OrderView } from "@/core/schemas";
+import { byRatingThenPrice, runnerUps, type Alternatives, type Choice } from "@/core/alternatives";
+import type { CartLine, OrderView, Preview, SearchHit } from "@/core/schemas";
+import type { SuggestedDish } from "@/core/suggest";
 import { getConfig } from "@/server/config";
 import { DomainError } from "@/server/errors";
 import { serveMcp } from "@/server/mcp/handler";
 import { viewCart } from "@/server/services/cart";
+import { getCatalogue } from "@/server/services/catalogue";
 import { getProfileView, listOrders } from "@/server/services/orders";
 
 import { isAffirmation } from "./affirm";
 import { DAILY_LIMIT_FALLBACK_SECONDS, requestsLeft, resolveChain, type ResolvedModel } from "./models";
 import { CONTEXT_TAG, genieInstructions, MAX_CHAT_MESSAGES, turnContext } from "./policy";
 import { compactTools, selectModelTools } from "./diet";
-import { awaitsYesFor, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, pendingCancelFor, type PendingPreview } from "./state";
+import { awaitsYesFor, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, offeredChoices, pendingCancelFor, swapRequest, type PendingPreview } from "./state";
 
 
 export interface TurnStats {
   modelId: string;
-  /** "gate" when code handled the turn (placing or cancelling a confirmed order) without calling the model. */
+  /** "gate" when code handled the turn (placing or cancelling a confirmed order, or swapping the previewed dish) without calling the model. */
   path: "gate" | "model";
   steps: number;
   usage?: LanguageModelUsage;
@@ -293,6 +296,87 @@ async function cancelConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClien
   writeText(writer, result.isError ? `I couldn't cancel the order: ${errorOf(result).message ?? "unknown error"}` : String(result.structuredContent?.message_for_user ?? "Order cancelled."));
 }
 
+const choiceOf = (d: SearchHit["matching_dishes"][number], restaurant: { id: string; name: string }): Choice => ({
+  dish_id: d.dish_id,
+  name: d.name,
+  restaurant_id: restaurant.id,
+  restaurant_name: restaurant.name,
+  price_inr: d.price_inr,
+  rating: d.rating,
+  eta_minutes: d.eta_minutes,
+  spice_level: d.spice_level,
+});
+
+/** Dishes this turn's successful searches and suggestions returned, from restaurants that can take an order now. */
+function candidatesFrom(results: ReadonlyArray<{ toolName: string; output: unknown }>): Choice[] {
+  const out: Choice[] = [];
+  for (const { toolName, output } of results) {
+    const { isError, structuredContent: data } = output as CallResult;
+    if (isError) continue;
+    if (toolName === "search_restaurants") {
+      for (const hit of (data?.results ?? []) as SearchHit[]) {
+        if (hit.can_order) out.push(...hit.matching_dishes.map((d) => choiceOf(d, { id: hit.restaurant_id, name: hit.name })));
+      }
+    } else if (toolName === "suggest_dishes") {
+      // Suggestions are orderable already; they name their restaurant on each dish.
+      out.push(...((data?.dishes ?? []) as SuggestedDish[]).map((d) => choiceOf(d, { id: d.restaurant_id, name: d.restaurant_name })));
+    }
+  }
+  return out;
+}
+
+/** The runner-ups to show under a preview of one dish. Several dishes in the cart leave nothing to swap, so none. */
+async function choicesFor(userId: string, preview: Preview, results: ReadonlyArray<{ toolName: string; output: unknown }>): Promise<Alternatives | undefined> {
+  const [line, ...others] = preview.items;
+  if (!line || others.length > 0) return undefined;
+  const options = runnerUps(candidatesFrom(results), line.dish_id, line.qty, (await viewCart(userId)).constraints);
+  return options.length > 0 ? { replaces: { dish_id: line.dish_id, name: line.name }, quantity: line.qty, options } : undefined;
+}
+
+/** The dish of a one-dish cart as a choice, so a swap can offer it again. The cart's ETA is that dish's ETA. */
+async function cartChoice(cart: { restaurant?: { restaurant_id: string; name: string }; eta?: { total_minutes: number } }, line: CartLine): Promise<Choice> {
+  const rating = (await getCatalogue()).dishes.get(line.dish_id)!.rating;
+  return { dish_id: line.dish_id, name: line.name, restaurant_id: cart.restaurant!.restaurant_id, restaurant_name: cart.restaurant!.name, price_inr: line.price_inr, rating, eta_minutes: cart.eta!.total_minutes, spice_level: line.spice_level };
+}
+
+/**
+ * The swap gate: the user tapped "Pick this instead" under the preview on screen. One add_to_cart with replace_cart does it in one
+ * transaction: a refusal (unsafe, closed, over a limit) rolls back, so the cart, its limits and the open confirmation stay as they were.
+ * Only a successful swap changes the cart, and then code previews it, so the yes gate has a new confirmation to answer.
+ */
+async function swapPreviewedDish(writer: UIMessageStreamWriter, mcp: MCPClient, userId: string, messages: UIMessage[], dishId: string, signal: AbortSignal): Promise<void> {
+  const before = await viewCart(userId);
+  const [line, ...others] = before.items;
+  writer.write({ type: "start-step" });
+  if (!line || others.length > 0) {
+    writer.write({ type: "finish-step" });
+    writeText(writer, "I can swap a dish only when the order has just one. Tell me what to change.");
+    return;
+  }
+  const offered = offeredChoices(messages);
+  const shown = offered?.replaces.dish_id === line.dish_id ? offered : undefined;
+  const swapped = await codeToolCall(writer, mcp, "add_to_cart", { dish_id: dishId, quantity: line.qty, replace_cart: true }, signal);
+  if (swapped.isError) {
+    writer.write({ type: "finish-step" });
+    writeText(writer, `I couldn't swap to that dish: ${errorOf(swapped).message ?? "unknown error"} Your order is unchanged.`);
+    // The tapped row stays out; the others are still good, and this message is now the newest one.
+    if (shown) writer.write({ type: "data-alternatives", data: { ...shown, options: shown.options.filter((o) => o.dish_id !== dishId) } });
+    return;
+  }
+  const preview = await codeToolCall(writer, mcp, "preview_order", {}, signal);
+  writer.write({ type: "finish-step" });
+  if (preview.isError) {
+    writeText(writer, `I couldn't prepare the order summary: ${errorOf(preview).message ?? "unknown error"}`);
+    return;
+  }
+  writeText(writer, String(preview.structuredContent?.message_for_user ?? ""));
+  const chosen = shown?.options.find((o) => o.dish_id === dishId);
+  if (shown && chosen) {
+    const options = [...shown.options.filter((o) => o !== chosen), await cartChoice(before, line)].sort(byRatingThenPrice);
+    writer.write({ type: "data-alternatives", data: { replaces: { dish_id: chosen.dish_id, name: chosen.name }, quantity: line.qty, options } satisfies Alternatives });
+  }
+}
+
 /** The model-path stats every turn has: which models served it, the last one, and what that one has left today. */
 function turnStats(model: ResolvedModel, steps: number): TurnStats {
   const modelId = model.chain?.served() ?? model.id;
@@ -313,11 +397,14 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
   const model = opts.model ?? (await resolveChain(opts.modelId));
   const pending = await loadPendingPreview(opts.userId);
   const yes = isAffirmation(lastUserText(messages));
-  const gated = Boolean(pending && yes && awaitsYesFor(messages, pending.confirmationId));
+  // A tap on "Pick this instead" is not a yes; with no preview on screen it goes to the model like any message.
+  const swapId = swapRequest(messages);
+  const swapping = Boolean(swapId && pending && awaitsYesFor(messages, pending.confirmationId));
+  const gated = !swapping && Boolean(pending && yes && awaitsYesFor(messages, pending.confirmationId));
   // "cancel" blocks a plain yes, but is natural when answering "Cancel order X?" ("yes, cancel it").
-  const cancelId = !gated && isAffirmation(lastUserText(messages).replace(/\bcancel\b/gi, "")) ? pendingCancelFor(messages) : undefined;
-  // The yes gate needs no model, so an empty quota must not block it.
-  const quotaWait = gated || cancelId ? undefined : model.chain?.exhaustedFor();
+  const cancelId = !swapping && !gated && isAffirmation(lastUserText(messages).replace(/\bcancel\b/gi, "")) ? pendingCancelFor(messages) : undefined;
+  // The code gates need no model, so an empty quota must not block them.
+  const quotaWait = swapping || gated || cancelId ? undefined : model.chain?.exhaustedFor();
   if (quotaWait !== undefined) {
     throw new DomainError("LLM_QUOTA_EXHAUSTED", "Genie's free model quota is used up for now.", { details: { retry_after_seconds: quotaWait } });
   }
@@ -331,8 +418,9 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
       const stopWaitStatus = model.chain?.onWait((seconds) => writer.write({ type: "data-wait", data: { seconds }, transient: true }));
       try {
         writer.write({ type: "start" });
-        if (gated || cancelId) {
-          if (cancelId) await cancelConfirmedOrder(writer, mcp, cancelId, signal);
+        if (swapping || gated || cancelId) {
+          if (swapping) await swapPreviewedDish(writer, mcp, opts.userId, messages, swapId!, signal);
+          else if (cancelId) await cancelConfirmedOrder(writer, mcp, cancelId, signal);
           else await placeConfirmedOrder(writer, mcp, pending!, signal);
           const stats: TurnStats = { modelId: model.id, path: "gate", steps: 0 };
           opts.onStats?.(stats);
@@ -421,7 +509,12 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
             // A model-written reply is the summary only when the model wrote one after its last tool call.
           } else if (appWritesReply || !steps.at(-1)!.text.trim()) preview = auto;
         }
-        if (preview) writeText(writer, String(preview.structuredContent?.message_for_user ?? ""));
+        if (preview) {
+          writeText(writer, String(preview.structuredContent?.message_for_user ?? ""));
+          // A part for the screen only: convertToModelMessages drops data parts, so the model never reads it.
+          const alternatives = await choicesFor(opts.userId, preview.structuredContent as unknown as Preview, steps.flatMap((s) => s.toolResults));
+          if (alternatives) writer.write({ type: "data-alternatives", data: alternatives });
+        }
         const cancel = cancelOf(steps.at(-1)!);
         if (cancel) writeText(writer, String(cancel.structuredContent?.message_for_user ?? errorOf(cancel).message ?? "I couldn't find that order."));
         const costs = steps.map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost);

@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 
+import type { Alternatives } from "@/core/alternatives";
 import { isAffirmation } from "@/server/agent/affirm";
 import { MAX_CHAT_MESSAGES } from "@/server/agent/policy";
 
@@ -53,8 +54,8 @@ export function chatRequest(o: { body: object | undefined; id: string; messages:
   return { body: { ...o.body, id: o.id, messages: o.messages.slice(-MAX_CHAT_MESSAGES), trigger: o.trigger, messageId: o.messageId } };
 }
 
-/** The wait status the server streams as a transient part; it never enters the message history. */
-export type ChatMessage = UIMessage<unknown, { wait: { seconds: number } }>;
+/** The wait status the server streams as a transient part (it never enters the message history), and the swap choices under a preview. */
+export type ChatMessage = UIMessage<unknown, { wait: { seconds: number }; alternatives: Alternatives }>;
 
 /** Changes whenever the newest message gains or advances a part, so a status shown before it can tell output has resumed. */
 export function outputKey(messages: UIMessage[]): string {

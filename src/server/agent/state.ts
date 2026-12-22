@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import type { UIMessage } from "ai";
 
+import { AlternativesSchema, type Alternatives } from "@/core/alternatives";
 import { getDb } from "@/server/db/client";
 import { carts, confirmations } from "@/server/db/schema";
 
@@ -30,6 +31,8 @@ export async function loadPendingPreview(userId: string): Promise<PendingPreview
 
 interface ToolPartView {
   toolName: string;
+  /** Called by Twiggy's code (a gate), not by the model. */
+  byApp: boolean;
   input: Record<string, unknown> | undefined;
   output: { isError?: boolean; structuredContent?: Record<string, unknown> } | undefined;
 }
@@ -43,6 +46,7 @@ export function toolParts(message: UIMessage): ToolPartView[] {
     if (!toolName) continue;
     out.push({
       toolName,
+      byApp: String(part.toolCallId).startsWith("code-"),
       input: part.input as ToolPartView["input"],
       output: part.output as ToolPartView["output"],
     });
@@ -60,15 +64,38 @@ export function lastUserText(messages: readonly UIMessage[]): string {
     .trim();
 }
 
+/** A swap that code refused: its add_to_cart failed and nothing changed, so the preview before it is still the one on screen. */
+const refusedSwap = (message: UIMessage) => toolParts(message).some((p) => p.byApp && p.toolName === "add_to_cart" && p.output?.isError);
+
+/** The assistant message whose preview the user is looking at: the newest one, not counting refused swaps. */
+function previewOnScreen(messages: readonly UIMessage[]): UIMessage | undefined {
+  return messages.findLast((m) => m.role === "assistant" && !refusedSwap(m));
+}
+
 /** True when the latest assistant message showed this preview, or asked to re-confirm it, so a "yes" answers it. */
 export function awaitsYesFor(messages: readonly UIMessage[], confirmationId: string): boolean {
-  const last = [...messages].reverse().find((m) => m.role === "assistant");
+  const last = previewOnScreen(messages);
   if (!last) return false;
   return toolParts(last).some(
     (p) =>
       (p.toolName === "preview_order" && p.output?.structuredContent?.confirmation_id === confirmationId) ||
       (p.toolName === "place_order" && p.input?.confirmation_id === confirmationId),
   );
+}
+
+/** The dish the user tapped "Pick this instead" for. It rides in the message metadata, not the text, so typing "swap to X" never counts. */
+export function swapRequest(messages: readonly UIMessage[]): string | undefined {
+  const last = messages.findLast((m) => m.role === "user");
+  const id = (last?.metadata as { swap?: { dish_id?: unknown } } | undefined)?.swap?.dish_id;
+  return typeof id === "string" && id.trim() && id.length <= 40 ? id.trim().toUpperCase() : undefined;
+}
+
+/** The choices the latest assistant message offered, when it offered any. Client-sent, so it is checked and used for display only. */
+export function offeredChoices(messages: readonly UIMessage[]): Alternatives | undefined {
+  const last = messages.findLast((m) => m.role === "assistant");
+  const part = last?.parts.find((p) => p.type === "data-alternatives") as { data?: unknown } | undefined;
+  const parsed = AlternativesSchema.safeParse(part?.data);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** Status of a cancel_order result that only asks the user; nothing is cancelled yet. */

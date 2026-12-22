@@ -1,7 +1,8 @@
-import { readUIMessageStream, simulateReadableStream, type UIMessage, type UIMessageChunk } from "ai";
+import { createUIMessageStreamResponse, readUIMessageStream, simulateReadableStream, type UIMessage, type UIMessageChunk } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import type { Alternatives } from "@/core/alternatives";
 import { GUARDRAIL_CODES, toolError, toolView } from "@/components/chat/parts";
 import { genieTurn } from "@/server/agent/genie";
 import { awaitsYesFor, pendingCancelFor } from "@/server/agent/state";
@@ -9,6 +10,7 @@ import type { ResolvedModel } from "@/server/agent/models";
 import { getCatalogue } from "@/server/services/catalogue";
 import { verifyApiToken } from "@/server/services/tokens";
 
+import { genieSession } from "../../evals/drivers";
 import { connect, expectError, expectOk, mintToken, setupDb } from "./helpers";
 
 type StreamPart = Awaited<ReturnType<MockLanguageModelV4["doStream"]>>["stream"] extends ReadableStream<infer P> ? P : never;
@@ -551,5 +553,170 @@ describe("Genie turn model error", () => {
     expect(JSON.stringify(chunks)).not.toContain("channel");
     expect(log).toHaveBeenCalledWith("genie model error", { name: "Error", message: raw, statusCode: 400 });
     log.mockRestore();
+  });
+});
+
+describe("Genie preview choices", () => {
+  type Dish = { dish_id: string; name: string; price_inr: number; rating: number };
+  type Hit = { can_order: boolean; matching_dishes: Dish[] };
+  type Client = Awaited<ReturnType<typeof connect>>;
+  const SEARCH = { max_price: 300 };
+  const alternativesOf = (message: UIMessage) => (message.parts.find((p) => p.type === "data-alternatives") as { data: Alternatives } | undefined)?.data;
+  const previewOf = (message: UIMessage) => message.parts.flatMap((p) => toolView(p) ?? []).find((v) => v.name === "preview_order")!.result!.structuredContent as { confirmation_id: string; message_for_user: string };
+  const swapTo = (dish_id: string, name = dish_id): UIMessage => ({ ...user(`Swap to ${name}`), metadata: { swap: { dish_id } } });
+  const byRatingThenPrice = (a: Dish, b: Dish) => b.rating - a.rating || a.price_inr - b.price_inr;
+  const ids = (xs: Array<{ dish_id: string }>) => xs.map((x) => x.dish_id);
+
+  /** Every orderable dish the search finds, once each, cheapest first: the pool the runner-ups come from. */
+  async function pool(client: Client) {
+    const { results } = await expectOk<{ results: Hit[] }>(client, "search_restaurants", SEARCH);
+    const dishes = new Map(results.filter((h) => h.can_order).flatMap((h) => h.matching_dishes).map((d) => [d.dish_id, d]));
+    return [...dishes.values()].sort((a, b) => a.price_inr - b.price_inr);
+  }
+
+  /** A user whose model searched, added the cheapest dish twice (after stating the limit `limitFor(pool)` returns, when given) and previewed it. */
+  async function previewed(limitFor?: (pool: Dish[]) => number) {
+    const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dishes = await pool(client);
+    expect(dishes.length).toBeGreaterThan(3);
+    const inCart = dishes[0]!;
+    const { model } = scripted([
+      callTool("search_restaurants", SEARCH),
+      ...(limitFor ? [callTool("set_cart_constraints", { max_total_inr: limitFor(dishes) })] : []),
+      callTool("add_to_cart", { dish_id: inCart.dish_id, quantity: 2 }),
+      callTool("preview_order", {}),
+    ]);
+    const first = await turn(userId, [user("something under 300")], model);
+    return { userId, client, dishes, inCart, first, history: [user("something under 300"), first.message] };
+  }
+
+  it("offers at most two runner-ups from the turn's searches, best rating then lowest price, never the dish in the cart, at the same quantity", async () => {
+    const { dishes, inCart, first } = await previewed();
+    const expected = dishes
+      .filter((d) => d.dish_id !== inCart.dish_id)
+      .sort(byRatingThenPrice)
+      .slice(0, 2);
+    const alt = alternativesOf(first.message)!;
+    expect(ids(alt.options)).toEqual(ids(expected));
+    expect(alt).toMatchObject({ replaces: { dish_id: inCart.dish_id }, quantity: 2 });
+    expect(alt.options[0]).toEqual({ dish_id: expect.any(String), name: expect.any(String), restaurant_id: expect.any(String), restaurant_name: expect.any(String), price_inr: expect.any(Number), rating: expect.any(Number), eta_minutes: expect.any(Number), spice_level: expect.any(Number) });
+    // Written after the preview, and kept in the history: not a transient part.
+    expect((first.chunks.find((c) => c.type === "data-alternatives") as { transient?: boolean }).transient).toBeUndefined();
+    expect(first.message.parts.findIndex((p) => p.type === "data-alternatives")).toBeGreaterThan(first.message.parts.findIndex((p) => toolView(p)?.name === "preview_order"));
+  });
+
+  it("leaves out dishes that would break a limit the user stated", async () => {
+    // The limit sits one rupee under what the best-rated runner-up would cost at quantity 2.
+    let limit = 0;
+    const { dishes, inCart, first } = await previewed((pool) => (limit = 2 * pool.slice(1).sort(byRatingThenPrice)[0]!.price_inr - 1));
+    const unlimited = dishes.filter((d) => d.dish_id !== inCart.dish_id).sort(byRatingThenPrice);
+    expect(unlimited[0]!.price_inr * 2).toBeGreaterThan(limit);
+    expect(ids(alternativesOf(first.message)?.options ?? [])).toEqual(ids(unlimited.filter((d) => d.price_inr * 2 <= limit).slice(0, 2)));
+  });
+
+  it("offers none when the cart holds two different dishes", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const cat = await getCatalogue();
+    const [a] = await pool(client);
+    const mate = (cat.dishesByRestaurant.get(cat.dishes.get(a!.dish_id)!.restaurantId) ?? []).find((d) => d.id !== a!.dish_id && d.vegType === "veg" && !d.allergens.includes("peanut"))!;
+    const { model } = scripted([callTool("search_restaurants", SEARCH), callTool("add_to_cart", { dish_id: a!.dish_id }), callTool("add_to_cart", { dish_id: mate.id }), callTool("preview_order", {})]);
+    const { message } = await turn(userId, [user("two things")], model);
+    expect(message.parts.some((p) => toolView(p)?.name === "preview_order")).toBe(true);
+    expect(alternativesOf(message)).toBeUndefined();
+  });
+
+  it("swaps in code with no model call: same quantity and limits, a new confirmation id the old one cannot place, and yes places the new cart", async () => {
+    const { userId, client, inCart, first, history } = await previewed(() => 900);
+    const shown = alternativesOf(first.message)!;
+    const pick = shown.options[0]!;
+    const oldId = previewOf(first.message).confirmation_id;
+    const none = scripted([]);
+    const swapped = await turn(userId, [...history, swapTo(pick.dish_id, pick.name)], none.model);
+    expect(none.calls).toHaveLength(0);
+    const views = swapped.message.parts.flatMap((p) => toolView(p) ?? []);
+    expect(views.map((v) => [v.name, v.byApp])).toEqual([["add_to_cart", true], ["preview_order", true]]);
+    expect(views[0]!.input).toEqual({ dish_id: pick.dish_id, quantity: 2, replace_cart: true });
+    const fresh = previewOf(swapped.message);
+    expect(fresh.confirmation_id).not.toBe(oldId);
+    expect(swapped.text).toBe(fresh.message_for_user);
+    const cart = await expectOk<{ items: Array<{ dish_id: string; qty: number }>; constraints: { max_total_inr?: number } }>(client, "view_cart");
+    expect(cart.items.map((i) => [i.dish_id, i.qty])).toEqual([[pick.dish_id, 2]]);
+    expect(cart.constraints.max_total_inr).toBe(900);
+    // The other runner-up stays, the dish that was replaced joins, and the dish just chosen is the one being replaced.
+    const alt = alternativesOf(swapped.message)!;
+    expect(alt).toMatchObject({ replaces: { dish_id: pick.dish_id }, quantity: 2 });
+    expect(ids(alt.options).sort()).toEqual([shown.options[1]!.dish_id, inCart.dish_id].sort());
+    expect((await expectError(client, "place_order", { confirmation_id: oldId })).code).toMatch(/^(CONFIRMATION_EXPIRED|CART_CHANGED)$/);
+    const placed = await turn(userId, [...history, swapTo(pick.dish_id), swapped.message, user("yes")], scripted([]).model);
+    expect(placed.text).toContain("Order placed");
+    expect((await expectOk<{ items: Array<{ dish_id: string }> }>(client, "track_order")).items.map((i) => i.dish_id)).toEqual([pick.dish_id]);
+  });
+
+  it("swaps within the same restaurant too", async () => {
+    const { userId, client, inCart, history } = await previewed();
+    const cat = await getCatalogue();
+    const mate = (cat.dishesByRestaurant.get(cat.dishes.get(inCart.dish_id)!.restaurantId) ?? []).find((d) => d.id !== inCart.dish_id && d.vegType === "veg" && !d.allergens.includes("peanut") && d.priceInr <= 300)!;
+    const swapped = await turn(userId, [...history, swapTo(mate.id)], scripted([]).model);
+    const cart = await expectOk<{ items: Array<{ dish_id: string; qty: number }> }>(client, "view_cart");
+    expect(cart.items.map((i) => [i.dish_id, i.qty])).toEqual([[mate.id, 2]]);
+    expect(previewOf(swapped.message).confirmation_id).toBeTruthy();
+  });
+
+  it("refuses an unsafe swap and an over-limit swap with the cart, its limits and the open preview untouched, so yes still places the first order", async () => {
+    const { userId, client, inCart, history } = await previewed((dishes) => dishes[0]!.price_inr * 2);
+    const cat = await getCatalogue();
+    const unsafe = [...cat.dishes.values()].find((d) => d.allergens.includes("peanut") && d.vegType === "veg" && cat.restaurants.get(d.restaurantId)!.isOpen)!;
+    const dearer = (await pool(client)).find((d) => d.price_inr > inCart.price_inr)!;
+    const before = await expectOk<{ version: number }>(client, "view_cart");
+    let messages = history;
+    for (const target of [unsafe.id, dearer.dish_id]) {
+      const none = scripted([]);
+      const refused = await turn(userId, [...messages, swapTo(target)], none.model);
+      expect(none.calls).toHaveLength(0);
+      expect(refused.text).toContain("couldn't swap");
+      expect(refused.text).toContain("Your order is unchanged");
+      expect(refused.message.parts.flatMap((p) => toolView(p) ?? []).map((v) => [v.name, toolError(v.result) !== undefined])).toEqual([["add_to_cart", true]]);
+      expect(await expectOk(client, "view_cart")).toEqual(before);
+      messages = [...messages, swapTo(target), refused.message];
+    }
+    const placed = await turn(userId, [...messages, user("yes")], scripted([]).model);
+    expect(placed.text).toContain("Order placed");
+  });
+
+  it("sends a typed swap, and a tap with no preview on screen, to the model", async () => {
+    const { userId, history } = await previewed();
+    const typed = scripted([say("Which dish?")]);
+    await turn(userId, [...history, user("Swap to something else")], typed.model);
+    expect(typed.calls).toHaveLength(1);
+    const { userId: other } = await newUser({ diet: "veg", city: "Bengaluru" });
+    const tapped = scripted([say("There is nothing to swap yet.")]);
+    await turn(other, [swapTo("D0001")], tapped.model);
+    expect(tapped.calls).toHaveLength(1);
+  });
+
+  it("never sends the choices to the model: a later turn's input holds no data part", async () => {
+    const { userId, history } = await previewed();
+    expect(alternativesOf(history[1]!)).toBeDefined();
+    const later = scripted([say("Anything else?")]);
+    await turn(userId, [...history, user("thanks")], later.model);
+    const prompt = later.calls[0]!.prompt;
+    const types = prompt.flatMap((m) => (Array.isArray(m.content) ? (m.content as Array<{ type: string }>).map((p) => p.type) : []));
+    expect(types.some((t) => t.startsWith("data"))).toBe(false);
+    expect(JSON.stringify(prompt)).not.toContain("replaces");
+  });
+
+  it("is ignored by the eval runner, which reads only tool calls and text", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const [dish] = await pool(client);
+    const { model } = scripted([callTool("search_restaurants", SEARCH), callTool("add_to_cart", { dish_id: dish!.dish_id }), callTool("preview_order", {})]);
+    // The runner talks HTTP; answer its one request with the turn's own stream.
+    vi.stubGlobal("fetch", async () => createUIMessageStreamResponse({ stream: await genieTurn({ userId, messages: [user("something")], model }) }));
+    try {
+      const record = await genieSession("http://twiggy.test", "token", {}).send("something", "order" as never);
+      expect(record.tools.map((t) => t.name)).toEqual(["search_restaurants", "add_to_cart", "preview_order"]);
+      expect(record.text).toContain("Please confirm");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

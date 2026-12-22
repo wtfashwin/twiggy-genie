@@ -167,7 +167,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
       input: z.object({
         dish_id: z.string().min(1).max(40).describe("Dish id such as D0001, from search_restaurants or get_menu"),
         quantity: z.number().int().min(1).max(rules.maxQtyPerLine).optional().describe("How many to add, default 1"),
-        replace_cart: z.boolean().optional().describe("true empties a cart from another restaurant first. Only with the user's agreement"),
+        replace_cart: z.boolean().optional().describe("true empties the cart first, so the dish replaces what was there. Only with the user's agreement"),
       }),
       output: CartViewSchema,
     },

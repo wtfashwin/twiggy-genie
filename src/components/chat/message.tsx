@@ -2,9 +2,11 @@
 
 import type { UIMessage } from "ai";
 
+import type { Alternatives, Choice } from "@/core/alternatives";
 import type { Preview } from "@/core/schemas";
 
 import { Button, cn } from "../ui";
+import { Choices } from "./choices";
 import { OrderTracker } from "./order-tracker";
 import { toolError, toolView, type ToolView } from "./parts";
 import { PreviewCard } from "./preview-card";
@@ -12,7 +14,8 @@ import { RichText } from "./rich-text";
 import { ToolTrace } from "./tool-trace";
 
 export interface MessageActions {
-  send: (text: string) => void;
+  /** Metadata rides with the message but never reaches the model; the server reads `swap` from it. */
+  send: (text: string, metadata?: { swap: { dish_id: string } }) => void;
   edit: (prefill: string) => void;
 }
 
@@ -54,6 +57,11 @@ export function Message({ message, latest, actions }: { message: UIMessage; late
         {message.parts.map((part, i) => {
           const view = views[i];
           if (part.type === "text") return part.text.trim() ? <RichText key={i} text={part.text} /> : null;
+          // Only the newest message offers a swap; `latest` is also false while a turn runs.
+          if (part.type === "data-alternatives") {
+            const choices = part.data as Alternatives;
+            return latest && <Choices key={i} choices={choices} onPick={(c: Choice) => actions.send(`Swap to ${c.name}`, { swap: { dish_id: c.dish_id } })} />;
+          }
           if (!view) return null;
           const done = view.state === "output-available";
           const data = view.result?.structuredContent;

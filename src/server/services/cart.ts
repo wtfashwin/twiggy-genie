@@ -248,7 +248,8 @@ export async function addToCart(userId: string, input: { dishId: string; quantit
     const dish = resolveDish(cat, input.dishId);
     const restaurant = assertCanAdd(cat, ctx, dish, await soldOutAmong(tx, [dish.id]));
     let items = await readItems(tx, userId);
-    if (items.length > 0 && cart.restaurantId !== restaurant.id) {
+    // replace_cart empties the cart even for the same restaurant: it is how Genie swaps the one dish in a preview, in one transaction, so a refused swap changes nothing.
+    if (items.length > 0 && (cart.restaurantId !== restaurant.id || input.replaceCart)) {
       if (!input.replaceCart) {
         const current = cat.restaurants.get(cart.restaurantId ?? "")?.name ?? "another restaurant";
         throw new DomainError("CART_RESTAURANT_CONFLICT", `The cart already has items from ${current}. A cart holds one restaurant at a time.`, {
