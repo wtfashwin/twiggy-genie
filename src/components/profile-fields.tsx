@@ -1,69 +1,124 @@
 "use client";
 
-import { ALLERGENS, DIETS, MAX_BUDGET_INR, type City } from "@/core/constants";
+import { useState } from "react";
 
+import { ALLERGEN_INFO } from "@/core/allergens";
+import {
+  ALLERGENS,
+  CUSTOM_ALLERGEN_MAX_LENGTH,
+  CUSTOM_ALLERGENS_MAX,
+  DIETS,
+  MAX_BUDGET_INR,
+  type City,
+  type Diet,
+} from "@/core/constants";
+
+import { addCustomAllergen, type FoodValue } from "./food-state";
 import type { Pick } from "./location-state";
-import { Field, Group, Input, cn } from "./ui";
+import { Button, Field, Group, Input, cn } from "./ui";
 
-export interface ProfileForm {
-  diet: string;
-  allergens: string[];
+export interface ProfileForm extends FoodValue {
   city: City;
-  budget: string;
   /** What the user picked this visit. Undefined means nothing new: the server keeps the saved point. */
   pick?: Pick;
   addressLine: string;
 }
 
-export const DEFAULT_PROFILE: ProfileForm = { diet: "veg", allergens: [], city: "Bengaluru", budget: "500", addressLine: "" };
+const copy = {
+  title: "Your food",
+  notSet: "Not set yet",
+  notSetHint: "Until you choose, Genie does not filter by diet or allergies.",
+  dietLabel: "Diet",
+  dietHint:
+    "Genie and every connected AI assistant will only offer dishes that fit.",
+  allergyLabel: "Allergies",
+  allergyHint:
+    "Dishes with these are never added to your cart. Pick as many as you need.",
+  customLabel: "Add your own",
+  customHint: `For any other allergy, like mushroom. Up to ${CUSTOM_ALLERGENS_MAX}, ${CUSTOM_ALLERGEN_MAX_LENGTH} letters each.`,
+  customNote:
+    "We do not have allergy data for these. We check them against dish names only, so tell the restaurant too.",
+  customAdd: "Add",
+  customRemove: (name: string) => `Remove ${name}`,
+  budgetLabel: "Default budget per order (₹)",
+  budgetHint: "Orders above it need a second yes. Leave empty for no limit.",
+};
 
-const DIET_LABEL: Record<string, string> = { veg: "Vegetarian", eggetarian: "Eggetarian", jain: "Jain", nonveg: "Non-veg" };
-const ALLERGEN_LABEL: Record<string, string> = {
-  peanut: "Peanut",
-  tree_nut: "Tree nuts",
-  dairy: "Dairy",
-  gluten: "Gluten",
-  soy: "Soy",
-  egg: "Egg",
-  shellfish: "Shellfish",
+const DIET_INFO: Record<Diet, { name: string; meaning: string }> = {
+  veg: { name: "Vegetarian", meaning: "No meat, fish or eggs." },
+  eggetarian: { name: "Eggetarian", meaning: "Vegetarian, plus eggs." },
+  jain: {
+    name: "Jain",
+    meaning: "Vegetarian, no onion, garlic or root vegetables.",
+  },
+  nonveg: { name: "Non-veg", meaning: "No restriction." },
 };
 
 /** `savedAddress` is what the server already holds: the line is sent only when it differs, so an untouched line is never overwritten. */
 export function toProfileBody(form: ProfileForm, savedAddress = "") {
+  const allergens = [...form.allergens, ...form.custom];
+  // Diet and allergies are left out until the user chose something, so a place-only save never marks food as set.
+  const foodChosen = form.diet !== "" || allergens.length > 0;
   return {
-    diet: form.diet,
-    allergens: form.allergens,
+    ...(form.diet !== "" ? { diet: form.diet } : {}),
+    ...(foodChosen ? { allergens } : {}),
     city: form.city,
     budget: form.budget === "" ? null : Number(form.budget),
     ...(form.pick ? { location: form.pick } : {}),
-    ...(form.addressLine !== savedAddress ? { address_line: form.addressLine } : {}),
+    ...(form.addressLine !== savedAddress
+      ? { address_line: form.addressLine }
+      : {}),
   };
 }
 
-export function ProfileFields({ value, onChange }: { value: ProfileForm; onChange: (next: ProfileForm) => void }) {
-  const set = (patch: Partial<ProfileForm>) => onChange({ ...value, ...patch });
+export function FoodFields({
+  value,
+  foodSet,
+  onChange,
+}: {
+  value: FoodValue;
+  foodSet: boolean;
+  onChange: (next: Partial<FoodValue>) => void;
+}) {
+  const [text, setText] = useState("");
+  const [message, setMessage] = useState<{ error?: string; note?: string }>({});
+  const add = () => {
+    const r = addCustomAllergen(value, text);
+    setMessage({ error: r.error, note: r.note });
+    if (r.error) return;
+    setText("");
+    onChange({ allergens: r.allergens, custom: r.custom });
+  };
   return (
-    <div className="grid gap-5">
-      <Group label="Diet" hint="Genie and every connected AI assistant will only offer dishes that fit.">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div className="grid gap-6">
+      <Group label={copy.dietLabel} hint={copy.dietHint}>
+        {!foodSet && value.diet === "" && (
+          <p className="text-base text-stone-900">
+            <strong>{copy.notSet}.</strong> {copy.notSetHint}
+          </p>
+        )}
+        <div className="grid gap-2 sm:grid-cols-2">
           {DIETS.map((d) => (
             <button
               type="button"
               key={d}
               aria-pressed={value.diet === d}
-              onClick={() => set({ diet: d })}
+              onClick={() => onChange({ diet: d })}
               className={cn(
-                "min-h-11 rounded-lg border text-base transition-colors",
-                value.diet === d ? "border-orange-600 bg-orange-50 font-medium text-orange-900" : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50",
+                "grid min-h-11 gap-0.5 rounded-lg border px-3 py-2 text-left text-base transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500",
+                value.diet === d
+                  ? "border-orange-700 bg-orange-50 text-orange-950"
+                  : "border-stone-300 bg-white text-stone-800 hover:bg-stone-50",
               )}
             >
-              {DIET_LABEL[d]}
+              <span className="font-medium">{DIET_INFO[d].name}</span>
+              <span className="text-stone-700">{DIET_INFO[d].meaning}</span>
             </button>
           ))}
         </div>
       </Group>
-      <Group label="Allergies" hint="Dishes containing these are never added to your cart.">
-        <div className="flex flex-wrap gap-2">
+      <Group label={copy.allergyLabel} hint={copy.allergyHint}>
+        <div className="grid gap-2 sm:grid-cols-2">
           {ALLERGENS.map((a) => {
             const on = value.allergens.includes(a);
             return (
@@ -71,22 +126,109 @@ export function ProfileFields({ value, onChange }: { value: ProfileForm; onChang
                 type="button"
                 key={a}
                 aria-pressed={on}
-                onClick={() => set({ allergens: on ? value.allergens.filter((x) => x !== a) : [...value.allergens, a] })}
+                onClick={() =>
+                  onChange({
+                    allergens: on
+                      ? value.allergens.filter((x) => x !== a)
+                      : [...value.allergens, a],
+                  })
+                }
                 className={cn(
-                  "min-h-11 rounded-full border px-4 text-base transition-colors",
-                  on ? "border-red-400 bg-red-50 font-medium text-red-800" : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50",
+                  "grid min-h-11 gap-0.5 rounded-lg border px-3 py-2 text-left text-base transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500",
+                  on
+                    ? "border-red-700 bg-red-50 text-red-950"
+                    : "border-stone-300 bg-white text-stone-800 hover:bg-stone-50",
                 )}
               >
-                {on ? "✕ " : ""}
-                {ALLERGEN_LABEL[a]}
+                <span className="font-medium">
+                  {on ? "✕ " : ""}
+                  {ALLERGEN_INFO[a].name}
+                </span>
+                <span className="text-stone-700">
+                  Includes {ALLERGEN_INFO[a].includes}.
+                </span>
               </button>
             );
           })}
         </div>
       </Group>
-      <Field label="Default budget per order (₹)" hint="Orders above it need a second yes. Leave empty for no limit.">
-        <Input type="number" min={0} max={MAX_BUDGET_INR} step={50} inputMode="numeric" value={value.budget} onChange={(e) => set({ budget: e.target.value })} />
+      <div className="grid gap-2">
+        <label
+          htmlFor="custom-allergy"
+          className="text-base font-medium text-stone-800"
+        >
+          {copy.customLabel}
+        </label>
+        <div className="flex gap-2">
+          <Input
+            id="custom-allergy"
+            className="min-w-0 flex-1"
+            value={text}
+            maxLength={CUSTOM_ALLERGEN_MAX_LENGTH}
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
+            aria-describedby="custom-allergy-hint"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                add();
+              }
+            }}
+          />
+          <Button type="button" variant="secondary" size="lg" onClick={add}>
+            {copy.customAdd}
+          </Button>
+        </div>
+        <p id="custom-allergy-hint" className="text-sm text-stone-700">
+          {copy.customHint}
+        </p>
+        <div role="alert">
+          {message.error && (
+            <p className="text-base text-red-800">{message.error}</p>
+          )}
+        </div>
+        <p aria-live="polite" className="text-base text-stone-800">
+          {message.note ?? ""}
+        </p>
+        <p className="text-base text-stone-800">{copy.customNote}</p>
+        {value.custom.length > 0 && (
+          <ul className="flex flex-wrap gap-2" aria-label={copy.customLabel}>
+            {value.custom.map((c) => (
+              <li
+                key={c}
+                className="inline-flex items-center gap-1 rounded-full border border-red-700 bg-red-50 py-0.5 pl-4 pr-1 text-base text-red-950"
+              >
+                {c}
+                <button
+                  type="button"
+                  aria-label={copy.customRemove(c)}
+                  className="grid size-11 place-items-center rounded-full hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-orange-500"
+                  onClick={() =>
+                    onChange({ custom: value.custom.filter((x) => x !== c) })
+                  }
+                >
+                  <span aria-hidden="true">✕</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <Field label={copy.budgetLabel} hint={copy.budgetHint}>
+        <Input
+          type="number"
+          min={0}
+          max={MAX_BUDGET_INR}
+          step={50}
+          inputMode="numeric"
+          value={value.budget}
+          onChange={(e) => onChange({ budget: e.target.value })}
+        />
       </Field>
     </div>
   );
 }
+
+export const FOOD_TITLE = copy.title;

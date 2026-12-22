@@ -6,9 +6,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
 
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { PasswordField } from "./password-input";
 import { Button, Card, ErrorNote } from "./ui";
+
+/** The code the server answers when the current password is wrong. */
+const WRONG_PASSWORD_CODE = "WRONG_PASSWORD";
 
 const copy = {
   title: "Security",
@@ -20,7 +23,6 @@ const copy = {
   changing: "Changing…",
   done: "Password changed. Other devices were signed out.",
   failed: "The password was not changed. Check your connection and try again.",
-  wrongCurrent: "Current password is wrong",
   logoutTitle: "Log out of all devices",
   logoutHint: "Use this if you lost a phone or used a shared computer.",
   logoutAsk: "Log out of all devices",
@@ -111,7 +113,7 @@ export function SecuritySection() {
               return true;
             } catch (error) {
               const message = error instanceof Error ? error.message : copy.failed;
-              setPassword({ kind: "error", message, field: message === copy.wrongCurrent ? "current" : "new" });
+              setPassword({ kind: "error", message, field: error instanceof ApiError && error.code === WRONG_PASSWORD_CODE ? "current" : "new" });
               return false;
             }
           }}

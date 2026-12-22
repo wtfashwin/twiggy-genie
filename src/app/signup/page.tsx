@@ -6,13 +6,14 @@ import { useEffect, useRef, useState } from "react";
 
 import { api } from "@/components/api";
 import { AuthShell } from "@/components/auth-shell";
-import { isEmailTaken, loginHref, outOfAreaCity } from "@/components/form-errors";
-import { LocationPicker } from "@/components/location-picker";
-import { DEFAULT_PROFILE, ProfileFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
+import { isEmailTaken, loginHref } from "@/components/form-errors";
 import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
 import { suggestEmailFix } from "@/core/email";
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, type City } from "@/core/constants";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
+
+/** Where a new account lands: the profile page in its welcome state. */
+const WELCOME_PATH = "/profile?welcome=1";
 
 const copy = {
   title: "Create your Twiggy account",
@@ -25,15 +26,10 @@ const copy = {
   useFix: (fixed: string) => `Use ${fixed}`,
   password: "Password",
   passwordRule: `Use ${PASSWORD_MIN_LENGTH} or more characters.`,
-  foodTitle: "Your food profile",
-  foodHint: "Twiggy applies this to every order. You can change it later.",
-  placeTitle: "Your delivery place",
-  placeHint: "You can skip this. We start from your city centre and you can change it any time.",
   create: "Create account",
   creating: "Creating account…",
   failed: "Sign-up did not work. Check your connection and try again.",
   loginInstead: "Log in instead",
-  centreFix: (city: string) => `Use ${city} city centre`,
   haveAccount: "Already have an account?",
   login: "Log in",
 };
@@ -44,22 +40,22 @@ export default function SignupPage() {
   const [email, setEmail] = useState("");
   const [emailFix, setEmailFix] = useState<string>();
   const [password, setPassword] = useState("");
-  const [profile, setProfile] = useState<ProfileForm>(DEFAULT_PROFILE);
-  const [error, setError] = useState<{ message: string; taken?: boolean; fixCity?: City }>();
+  const [error, setError] = useState<{ message: string; taken?: boolean }>();
   const [busy, setBusy] = useState(false);
   const alertRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (error) alertRef.current?.focus();
   }, [error]);
 
-  async function submit(form: ProfileForm) {
+  async function submit() {
     setBusy(true);
     setError(undefined);
     try {
-      await api("/api/auth/signup", { method: "POST", body: { name: name || undefined, email, password, profile: toProfileBody(form) } });
-      router.replace("/chat");
+      await api("/api/auth/signup", { method: "POST", body: { name: name || undefined, email, password } });
+      // Food and place are chosen on the profile page, which opens first.
+      router.replace(WELCOME_PATH);
     } catch (err) {
-      setError({ message: err instanceof Error ? err.message : copy.failed, taken: isEmailTaken(err), fixCity: outOfAreaCity(err) });
+      setError({ message: err instanceof Error ? err.message : copy.failed, taken: isEmailTaken(err) });
       setBusy(false);
     }
   }
@@ -82,7 +78,7 @@ export default function SignupPage() {
           className="grid gap-6"
           onSubmit={(e) => {
             e.preventDefault();
-            void submit(profile);
+            void submit();
           }}
         >
           <section aria-labelledby="acct" className="grid gap-4">
@@ -130,45 +126,12 @@ export default function SignupPage() {
             </div>
             <PasswordField label={copy.password} hint={copy.passwordRule} required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
           </section>
-          <hr className="border-stone-200" />
-          <section aria-labelledby="food" className="grid gap-4">
-            <div>
-              <h2 id="food" className="text-lg font-semibold">{copy.foodTitle}</h2>
-              <p className="text-base text-stone-700">{copy.foodHint}</p>
-            </div>
-            <ProfileFields value={profile} onChange={setProfile} />
-          </section>
-          <hr className="border-stone-200" />
-          <section aria-labelledby="place" className="grid gap-4">
-            <div>
-              <h2 id="place" className="text-lg font-semibold">{copy.placeTitle}</h2>
-              <p className="text-base text-stone-700">{copy.placeHint}</p>
-            </div>
-            <LocationPicker
-              value={{ city: profile.city, pick: profile.pick, addressLine: profile.addressLine }}
-              onChange={(patch) => setProfile((p) => ({ ...p, ...patch }))}
-            />
-          </section>
           <div ref={alertRef} tabIndex={-1} role="alert" className="grid gap-2 outline-none">
             {error && <ErrorNote>{error.message}</ErrorNote>}
             {error?.taken && (
               <Link className="inline-flex min-h-11 items-center font-medium text-orange-800 underline" href={loginHref(email)}>
                 {copy.loginInstead}
               </Link>
-            )}
-            {error?.fixCity && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="lg"
-                onClick={() => {
-                  const next: ProfileForm = { ...profile, city: error.fixCity!, pick: { source: "centre" } };
-                  setProfile(next);
-                  void submit(next);
-                }}
-              >
-                {copy.centreFix(error.fixCity)}
-              </Button>
             )}
           </div>
           <Button type="submit" size="lg" disabled={busy} aria-busy={busy}>

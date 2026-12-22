@@ -7,11 +7,11 @@ import { ADDRESS_LINE_MAX, CITIES, GEOLOCATION_TIMEOUT_MS, RESOLVE_DEBOUNCE_MS, 
 import { parseCoords } from "@/core/coords";
 
 import { api, ApiError } from "./api";
-import { addressCounter, COORDS_HELP, coordsProblem, geoFailure, pickLabel, reachLine, type GeoFailure, type Pick, type Reach } from "./location-state";
+import { addressCounter, COORDS_HELP, coordsProblem, geoFailure, pickLabel, reachLine, searchKeyAction, type GeoFailure, type Pick, type Reach } from "./location-state";
 import { Button, ErrorNote, Input, Select } from "./ui";
 
 const copy = {
-  heading: "Where should we deliver?",
+  heading: "Choose a place",
   centreStatus: (city: string) => `Delivering to ${city} city centre.`,
   checking: "Checking delivery here…",
   checkFailed: "We could not check delivery here. You can still save.",
@@ -156,7 +156,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
           <ul id={`${id}-list`} role="listbox" aria-label={copy.results} className="grid overflow-hidden rounded-xl border border-stone-300 bg-white">
             {state.search.results.map((r, i) => (
               <li
-                key={r.label}
+                key={`${r.label}|${r.lat}|${r.lng}`}
                 id={`${id}-o${i}`}
                 role="option"
                 aria-selected={i === state.active}
@@ -235,6 +235,8 @@ export function LocationPicker({ value, onChange, idleLine }: { value: LocationV
   const centreRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const asked = useRef(false);
+  /** Counts searches and edits, so only the newest search may show its reply. */
+  const searchSeq = useRef(0);
   const [savedCity] = useState(city);
 
   // The point the live line describes: the pick, else the city centre. Skipped while the parent shows a saved line.
@@ -299,6 +301,7 @@ export function LocationPicker({ value, onChange, idleLine }: { value: LocationV
       );
     },
     onQ: (text) => {
+      searchSeq.current++; // a reply still on its way is now stale
       setQ(text);
       setSearch(IDLE_SEARCH);
       setActive(-1);
@@ -311,25 +314,26 @@ export function LocationPicker({ value, onChange, idleLine }: { value: LocationV
         return;
       }
       setSearch({ ...IDLE_SEARCH, status: "loading" });
+      const mine = ++searchSeq.current;
       try {
         const r = await api<{ results: SearchResult[]; attribution: string; provider_ok: boolean }>("/api/location/search", { method: "POST", body: { q: text, city } });
+        if (mine !== searchSeq.current) return;
         setSearch({ status: "done", results: r.results, attribution: r.attribution, providerOk: r.provider_ok });
         setActive(r.results.length ? 0 : -1);
       } catch (e) {
+        if (mine !== searchSeq.current) return;
         setSearch({ ...IDLE_SEARCH, status: "error", message: e instanceof ApiError && e.status === 429 ? e.message : undefined });
       }
     },
     onSearchKey: (key) => {
-      const n = search.results.length;
-      if (key === "ArrowDown" && n) setActive((a) => (a + 1) % n);
-      else if (key === "ArrowUp" && n) setActive((a) => (a - 1 + n) % n);
-      else if (key === "Escape" && n) {
+      const act = searchKeyAction(key, search.results.length, active);
+      if (act.kind === "move") setActive(act.active);
+      else if (act.kind === "close") {
         setSearch(IDLE_SEARCH);
         setActive(-1);
-      } else if (key === "Enter") {
-        if (active >= 0 && search.results[active]) on.onResult(search.results[active]);
-        else void on.onSearch();
-      } else return false;
+      } else if (act.kind === "pick") on.onResult(search.results[act.index]!);
+      else if (act.kind === "search") void on.onSearch();
+      else return false;
       return true;
     },
     onResult: (r) => choose({ source: "search", lat: r.lat, lng: r.lng, label: r.label }),

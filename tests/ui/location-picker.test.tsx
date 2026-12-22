@@ -11,7 +11,7 @@ const html = (patch: Partial<ViewState> = {}, addressLine = "") => renderToStati
 describe("location picker states", () => {
   it("starts at the city centre with the reason under the GPS button and no permission asked", () => {
     const h = html();
-    expect(h).toContain("Where should we deliver?");
+    expect(h).toContain("Choose a place");
     expect(h).toContain("Delivering to Bengaluru city centre.");
     expect(h).toContain('aria-live="polite"');
     expect(h).toContain("Your position is sent to Twiggy only. No map service sees it.");

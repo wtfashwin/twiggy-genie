@@ -83,5 +83,5 @@ export function inr(n: number): string {
 }
 
 export function ErrorNote({ children }: { children: ReactNode }) {
-  return <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-inset ring-red-600/15">{children}</p>;
+  return <p className="rounded-lg bg-red-50 px-3 py-2 text-base text-red-700 ring-1 ring-inset ring-red-600/15">{children}</p>;
 }

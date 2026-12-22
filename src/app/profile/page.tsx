@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 import type { City } from "@/core/constants";
 import type { ProfileView } from "@/core/schemas";
@@ -9,7 +10,8 @@ import { outOfAreaCity } from "@/components/form-errors";
 import { LocationPicker } from "@/components/location-picker";
 import { pickLabel, reachLine } from "@/components/location-state";
 import { Nav } from "@/components/nav";
-import { ProfileFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
+import { profileChanged } from "@/components/food-state";
+import { FoodFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
 import { SecuritySection } from "@/components/security-section";
 import { Button, Card, ErrorNote } from "@/components/ui";
 import { useMe, type Me } from "@/components/use-me";
@@ -17,9 +19,10 @@ import { useMe, type Me } from "@/components/use-me";
 const copy = {
   title: "Profile",
   loading: "Loading your profile…",
-  foodTitle: "Food profile",
-  placeTitle: "Delivery place",
-  change: "Change",
+  welcome: "Tell us what you eat and where to deliver. It takes 20 seconds.",
+  foodTitle: "Your food",
+  placeTitle: "Where should we deliver?",
+  change: "Change place",
   closePicker: "Done choosing",
   noReach: "We could not work out what delivers here yet.",
   save: "Save changes",
@@ -33,8 +36,10 @@ const copy = {
 function formOf(me: Me): ProfileForm {
   const p = me.profile;
   return {
-    diet: p.diet,
+    // Food not set yet stays empty: the page never shows a guessed diet.
+    diet: p.food_set ? p.diet : "",
     allergens: [...p.allergens],
+    custom: [...p.untracked_allergens],
     city: p.city as City,
     budget: p.budget_inr === undefined ? "" : String(p.budget_inr),
     addressLine: p.deliver_to.address_line ?? "",
@@ -48,12 +53,6 @@ function savedReach(p: ProfileView): string {
   return reachLine({ serviceable: true, city: p.deliver_to.city, restaurants_in_reach: pod.restaurants_in_reach, nearest_restaurant: pod.nearest_restaurant, fastest_eta_min: pod.fastest_eta_min });
 }
 
-const sorted = (xs: string[]) => [...xs].sort().join(",");
-
-function isDirty(a: ProfileForm, b: ProfileForm): boolean {
-  return a.diet !== b.diet || sorted(a.allergens) !== sorted(b.allergens) || a.city !== b.city || a.budget !== b.budget || a.addressLine !== b.addressLine || a.pick !== undefined;
-}
-
 function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
   const [base, setBase] = useState(() => formOf(me));
   const [form, setForm] = useState(base);
@@ -63,8 +62,12 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
   useEffect(() => {
     if (state.error) alertRef.current?.focus();
   }, [state.error]);
-  const dirty = isDirty(form, base);
+  const dirty = profileChanged(form, base);
   const deliver = me.profile.deliver_to;
+  const welcome = useSearchParams().get("welcome") === "1" || !me.profile.food_set;
+  useEffect(() => {
+    if (window.location.hash === "#food") document.getElementById("food")?.scrollIntoView();
+  }, []);
 
   async function save(next: ProfileForm) {
     setState({ busy: true });
@@ -82,7 +85,19 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
   }
 
   return (
-    <>
+    <form
+      id="profile-form"
+      className="grid gap-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save(form);
+      }}
+    >
+      {welcome && <p className="rounded-xl bg-orange-50 px-4 py-3 text-base text-stone-900 ring-1 ring-inset ring-orange-700/20">{copy.welcome}</p>}
+      <Card id="food" className="grid scroll-mt-20 gap-5 p-5 sm:p-6">
+        <h2 className="text-lg font-semibold">{copy.foodTitle}</h2>
+        <FoodFields value={form} foodSet={me.profile.food_set} onChange={(next) => setForm((f) => ({ ...f, ...next }))} />
+      </Card>
       <Card className="grid gap-4 p-5 sm:p-6">
         <h2 className="text-lg font-semibold">{copy.placeTitle}</h2>
         <div className="grid gap-1 text-base">
@@ -102,47 +117,34 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
           />
         )}
       </Card>
-      <form
-        id="profile-form"
-        className="mt-6"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save(form);
-        }}
-      >
-        <Card className="grid gap-5 p-5 sm:p-6">
-          <h2 className="text-lg font-semibold">{copy.foodTitle}</h2>
-          <ProfileFields value={form} onChange={(next) => setForm((f) => ({ ...f, ...next, pick: f.pick, addressLine: f.addressLine, city: f.city }))} />
-        </Card>
-        <div ref={alertRef} tabIndex={-1} role="alert" className="mt-4 grid gap-2 outline-none">
-          {state.error && <ErrorNote>{state.error}</ErrorNote>}
-          {state.fixCity && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="lg"
-              className="justify-self-start"
-              onClick={() => {
-                const next: ProfileForm = { ...form, city: state.fixCity!, pick: { source: "centre" } };
-                setForm(next);
-                void save(next);
-              }}
-            >
-              {copy.centreFix(state.fixCity)}
-            </Button>
-          )}
-        </div>
-        <p aria-live="polite" className="mt-4 text-base text-emerald-800">{state.saved && !dirty ? copy.saved : ""}</p>
-        {/* Appears only when something changed. Sticks to the bottom and clears the home bar on notched phones. */}
-        {dirty && (
-          <div className="sticky bottom-0 -mx-4 mt-4 border-t border-stone-200 bg-[#fbf8f4]/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
-            <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={state.busy} aria-busy={state.busy}>
-              {state.busy ? copy.saving : copy.save}
-            </Button>
-          </div>
+      <div ref={alertRef} tabIndex={-1} role="alert" className="grid gap-2 outline-none">
+        {state.error && <ErrorNote>{state.error}</ErrorNote>}
+        {state.fixCity && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            className="justify-self-start"
+            onClick={() => {
+              const next: ProfileForm = { ...form, city: state.fixCity!, pick: { source: "centre" } };
+              setForm(next);
+              void save(next);
+            }}
+          >
+            {copy.centreFix(state.fixCity)}
+          </Button>
         )}
-      </form>
-    </>
+      </div>
+      <p aria-live="polite" className="text-base text-emerald-800">{state.saved && !dirty ? copy.saved : ""}</p>
+      {/* Appears only when something changed. Sticks to the bottom and clears the home bar on notched phones. */}
+      {dirty && (
+        <div className="sticky bottom-0 -mx-4 border-t border-stone-200 bg-[#fbf8f4]/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
+          <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={state.busy} aria-busy={state.busy}>
+            {state.busy ? copy.saving : copy.save}
+          </Button>
+        </div>
+      )}
+    </form>
   );
 }
 
@@ -156,7 +158,9 @@ export default function ProfilePage() {
         <p className="mt-1 text-base text-stone-700">{me?.account.email}</p>
         <div className="mt-6">
           {me ? (
-            <Editor me={me} onSaved={reload} />
+            <Suspense>
+              <Editor me={me} onSaved={reload} />
+            </Suspense>
           ) : (
             <div role="status" aria-label={copy.loading} className="grid gap-3">
               <div className="h-32 animate-pulse rounded-xl bg-stone-200/70" />

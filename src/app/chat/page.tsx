@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "@/components/api";
 import { CartPanel } from "@/components/chat/cart-panel";
+import { FoodPrompt } from "@/components/chat/food-prompt";
 import { Message } from "@/components/chat/message";
 import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly, onWaitData, outputKey, waitLine, type ChatMessage } from "@/components/chat/live";
 import { buildTypeahead, detail, insertText, replaceFragment } from "@/components/chat/typeahead";
@@ -201,6 +202,7 @@ function Chat({ me }: { me: Me }) {
           )}
           <div ref={bottomRef} />
         </div>
+        <FoodPrompt foodSet={me.profile.food_set} />
         <form
           className="flex items-end gap-2 border-t border-stone-200 p-3"
           onSubmit={(e) => {

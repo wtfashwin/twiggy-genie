@@ -18,26 +18,26 @@ export function Nav({ name }: { name?: string | null }) {
   const router = useRouter();
   return (
     <header className="sticky top-0 z-20 border-b border-stone-200/80 bg-[#fbf8f4]/90 backdrop-blur">
-      <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4">
+      <div className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1">
         <Link href="/chat" className="flex items-center gap-2 font-semibold tracking-tight text-stone-900">
-          <span className="grid size-7 place-items-center rounded-lg bg-orange-600 text-sm text-white">T</span>
-          Twiggy <span className="font-normal text-stone-500">Genie</span>
+          <span className="grid size-7 place-items-center rounded-lg bg-orange-700 text-base text-white">T</span>
+          Twiggy <span className="font-normal text-stone-600">Genie</span>
         </Link>
-        <nav className="flex items-center gap-1 text-sm">
+        <nav className="flex items-center gap-1 text-base">
           {LINKS.map((l) => (
             <Link
               key={l.href}
               href={l.href}
-              className={cn("rounded-md px-2.5 py-1.5 text-stone-600 transition-colors hover:bg-stone-100 hover:text-stone-900", pathname === l.href && "bg-stone-100 text-stone-900")}
+              className={cn("inline-flex min-h-11 items-center rounded-md px-2.5 text-stone-700 transition-colors hover:bg-stone-100 hover:text-stone-900", pathname === l.href && "bg-stone-100 text-stone-900")}
             >
               {l.label}
             </Link>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-3 text-sm text-stone-600">
+        <div className="ml-auto flex items-center gap-3 text-base text-stone-700">
           {name && <span className="hidden sm:inline">{name}</span>}
           <button
-            className="rounded-md px-2.5 py-1.5 hover:bg-stone-100"
+            className="min-h-11 rounded-md px-2.5 hover:bg-stone-100"
             onClick={async () => {
               await api("/api/auth/logout", { method: "POST" });
               router.replace("/login");

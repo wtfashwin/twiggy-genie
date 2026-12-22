@@ -51,3 +51,14 @@ export function geoFailure(code: number): GeoFailure {
 export function addressCounter(length: number): string | undefined {
   return length >= ADDRESS_LINE_COUNTER_FROM ? `${length} of ${ADDRESS_LINE_MAX}` : undefined;
 }
+
+export type SearchKeyAction = { kind: "none" } | { kind: "move"; active: number } | { kind: "close" } | { kind: "pick"; index: number } | { kind: "search" };
+
+/** What a key does in the search box: arrows move through the results, Escape closes them, Enter picks the highlighted one or searches. */
+export function searchKeyAction(key: string, count: number, active: number): SearchKeyAction {
+  if (key === "ArrowDown" && count > 0) return { kind: "move", active: (active + 1) % count };
+  if (key === "ArrowUp" && count > 0) return { kind: "move", active: (active - 1 + count) % count };
+  if (key === "Escape" && count > 0) return { kind: "close" };
+  if (key === "Enter") return active >= 0 && active < count ? { kind: "pick", index: active } : { kind: "search" };
+  return { kind: "none" };
+}
