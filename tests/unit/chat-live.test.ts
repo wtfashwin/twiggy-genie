@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
 
-import { autoSendsTranscript, cartRefreshKey, trackingProblem } from "@/components/chat/live";
+import { autoSendsTranscript, cartRefreshKey, newestOnly, trackingProblem } from "@/components/chat/live";
 import { outcome, type ToolView } from "@/components/chat/parts";
 
 const tool = (name: string, state: string, id = name): UIMessage["parts"][number] =>
@@ -66,5 +66,40 @@ describe("outcome", () => {
   });
   it("shows nothing for a tool it does not know", () => {
     expect(outcome(view("suggest_dishes", { dishes: [] }))).toBe("");
+  });
+});
+
+describe("newestOnly", () => {
+  const later = <T>() => {
+    let resolve!: (v: T) => void;
+    let reject!: (e: unknown) => void;
+    const p = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)));
+    return { p, resolve, reject };
+  };
+  it("drops an older response that lands after a newer one", async () => {
+    const seen: string[] = [];
+    const { track } = newestOnly<string>((v) => seen.push(v));
+    const a = later<string>();
+    const b = later<string>();
+    track(a.p);
+    track(b.p);
+    b.resolve("new");
+    a.resolve("old");
+    await Promise.all([a.p, b.p]);
+    expect(seen).toEqual(["new"]);
+  });
+  it("drops a response after cancel and ignores failures", async () => {
+    const seen: string[] = [];
+    const { track, cancel } = newestOnly<string>((v) => seen.push(v));
+    const a = later<string>();
+    track(a.p);
+    cancel();
+    a.resolve("late");
+    await a.p;
+    const f = later<string>();
+    track(f.p);
+    f.reject(new Error("down"));
+    await f.p.catch(() => undefined);
+    expect(seen).toEqual([]);
   });
 });

@@ -8,13 +8,13 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/components/api";
 import { CartPanel } from "@/components/chat/cart-panel";
 import { Message } from "@/components/chat/message";
-import { autoSendsTranscript, cartRefreshKey } from "@/components/chat/live";
+import { autoSendsTranscript, cartRefreshKey, newestOnly } from "@/components/chat/live";
 import { textOf } from "@/components/chat/parts";
 import { speak, useVoice, type VoiceLang } from "@/components/chat/use-voice";
 import { Nav } from "@/components/nav";
 import { Badge, Button, Card, ErrorNote, inr } from "@/components/ui";
 import { useMe, type Me } from "@/components/use-me";
-import type { Suggestions } from "@/core/suggest";
+import { istHour, type Suggestions } from "@/core/suggest";
 
 const DIET_LABEL: Record<string, string> = { veg: "Vegetarian", eggetarian: "Eggetarian", jain: "Jain", nonveg: "Non-veg" };
 
@@ -55,16 +55,15 @@ function Chat({ me }: { me: Me }) {
   const busy = status === "submitted" || status === "streaming";
   const [ideas, setIdeas] = useState<Suggestions>();
   useEffect(() => {
-    // The server picks meal and weather itself; reload when the hour turns over or the tab is shown again.
+    // The server picks meal and weather from the India hour; reload when that hour turns over or the tab is shown again.
+    const { track, cancel } = newestOnly(setIdeas);
     let hour = -1;
     const load = () => {
-      hour = new Date().getHours();
-      void api<Suggestions>("/api/suggestions")
-        .then(setIdeas)
-        .catch(() => undefined); // the chat works without ideas
+      hour = istHour(new Date());
+      track(api<Suggestions>("/api/suggestions"));
     };
     const check = () => {
-      if (document.visibilityState === "visible" && new Date().getHours() !== hour) load();
+      if (document.visibilityState === "visible" && istHour(new Date()) !== hour) load();
     };
     const show = () => document.visibilityState === "visible" && load();
     load();
@@ -72,6 +71,7 @@ function Chat({ me }: { me: Me }) {
     document.addEventListener("visibilitychange", show);
     return () => {
       clearInterval(timer);
+      cancel();
       document.removeEventListener("visibilitychange", show);
     };
   }, []);

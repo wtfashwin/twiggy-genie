@@ -28,3 +28,18 @@ export function trackingProblem(e: Event, closed: boolean): string | undefined {
   if (e instanceof MessageEvent) return (JSON.parse(e.data as string) as { message?: string }).message ?? "Live tracking failed; reconnecting.";
   return closed ? "Live tracking unavailable." : undefined;
 }
+
+/**
+ * Applies only the newest tracked promise's value; an older one that lands late, or after cancel(), is dropped.
+ * Failures are ignored: the caller works without the value.
+ */
+export function newestOnly<T>(apply: (value: T) => void): { track: (p: Promise<T>) => void; cancel: () => void } {
+  let latest = 0;
+  return {
+    track: (p) => {
+      const id = ++latest;
+      p.then((v) => id === latest && apply(v), () => undefined);
+    },
+    cancel: () => void latest++,
+  };
+}
