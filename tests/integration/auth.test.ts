@@ -5,9 +5,11 @@ import { eq } from "drizzle-orm";
 import { resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { apiTokens, users } from "@/server/db/schema";
+import { cleanLabel } from "@/server/services/auth";
+import { MAX_BUDGET_INR } from "@/server/services/users";
 import { sha256Hex } from "@/server/ids";
 
-import { mintToken, setupDb } from "./helpers";
+import { evalTokenResponse, mintToken, setupDb } from "./helpers";
 
 const BASE = "http://twiggy.test";
 
@@ -27,7 +29,7 @@ async function routes() {
 
 function req(path: string, init: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {}): Request {
   const headers: Record<string, string> = { "content-type": "application/json", host: "twiggy.test", ...init.headers };
-  if (init.cookie) headers.cookie = init.cookie;
+  if (init.cookie) Object.assign(headers, { cookie: init.cookie, origin: BASE, ...init.headers });
   return new Request(`${BASE}${path}`, {
     method: init.method ?? "GET",
     headers,
@@ -100,7 +102,7 @@ describe("web auth", () => {
     expect(login.status).toBe(200);
     const cookie = cookieOf(login);
     expect((await r.me.GET(req("/api/me", { cookie }))).status).toBe(200);
-    const out = await r.logout.POST(req("/api/auth/logout", { method: "POST", cookie }));
+    const out = await r.logout.POST(req("/api/auth/logout", { method: "POST", cookie, headers: { origin: BASE } }));
     expect(out.headers.get("set-cookie")).toContain("Max-Age=0");
     expect((await r.me.GET(req("/api/me", { cookie }))).status).toBe(401);
   });
@@ -148,6 +150,76 @@ describe("web auth", () => {
     ]);
     expect(refused.map((res) => res.status)).toEqual([403, 403, 403, 403]);
     expect((await r.profile.GET(req("/api/profile", { headers }))).status).toBe(200);
+  });
+});
+
+describe("auth input and abuse limits", () => {
+  const budgetOf = async (budget: unknown) => {
+    const res = await evalTokenResponse({ diet: "veg", city: "Pune", budget });
+    expect(res.status).toBe(200);
+    const { token } = (await res.json()) as { token: string };
+    const { GET } = await import("@/app/api/profile/route");
+    const profile = (await (await GET(req("/api/profile", { headers: { authorization: `Bearer ${token}` } }))).json()) as { budget_inr?: number; allergens: string[]; city: string };
+    return profile;
+  };
+
+  it("normalises budgets: clamps huge, rounds first, zero and negative mean none", async () => {
+    expect((await budgetOf(1e300)).budget_inr).toBe(MAX_BUDGET_INR);
+    expect((await budgetOf(99999999999)).budget_inr).toBe(MAX_BUDGET_INR);
+    expect((await budgetOf("450.6")).budget_inr).toBe(451);
+    expect((await budgetOf(0.4)).budget_inr).toBeUndefined();
+    expect((await budgetOf(-5)).budget_inr).toBeUndefined();
+    expect((await evalTokenResponse({ diet: "veg", city: "Pune", budget: "lots" })).status).toBe(400);
+  });
+
+  it("accepts allergens as string or null, and a missing city", async () => {
+    expect((await budgetOf(100)).allergens).toEqual([]);
+    const str = await evalTokenResponse({ diet: "veg", city: "Pune", allergens: "peanut, milk" });
+    expect(str.status).toBe(200);
+    expect((await evalTokenResponse({ diet: "veg", city: "Pune", allergens: null })).status).toBe(200);
+    const noCity = await evalTokenResponse({ diet: "veg" });
+    expect(noCity.status).toBe(200);
+    const { token } = (await noCity.json()) as { token: string };
+    const { GET } = await import("@/app/api/profile/route");
+    const p = (await (await GET(req("/api/profile", { headers: { authorization: `Bearer ${token}` } }))).json()) as { city: string };
+    expect(p.city).toBe("Bengaluru");
+    expect((await evalTokenResponse({ allergens: [] })).status).toBe(400);
+  });
+
+  it("turns a concurrent duplicate signup into the duplicate-email error", async () => {
+    const r = await routes();
+    const post = () => r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("race@example.com"), headers: { "x-forwarded-for": "192.0.2.50" } }));
+    const statuses = (await Promise.all([post(), post()])).map((x) => x.status).sort();
+    expect(statuses).toEqual([201, 400]);
+  });
+
+  it("checks origin on logout and on cookie writes with no origin headers", async () => {
+    const r = await routes();
+    const cookie = cookieOf(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("origin@example.com"), headers: { "x-forwarded-for": "192.0.2.51" } })));
+    const cross = await r.logout.POST(req("/api/auth/logout", { method: "POST", cookie, headers: { origin: "https://evil.example" } }));
+    expect(cross.status).toBe(403);
+    expect((await r.me.GET(req("/api/me", { cookie }))).status).toBe(200);
+    const bare = await r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body: { diet: "veg", city: "Pune" }, headers: { origin: "" } }));
+    expect(bare.status).toBe(401);
+    const spoofed = await r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body: { diet: "veg", city: "Pune" }, headers: { origin: "https://evil.example", "x-forwarded-host": "evil.example" } }));
+    expect(spoofed.status).toBe(401);
+  });
+
+  it("does not let one client lock out another user's login, and bounds the key", async () => {
+    const r = await routes();
+    const attempt = (ip: string, email = "victim@example.com") =>
+      r.login.POST(req("/api/auth/login", { method: "POST", body: { email, password: "wrong password" }, headers: { "x-forwarded-for": ip } }));
+    for (let i = 0; i < 12; i++) await attempt("198.51.100.1");
+    expect((await attempt("198.51.100.1")).status).toBe(429);
+    expect((await attempt("198.51.100.2")).status).toBe(401);
+    const rows = (await (await getDb()).execute(`select key from rate_limits where key like 'login-email%'`)) as unknown as { rows: { key: string }[] };
+    expect(rows.rows.length).toBeGreaterThan(0);
+    for (const row of rows.rows) expect(row.key.length).toBeLessThan(50);
+  });
+
+  it("cleans address labels", () => {
+    expect(cleanLabel("  Indira\nnagar\u0000 \u202e" + "x".repeat(200))).toHaveLength(80);
+    expect(cleanLabel("a\nb")).toBe("a b");
   });
 });
 

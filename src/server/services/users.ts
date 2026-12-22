@@ -16,10 +16,22 @@ import { issueApiToken } from "./tokens";
 /** The grader contract body for POST /api/eval/token, with lenient spellings. */
 export const EvalProfileInput = z.object({
   diet: z.string().min(1),
-  allergens: z.array(z.string()).default([]),
-  city: z.string().min(1),
+  allergens: z.union([z.array(z.string()), z.string(), z.null()]).optional(),
+  city: z.string().min(1).optional(),
   budget: z.union([z.number(), z.string(), z.null()]).optional(),
 });
+
+/** Largest stored budget: fits int4 and exceeds any real order. */
+export const MAX_BUDGET_INR = 1_000_000;
+
+/** Whole rupees, rounded first; zero, negative or missing means no budget; huge values clamp. */
+export function normalizeBudget(raw: number | string | null | undefined): number | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const budget = Number(raw);
+  if (Number.isNaN(budget)) throw new DomainError("INVALID_INPUT", "budget must be a number of rupees.");
+  const rupees = Math.round(budget);
+  return rupees <= 0 ? null : Math.min(rupees, MAX_BUDGET_INR);
+}
 
 export interface NormalizedProfile {
   diet: NonNullable<ReturnType<typeof parseDiet>>;
@@ -34,21 +46,19 @@ export function normalizeProfile(input: z.infer<typeof EvalProfileInput>): Norma
   if (!diet) {
     throw new DomainError("INVALID_INPUT", `Unknown diet "${input.diet}".`, { hint: 'Use one of "veg", "jain", "eggetarian", "nonveg".' });
   }
-  const city = parseCity(input.city);
+  // A missing city defaults to Bengaluru so a bare token request still works; diet has no safe default.
+  const cityInput = input.city ?? "Bengaluru";
+  const city = parseCity(cityInput);
   if (!city) {
-    throw new DomainError("INVALID_INPUT", `Twiggy does not deliver in "${input.city}".`, { hint: `Supported cities: ${CITIES.join(", ")}.` });
+    throw new DomainError("INVALID_INPUT", `Twiggy does not deliver in "${cityInput}".`, { hint: `Supported cities: ${CITIES.join(", ")}.` });
   }
-  const budget = input.budget === undefined || input.budget === null || input.budget === "" ? null : Number(input.budget);
-  if (budget !== null && (!Number.isFinite(budget) || budget < 0)) {
-    throw new DomainError("INVALID_INPUT", "budget must be a positive number of rupees.");
-  }
-  const allergens = normalizeAllergens(input.allergens);
+  const allergens = normalizeAllergens(typeof input.allergens === "string" ? input.allergens.split(",") : (input.allergens ?? []));
   return {
     diet,
     allergens: allergens.known,
     untrackedAllergens: allergens.unknown,
     city,
-    budgetInr: budget === null || budget === 0 ? null : Math.round(budget),
+    budgetInr: normalizeBudget(input.budget),
   };
 }
 

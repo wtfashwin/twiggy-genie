@@ -29,6 +29,7 @@ export interface Principal {
 }
 
 export const ProfileInput = EvalProfileInput.extend({
+  city: z.string().min(1),
   locality: z.string().max(60).optional(),
 });
 
@@ -58,6 +59,16 @@ export async function resolveAddress(city: City, localityId?: string): Promise<{
   return { label: `${city} city centre`, lat: centre.lat, lng: centre.lng };
 }
 
+/** The label reaches preview text for the model, so keep it one short printable line. */
+export function cleanLabel(label: string): string {
+  return label.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").trim().slice(0, 80);
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  for (let e = error as { code?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) if (e.code === "23505") return true;
+  return false;
+}
+
 async function profileRow(userId: string, profile: NormalizedProfile, localityId?: string) {
   const address = await resolveAddress(profile.city, localityId);
   return {
@@ -67,7 +78,7 @@ async function profileRow(userId: string, profile: NormalizedProfile, localityId
     untrackedAllergens: profile.untrackedAllergens,
     budgetInr: profile.budgetInr,
     city: profile.city,
-    addressLabel: address.label,
+    addressLabel: cleanLabel(address.label),
     lat: address.lat,
     lng: address.lng,
     updatedAt: new Date(),
@@ -84,18 +95,22 @@ export async function signUp(input: z.infer<typeof SignupInput>): Promise<{ user
   const email = normalizeEmail(input.email);
   const profile = normalizeProfile(input.profile);
   const db = await getDb();
-  const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
-  if (taken) throw new DomainError("INVALID_INPUT", "An account with this email already exists. Log in instead.");
   const userId = randomId("usr", 16);
   const passwordHash = await hash(input.password, ARGON2);
   const row = await profileRow(userId, profile, input.profile.locality);
-  const session = await db.transaction(async (tx) => {
-    await tx.insert(users).values({ id: userId, email, passwordHash, displayName: input.name ?? null });
-    await tx.insert(profiles).values(row);
-    await tx.insert(carts).values({ userId });
-    return createSession(tx, userId);
-  });
-  return { userId, session };
+  try {
+    const session = await db.transaction(async (tx) => {
+      await tx.insert(users).values({ id: userId, email, passwordHash, displayName: input.name ?? null });
+      await tx.insert(profiles).values(row);
+      await tx.insert(carts).values({ userId });
+      return createSession(tx, userId);
+    });
+    return { userId, session };
+  } catch (error) {
+    // The unique index on email is the only arbiter that survives two concurrent signups.
+    if (isUniqueViolation(error)) throw new DomainError("INVALID_INPUT", "An account with this email already exists. Log in instead.");
+    throw error;
+  }
 }
 
 export async function logIn(input: z.infer<typeof LoginInput>): Promise<{ userId: string; session: string }> {
@@ -154,13 +169,14 @@ export function clearedSessionCookie(): string {
  * Cookie-authenticated writes must come from our own pages. SameSite=Lax already stops
  * cross-site POSTs in current browsers; this Origin check is the second lock.
  */
-function sameOrigin(request: Request): boolean {
+export function sameOrigin(request: Request): boolean {
   if (request.method === "GET" || request.method === "HEAD") return true;
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return false;
   const origin = request.headers.get("origin");
-  if (!origin) return true;
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (!origin) return site !== null;
+  // x-forwarded-host is client-settable anywhere but behind Vercel's edge.
+  const host = (process.env.VERCEL && request.headers.get("x-forwarded-host")) || request.headers.get("host");
   try {
     return new URL(origin).host === host;
   } catch {

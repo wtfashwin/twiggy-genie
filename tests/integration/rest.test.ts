@@ -8,7 +8,7 @@ let cookie = "";
 function req(path: string, method = "GET", body?: unknown): Request {
   return new Request(`${BASE}${path}`, {
     method,
-    headers: { "content-type": "application/json", host: "twiggy.test", cookie },
+    headers: { "content-type": "application/json", host: "twiggy.test", origin: BASE, cookie },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
