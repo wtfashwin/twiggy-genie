@@ -87,6 +87,7 @@ const EnvSchema = z.object({
   RATE_LIMIT_MCP_TOKEN: rate("240/1m"),
   RATE_LIMIT_CHAT_USER: rate("40/10m"),
   RATE_LIMIT_CHAT_GLOBAL: rate("1500/1h"),
+  RATE_LIMIT_SEARCH_INDEX_USER: rate("30/1m"),
   // Genie agent.
   GENIE_MAX_STEPS: int(10, 2, 50),
   GENIE_MAX_HISTORY_MESSAGES: int(40, 4, 400),
@@ -138,6 +139,7 @@ export interface Config {
     mcpToken: RateLimit;
     chatUser: RateLimit;
     chatGlobal: RateLimit;
+    searchIndexUser: RateLimit;
   };
   genie: { maxSteps: number; maxHistoryMessages: number; turnTimeoutMs: number };
   tracking: { recheckMs: number; streamMs: number };
@@ -180,6 +182,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       mcpToken: e.RATE_LIMIT_MCP_TOKEN,
       chatUser: e.RATE_LIMIT_CHAT_USER,
       chatGlobal: e.RATE_LIMIT_CHAT_GLOBAL,
+      searchIndexUser: e.RATE_LIMIT_SEARCH_INDEX_USER,
     },
     genie: { maxSteps: e.GENIE_MAX_STEPS, maxHistoryMessages: e.GENIE_MAX_HISTORY_MESSAGES, turnTimeoutMs: e.GENIE_TURN_TIMEOUT_SECONDS * 1000 },
     tracking: { recheckMs: e.TRACKING_RECHECK_SECONDS * 1_000, streamMs: e.TRACKING_STREAM_SECONDS * 1_000 },

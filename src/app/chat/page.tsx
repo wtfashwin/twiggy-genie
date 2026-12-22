@@ -3,17 +3,19 @@
 import { Chat as ChatState, useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "@/components/api";
 import { CartPanel } from "@/components/chat/cart-panel";
 import { Message } from "@/components/chat/message";
 import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly, onWaitData, outputKey, waitLine, type ChatMessage } from "@/components/chat/live";
+import { buildTypeahead, detail, insertText, replaceFragment } from "@/components/chat/typeahead";
 import { textOf } from "@/components/chat/parts";
 import { speak, useVoice, type VoiceLang } from "@/components/chat/use-voice";
 import { Nav } from "@/components/nav";
 import { Badge, Button, Card, ErrorNote, inr } from "@/components/ui";
 import { useMe, type Me } from "@/components/use-me";
+import type { SearchIndex } from "@/core/search-index";
 import { istHour, type Suggestions } from "@/core/suggest";
 
 const DIET_LABEL: Record<string, string> = { veg: "Vegetarian", eggetarian: "Eggetarian", jain: "Jain", nonveg: "Non-veg" };
@@ -84,9 +86,28 @@ function Chat({ me }: { me: Me }) {
       document.removeEventListener("visibilitychange", show);
     };
   }, []);
+  // Typeahead: the index is fetched once and searched in the browser, so typing costs no requests and no model tokens.
+  const [index, setIndex] = useState<SearchIndex>();
+  useEffect(() => {
+    const { track, cancel } = newestOnly(setIndex);
+    track(api<SearchIndex>("/api/search/index"));
+    return cancel;
+  }, []);
+  const complete = useMemo(() => (index ? buildTypeahead(index.entries) : undefined), [index]);
   const [lang, setLang] = useState<VoiceLang>("en-IN");
   const [readAloud, setReadAloud] = useState(false);
   const voice = useVoice(lang);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const match = menuOpen && !busy && !voice.listening ? complete?.(input) : undefined;
+  const accept = (i: number) => {
+    const entry = match?.entries[i];
+    if (!match || !entry) return;
+    setInput(replaceFragment(input, match.fragment, insertText(entry)));
+    setMenuOpen(false);
+    setActive(-1);
+    inputRef.current?.focus();
+  };
   const spoken = useRef<string | undefined>(undefined);
   const busyRef = useRef(busy);
   useEffect(() => {
@@ -120,6 +141,7 @@ function Chat({ me }: { me: Me }) {
     setWait(undefined);
     void sendMessage({ text: trimmed, ...(metadata ? { metadata } : {}) });
     setInput("");
+    setMenuOpen(false);
   };
   const actions = {
     send,
@@ -186,20 +208,73 @@ function Chat({ me }: { me: Me }) {
             send(input);
           }}
         >
-          <textarea
-            ref={inputRef}
-            rows={1}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send(input);
-              }
-            }}
-            placeholder="e.g. paneer biryani for two under ₹600"
-            className="max-h-32 min-h-10 flex-1 resize-none rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
-          />
+          <div className="relative flex min-w-0 flex-1">
+            {match && (
+              <ul
+                id="typeahead-list"
+                role="listbox"
+                aria-label="Suggestions"
+                className="absolute inset-x-0 bottom-full z-10 mb-1 overflow-hidden rounded-lg border border-stone-200 bg-white py-1 shadow-lg"
+              >
+                {match.entries.map((entry, i) => (
+                  <li
+                    key={`${entry.kind}:${entry.id}`}
+                    id={`typeahead-option-${i}`}
+                    role="option"
+                    aria-selected={i === active}
+                    onMouseDown={(e) => e.preventDefault()} // keep focus in the textarea
+                    onClick={() => accept(i)}
+                    className={`cursor-pointer px-3 py-1.5 ${i === active ? "bg-orange-50" : "hover:bg-stone-50"}`}
+                  >
+                    <div className="truncate text-sm text-stone-900">{entry.label}</div>
+                    <div className="truncate text-xs text-stone-500">{detail(entry)}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <textarea
+              ref={inputRef}
+              rows={1}
+              value={input}
+              role="combobox"
+              aria-label="Message Genie"
+              aria-autocomplete="list"
+              aria-expanded={!!match}
+              aria-controls="typeahead-list"
+              aria-activedescendant={match && active >= 0 ? `typeahead-option-${active}` : undefined}
+              onChange={(e) => {
+                setInput(e.target.value);
+                setMenuOpen(true);
+                setActive(-1);
+              }}
+              onKeyDown={(e) => {
+                if (match) {
+                  const n = match.entries.length;
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setActive(e.key === "ArrowDown" ? (active + 1) % n : active <= 0 ? n - 1 : active - 1);
+                    return;
+                  }
+                  if ((e.key === "Enter" || e.key === "Tab") && active >= 0) {
+                    e.preventDefault();
+                    accept(active);
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    setMenuOpen(false);
+                    setActive(-1);
+                    return;
+                  }
+                }
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send(input);
+                }
+              }}
+              placeholder="e.g. paneer biryani for two under ₹600"
+              className="max-h-32 min-h-10 w-full resize-none rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
+            />
+          </div>
           {voice.canListen && (
             <Button
               type="button"

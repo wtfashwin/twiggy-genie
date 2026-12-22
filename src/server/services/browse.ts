@@ -3,6 +3,7 @@ import type { City } from "@/core/constants";
 import { resolveName } from "@/core/fuzzy";
 import { buildMenu } from "@/core/menu";
 import type { MenuResult, SearchResult } from "@/core/schemas";
+import { buildSearchIndex, type SearchIndex } from "@/core/search-index";
 import { searchCatalogue, type SearchFilters } from "@/core/search";
 import { istHour, suggestDishes, type SuggestionLimits, type Suggestions } from "@/core/suggest";
 import { getConfig } from "@/server/config";
@@ -38,6 +39,14 @@ export async function suggestForUser(userId: string, now = new Date()): Promise<
   const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(db, userId)]);
   const [weather, soldOut] = await Promise.all([currentWeather(ctx.city), soldOutAmong(db, cityDishIds(cat, ctx.city))]);
   return suggestDishes(cat, ctx.searchUser, istHour(now), getConfig().rules, { ...suggestionLimits(ctx), soldOut }, 3, weather);
+}
+
+/** What this user can order now, for typeahead in the chat box. No model call. */
+export async function searchIndexForUser(userId: string): Promise<SearchIndex> {
+  const db = await getDb();
+  const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(db, userId)]);
+  const soldOut = await soldOutAmong(db, cityDishIds(cat, ctx.city));
+  return buildSearchIndex(cat, ctx.searchUser, getConfig().rules, { ...suggestionLimits(ctx), soldOut });
 }
 
 /** A restaurant's menu for this user, by id (R001) or by a name that resolves unambiguously. */
