@@ -1,0 +1,23 @@
+import { describe, expect, it } from "vitest";
+
+import { ApiError } from "@/components/api";
+import { EMAIL_HELP, formProblem } from "@/components/form-errors";
+
+const invalid = (message: string) => new ApiError(message, "INVALID_INPUT", 400);
+
+describe("formProblem", () => {
+  it("says what to do about a bad email, without the field name", () => {
+    expect(formProblem(invalid("email: Invalid email address"), "x")).toBe(EMAIL_HELP);
+    expect(formProblem(invalid("email: Invalid email address; password: Use at least 10 characters"), "x")).toBe(EMAIL_HELP);
+  });
+  it("drops the field name from other problems", () => {
+    expect(formProblem(invalid("password: Use at least 10 characters"), "x")).toBe("Use at least 10 characters.");
+  });
+  it("leaves a message that has no field name alone", () => {
+    expect(formProblem(invalid("An account with this email already exists. Log in instead."), "x")).toBe("An account with this email already exists. Log in instead.");
+  });
+  it("shows other errors as sent and non-errors as the fallback", () => {
+    expect(formProblem(new ApiError("Too many sign-up attempts for this email. Try again later.", "RATE_LIMITED", 429), "x")).toBe("Too many sign-up attempts for this email. Try again later.");
+    expect(formProblem("boom", "fallback")).toBe("fallback");
+  });
+});

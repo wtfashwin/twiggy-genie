@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { api } from "@/components/api";
 import { AuthShell } from "@/components/auth-shell";
-import { isEmailTaken, loginHref } from "@/components/form-errors";
+import { formProblem, isEmailTaken, loginHref } from "@/components/form-errors";
 import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
 import { suggestEmailFix } from "@/core/email";
@@ -55,7 +55,7 @@ export default function SignupPage() {
       // Food and place are chosen on the profile page, which opens first.
       router.replace(WELCOME_PATH);
     } catch (err) {
-      setError({ message: err instanceof Error ? err.message : copy.failed, taken: isEmailTaken(err) });
+      setError({ message: formProblem(err, copy.failed), taken: isEmailTaken(err) });
       setBusy(false);
     }
   }
