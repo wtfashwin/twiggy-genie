@@ -98,13 +98,17 @@ export async function logOut(rawSession: string | undefined): Promise<void> {
 export async function updateProfile(userId: string, input: z.infer<typeof ProfileInput>): Promise<void> {
   const profile = normalizeProfile(input);
   const db = await getDb();
-  const [saved] = await db.select().from(profiles).where(eq(profiles.userId, userId));
-  // Editing diet or budget must not move the saved point; a different city has no meaningful point, so it falls back to that city's centre.
-  const location =
-    !input.location && saved?.city === profile.city
-      ? keepLocation(saved, input.address_line)
-      : await resolveLocation(input.location ?? { source: "centre" }, profile.city, input.address_line);
-  await db.update(profiles).set(profileRow(userId, profile, location)).where(eq(profiles.userId, userId));
+  // The row lock makes a concurrent save wait, so it never writes back a point this one just replaced.
+  await db.transaction(async (tx) => {
+    const [saved] = await tx.select().from(profiles).where(eq(profiles.userId, userId)).for("update");
+    // Editing diet or budget must not move the saved point; a different city has no meaningful point, so it falls back to that city's centre.
+    // An omitted address line always keeps the saved one.
+    const location =
+      !input.location && saved?.city === profile.city
+        ? keepLocation(saved, input.address_line)
+        : await resolveLocation(input.location ?? { source: "centre" }, profile.city, input.address_line ?? saved?.addressLine ?? undefined);
+    await tx.update(profiles).set(profileRow(userId, profile, location)).where(eq(profiles.userId, userId));
+  });
 }
 
 export async function getAccount(userId: string): Promise<{ id: string; email: string | null; name: string | null; isEval: boolean }> {

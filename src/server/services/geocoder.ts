@@ -87,6 +87,14 @@ function parse(body: unknown, query: PlaceQuery): Place[] {
   return sorted.filter((p) => !seen.has(p.label.toLowerCase()) && seen.add(p.label.toLowerCase())).slice(0, MAX_RESULTS);
 }
 
+const keyOf = (q: string, city: City) => `${q.trim().toLowerCase()}|${city}`;
+
+/** True when searchPlaces would answer from memory, so the caller need not spend shared provider quota. O(1). */
+export function isCached(q: string, city: City): boolean {
+  const hit = cache.get(keyOf(q, city));
+  return !!hit && hit.until > Date.now();
+}
+
 /**
  * One Photon request per call, submit-triggered by the caller. Sends the query text, the city box and a generic
  * user agent: never a user id, email or profile. At most one provider call per distinct (text, city) per day,
@@ -96,7 +104,7 @@ export async function searchPlaces(query: PlaceQuery): Promise<PlaceSearch> {
   const { geocoder } = getConfig();
   if (!geocoder.url) return DOWN;
   const now = Date.now();
-  const key = `${query.q.trim().toLowerCase()}|${query.city}`;
+  const key = keyOf(query.q, query.city);
   const hit = cache.get(key);
   if (hit && hit.until > now) {
     cache.delete(key);

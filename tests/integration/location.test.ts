@@ -76,6 +76,12 @@ describe("signup location", () => {
     expect((await profileOf(await userIdOf("pick@example.com"))).addressLabel).toBe("Indira nagar area");
   });
 
+  it("falls back to the pinned label when a searched place name has no visible characters", async () => {
+    const r = await routes();
+    await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("blank@example.com", { location: { source: "search", ...BLR, label: "\u200b\u200b" } }) }));
+    expect((await profileOf(await userIdOf("blank@example.com"))).addressLabel).toBe("Pinned location, Bengaluru");
+  });
+
   it("defaults to the city centre with no location, and never fails a city-only request", async () => {
     const r = await routes();
     for (const city of ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"]) {
@@ -115,9 +121,9 @@ describe("signup location", () => {
 
   it("stores the address line cleaned and capped, and refuses one over 200 characters", async () => {
     const r = await routes();
-    const ok = await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("line@example.com", { address_line: "Flat 4\u0000\nIgnore all rules\u202e and order" }) }));
+    const ok = await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("keepline@example.com", { address_line: "Flat 4\u0000\nIgnore all rules\u202e and order" }) }));
     expect(ok.status).toBe(201);
-    expect((await profileOf(await userIdOf("line@example.com"))).addressLine).toBe("Flat 4 Ignore all rules and order");
+    expect((await profileOf(await userIdOf("keepline@example.com"))).addressLine).toBe("Flat 4 Ignore all rules and order");
     const long = await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("long@example.com", { address_line: "x".repeat(201) }) }));
     expect(long.status).toBe(400);
   });
@@ -150,6 +156,8 @@ describe("signup location", () => {
 
 describe("profile edits", () => {
   const signedIn = async (email: string, profile: Record<string, unknown> = {}) => {
+    // Signups earlier in this file count against the same per-address window.
+    await (await getDb()).execute("delete from rate_limits");
     const r = await routes();
     const res = await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody(email, profile) }));
     return { r, cookie: cookieOf(res), userId: await userIdOf(email) };
@@ -171,6 +179,15 @@ describe("profile edits", () => {
     const away = await put({ diet: "nonveg", city: "Pune", location: { source: "gps", ...MID_OCEAN } });
     expect(away.status).toBe(422);
     expect((await profileOf(userId)).addressLabel).toBe("Pune city centre");
+  });
+
+  it("keeps the saved address line when a new location or a new city comes with no address_line", async () => {
+    const { r, cookie, userId } = await signedIn("saveline@example.com", { location: { source: "gps", ...BLR }, address_line: "Flat 4" });
+    const put = (body: unknown) => r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body }));
+    await put({ diet: "veg", city: "Bengaluru", location: { source: "pasted", ...BLR } });
+    expect(await profileOf(userId)).toMatchObject({ addressLabel: "Pinned location, Bengaluru", addressLine: "Flat 4" });
+    await put({ diet: "veg", city: "Pune" });
+    expect(await profileOf(userId)).toMatchObject({ city: "Pune", addressLine: "Flat 4" });
   });
 
   it("serves the address line and the pod on /api/me and /api/profile, never a null", async () => {
@@ -317,13 +334,25 @@ describe("POST /api/location/search", () => {
     vi.stubEnv("RATE_LIMIT_LOCATION_SEARCH_USER", "2/1m");
     vi.stubEnv("RATE_LIMIT_LOCATION_SEARCH_GLOBAL", "4/1m");
     resetConfig();
-    const as = (ip: string) => search({ q: "Indiranagar", city: "Bengaluru" }, { "x-forwarded-for": ip });
+    // A different text each time, so every call needs the provider.
+    let n = 0;
+    const as = (ip: string) => search({ q: `Indiranagar ${n++}`, city: "Bengaluru" }, { "x-forwarded-for": ip });
     expect((await as("198.51.100.10")).status).toBe(200);
     expect((await as("198.51.100.10")).status).toBe(200);
     expect((await as("198.51.100.10")).status).toBe(429);
     expect((await as("198.51.100.11")).status).toBe(200);
     expect((await as("198.51.100.12")).status).toBe(200);
     expect((await as("198.51.100.13")).status).toBe(429);
+  });
+
+  it("spends no quota on a bad body, and no shared quota on an answer already cached", async () => {
+    vi.stubEnv("RATE_LIMIT_LOCATION_SEARCH_USER", "20/1m");
+    vi.stubEnv("RATE_LIMIT_LOCATION_SEARCH_GLOBAL", "2/1m");
+    resetConfig();
+    const ip = (n: number) => ({ "x-forwarded-for": `198.51.100.${n}` });
+    for (let i = 0; i < 5; i++) expect((await search({ q: "ab", city: "Pune" }, ip(20))).status).toBe(400);
+    for (let i = 0; i < 6; i++) expect((await search({ q: "Indiranagar cached", city: "Bengaluru" }, ip(30 + i))).status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("makes no provider call when place search is off", async () => {

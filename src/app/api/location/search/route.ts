@@ -5,6 +5,7 @@ import { getConfig } from "@/server/config";
 import { DomainError } from "@/server/errors";
 import { clientIp, errorResponse, json, rateLimited, readJson } from "@/server/http";
 import { authenticateRequest } from "@/server/services/auth";
+import { isCached } from "@/server/services/geocoder";
 import { searchArea } from "@/server/services/location";
 import { hitRateLimit } from "@/server/services/telemetry";
 
@@ -20,14 +21,17 @@ const ATTRIBUTION = "Search by Photon. Map data © OpenStreetMap contributors.";
 export async function POST(request: Request): Promise<Response> {
   try {
     const { rateLimits } = getConfig();
-    const who = (await authenticateRequest(request))?.userId ?? clientIp(request);
-    const mine = await hitRateLimit(`loc-search:${who}`, rateLimits.locationSearchUser);
-    if (!mine.allowed) return rateLimited("Too many searches. Try again in a minute.", mine.retryAfterSeconds);
-    const all = await hitRateLimit("loc-search:all", rateLimits.locationSearchGlobal);
-    if (!all.allowed) return rateLimited("Search is busy. Try again in a minute, or use the city centre.", all.retryAfterSeconds);
     const body = Body.parse(await readJson(request));
     const city = parseCity(body.city);
     if (!city) throw new DomainError("INVALID_INPUT", `Twiggy does not deliver in "${body.city}".`);
+    const who = (await authenticateRequest(request))?.userId ?? clientIp(request);
+    const mine = await hitRateLimit(`loc-search:${who}`, rateLimits.locationSearchUser);
+    if (!mine.allowed) return rateLimited("Too many searches. Try again in a minute.", mine.retryAfterSeconds);
+    // The shared allowance protects the provider, so an answer already in memory does not spend it.
+    if (!isCached(body.q, city)) {
+      const all = await hitRateLimit("loc-search:all", rateLimits.locationSearchGlobal);
+      if (!all.allowed) return rateLimited("Search is busy. Try again in a minute, or use the city centre.", all.retryAfterSeconds);
+    }
     const { results, providerOk } = await searchArea(body.q, city);
     return json({ results, attribution: ATTRIBUTION, provider_ok: providerOk });
   } catch (error) {

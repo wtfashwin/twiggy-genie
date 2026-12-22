@@ -116,8 +116,10 @@ export async function resolveLocation(input: LocationInput, city: City, addressL
   const point = { lat: roundCoord(input.lat), lng: roundCoord(input.lng) };
   const reach = await reachOf(point);
   if (!reach) throw outOfArea(cat, point);
-  const label = input.source === "search" ? input.label : `${input.source === "gps" ? "Current" : "Pinned"} location, ${reach.city}`;
-  return { ...point, city: reach.city, label: cleanLabel(label), addressLine: line, h3Cell: cellOf(point.lat, point.lng, cellRes) };
+  const pinned = `${input.source === "gps" ? "Current" : "Pinned"} location, ${reach.city}`;
+  // A picked name made only of invisible characters cleans to "", which would leave the user with a blank label.
+  const label = (input.source === "search" && cleanLabel(input.label)) || pinned;
+  return { ...point, city: reach.city, label, addressLine: line, h3Cell: cellOf(point.lat, point.lng, cellRes) };
 }
 
 export interface ReachSummary {
