@@ -218,6 +218,10 @@ export interface LocationValue {
 }
 
 /** Controlled by the form: it owns city, pick and address line; the picker owns what is on screen while the user chooses. */
+function isOutOfArea(settled: Settled | undefined, key: string, skip: boolean): boolean {
+  return !skip && settled?.key === key && settled.state.kind === "ok" && !settled.state.reach.serviceable;
+}
+
 export function LocationPicker({ value, onChange, idleLine }: { value: LocationValue; onChange: (patch: Partial<LocationValue>) => void; idleLine?: string }) {
   const { city, pick, addressLine } = value;
   const [gps, setGps] = useState<ViewState["gps"]>("idle");
@@ -237,6 +241,10 @@ export function LocationPicker({ value, onChange, idleLine }: { value: LocationV
   const point = pick && pick.source !== "centre" ? { lat: pick.lat, lng: pick.lng } : CITY_COORDS[city];
   const skip = pick === undefined && idleLine !== undefined && city === savedCity;
   const key = `${point.lat},${point.lng}`;
+  const outOfArea = isOutOfArea(settled, key, skip);
+  useEffect(() => {
+    if (outOfArea) centreRef.current?.focus();
+  }, [outOfArea]);
   // Until the answer for the current point arrives, the line says it is checking.
   const reach: ReachState = skip ? { kind: "idle" } : settled?.key === key ? settled.state : { kind: "loading" };
   useEffect(() => {
@@ -249,7 +257,6 @@ export function LocationPicker({ value, onChange, idleLine }: { value: LocationV
         (r) => {
           setSettled({ key, state: { kind: "ok", reach: r } });
           if (r.serviceable && r.city !== city) onChange({ city: r.city });
-          if (!r.serviceable) setTimeout(() => centreRef.current?.focus(), 0);
         },
         () => {
           if (!ctl.signal.aborted) setSettled({ key, state: { kind: "error" } });
