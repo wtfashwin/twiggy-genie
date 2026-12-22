@@ -17,7 +17,7 @@ const ORDER_TOOLS = ["track_order", "cancel_order"];
 const KNOWN = new Set([...ALWAYS, ...NEVER, ...ORDER_TOOLS, "suggest_dishes"]);
 
 // Latin words use \b; Devanagari has no \b, so those words are matched bare.
-const ORDER_TEXT = /\b(track|cancel|refund|status|kab|kahan|kidhar|late)\b|where('s| is| are) (my|the)|रद्द|कैंसल|कब|कहाँ|कहां|ट्रैक|स्टेटस/i;
+const ORDER_TEXT = /\b(track|cancel|refund|status|eta|stop|undo|kab|kahan|kidhar|late|kitni der|kitna time|nahi chahiye|nahin chahiye)\b|how long|where('s| is| are) (my|the)|रद्द|कैंसल|कब|कहाँ|कहां|ट्रैक|स्टेटस|रोक|रहने दो|नहीं चाहिए/i;
 const SUGGEST_TEXT =
   /\b(suggest|recommend|surprise|hungry|bhook|bhukh|decide|anything|something|bored|sujhao|kya (khau|khaun|khaaun|order|mangau|mangaun))\b|what (should|can|do) (i|we) (eat|have|order)|your choice|kuch (bhi|accha|achha|mast|khane)|सुझ|क्या खा|भूख|रिकमेंड|कुछ/i;
 
@@ -100,9 +100,15 @@ const DISH_FIELDS = ["dish_id", "name", "price_inr", "veg_type", "jain_friendly"
 
 /** Fields the model never needs: duplicates of other fields, text the instructions already carry, or data the UI shows. */
 const DROP = new Set([
-  "_meta", "city", "safety_note", "total_restaurants", "open_hours", "distance_km", "price_from_inr", "min_eta_minutes",
-  "next_step", "expires_in_seconds", "item_count", "version", "line_total_inr", "deliver_to", "placed_at", "timeline",
+  "_meta", "city", "safety_note", "total_restaurants", "distance_km", "price_from_inr", "min_eta_minutes",
+  "next_step", "expires_in_seconds", "item_count", "version", "line_total_inr", "placed_at",
 ]);
+/** Kept only where the model answers from it: the status history, the delivery label, and when a closed restaurant opens. */
+const dropped = (key: string, tool: string, node: Record<string, unknown>) =>
+  DROP.has(key) ||
+  (key === "timeline" && tool !== "track_order") ||
+  (key === "deliver_to" && tool !== "preview_order") ||
+  (key === "open_hours" && node.can_order !== false);
 /** Empty lists mean something here ("no results", "no allergens"), so they stay. */
 const KEEP_EMPTY = new Set(["results", "items", "allergens"]);
 const BOILERPLATE_NOTE = /^Some dishes share a name/;
@@ -115,7 +121,7 @@ function trim(value: unknown, tool: string, seen: { rows: boolean }): unknown {
   const isLine = "dish_id" in value;
   const out: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
-    if (DROP.has(key) || (isLine && key === "prep_minutes")) continue;
+    if (dropped(key, tool, value) || (isLine && key === "prep_minutes")) continue;
     if (tool === "preview_order" && key === "message_for_user") continue;
     if ((key === "matching_dishes" || key === "dishes") && Array.isArray(child)) {
       seen.rows = true;

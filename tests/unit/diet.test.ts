@@ -20,7 +20,7 @@ describe("selectModelTools", () => {
     expect(pick("paneer biryani please", true)).toEqual([...CORE, "track_order", "cancel_order"]);
   });
 
-  it.each(["where is my order", "Where's my food?", "kab aayega", "order kahan hai", "cancel my order", "मेरा ऑर्डर कहाँ है", "ऑर्डर रद्द करो", "कब आएगा"])(
+  it.each(["where is my order", "Where's my food?", "kab aayega", "order kahan hai", "cancel my order", "मेरा ऑर्डर कहाँ है", "ऑर्डर रद्द करो", "कब आएगा", "delivery kitna time", "mera order nahi chahiye", "how long now", "ETA?", "नहीं रहने दो", "रोक दो"])(
     "adds order tools when the text says %s",
     (text) => {
       expect(pick(text)).toEqual(expect.arrayContaining(["track_order", "cancel_order"]));
@@ -126,7 +126,7 @@ describe("modelView", () => {
     expect(out.no_match_reason).toBe("No sushi.");
     expect(out.notes).toEqual(["Nothing matched as spicy; showing other spice levels."]);
     expect(out.did_you_mean).toEqual([{ restaurant_id: "R2", name: "Cafe Two", cuisine: "Chinese", is_open: false }]);
-    expect(out.results[0]).toEqual({ restaurant_id: "R1", name: "Cafe", cuisine: "Chinese", rating: 4.1, is_open: true, can_order: false, matching_dishes: [["D1", "Dish D1", 200, "veg", true, 3, [], 4.2, 30]] });
+    expect(out.results[0]).toEqual({ restaurant_id: "R1", name: "Cafe", cuisine: "Chinese", rating: 4.1, is_open: true, can_order: false, open_hours: "10-23", matching_dishes: [["D1", "Dish D1", 200, "veg", true, 3, [], 4.2, 30]] });
     expect(out.alternatives[0].relaxed).toBe("max_price");
     expect(out.alternatives[0].results[0].matching_dishes[0][0]).toBe("D2");
   });
@@ -204,6 +204,18 @@ describe("modelView", () => {
   it("keeps an order's status, ETA and whether it can be cancelled", () => {
     const out = view("track_order", { order_id: "O1", status: "PREPARING", timeline: [{ status: "PLACED", at: "t" }], eta_remaining_minutes: 14, can_cancel: true, refund_if_cancelled_now_inr: 100, restaurant: { restaurant_id: "R1", name: "Cafe" }, items: [], total_inr: 200, placed_at: "t" });
     expect(out).toMatchObject({ order_id: "O1", status: "PREPARING", eta_remaining_minutes: 14, can_cancel: true, refund_if_cancelled_now_inr: 100 });
+  });
+
+  it("keeps the status history for track_order only", () => {
+    const timeline = [{ status: "PLACED", at: "t" }];
+    expect(view("track_order", { order_id: "O1", timeline }).timeline).toEqual(timeline);
+    expect(view("cancel_order", { order_id: "O1", timeline }).timeline).toBeUndefined();
+  });
+
+  it("keeps the delivery label in the preview, and opening hours only for a restaurant that cannot take orders", () => {
+    expect(view("preview_order", { confirmation_id: "c", deliver_to: { label: "Home" } }).deliver_to).toEqual({ label: "Home" });
+    expect(view("track_order", { order_id: "O1", deliver_to: { label: "Home" } }).deliver_to).toBeUndefined();
+    expect(view("get_menu", { restaurant_id: "R1", can_order: true, open_hours: "10-23" }).open_hours).toBeUndefined();
   });
 
   it("keeps the limits result", () => {
