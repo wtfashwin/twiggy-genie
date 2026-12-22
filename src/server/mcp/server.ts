@@ -9,6 +9,7 @@ import {
   CancelResultSchema,
   CartViewSchema,
   ConstraintsResultSchema,
+  DishCardSchema,
   MenuResultSchema,
   OrderViewSchema,
   PlaceResultSchema,
@@ -21,7 +22,7 @@ import {
 import { getConfig } from "@/server/config";
 import { DomainError } from "@/server/errors";
 import { addToCart, clearCart, setCartConstraints, updateCartItem, viewCart } from "@/server/services/cart";
-import { menuForUser, searchForUser } from "@/server/services/browse";
+import { menuForUser, searchForUser, suggestForUser } from "@/server/services/browse";
 import { placeOrder, previewOrder } from "@/server/services/checkout";
 import { cancelOrder, getProfileView, trackOrder } from "@/server/services/orders";
 import { logToolCall } from "@/server/services/telemetry";
@@ -54,6 +55,11 @@ const McpSearchSchema = SearchResultSchema.extend({
     .describe("Safe options found by relaxing one search filter. Diet and allergens are never relaxed."),
 });
 const McpMenuSchema = MenuResultSchema.extend({ restaurant: McpCardSchema });
+const McpSuggestionsSchema = z.object({
+  meal: z.enum(["breakfast", "lunch", "snack", "dinner"]),
+  dishes: z.array(DishCardSchema.extend({ restaurant_id: z.string(), restaurant_name: z.string() })),
+  reason: z.string().optional().describe("Why the order leans a way, e.g. 'Rainy in Mumbai'"),
+});
 
 const ALLERGEN_LIST = ALLERGENS.join(", ");
 const CUISINE_LIST = CUISINES.join(", ");
@@ -259,7 +265,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
       description:
         `Place the order. Requires the confirmation_id from preview_order AND the user's explicit yes to that preview. If the total is above ₹${rules.highValueThresholdInr.toLocaleString("en-IN")} or over the user's budget, the first call returns RECONFIRMATION_REQUIRED: tell the user the amount, ask again, and only after a second explicit yes call again with reconfirmed=true.`,
       input: z.object({
-        confirmation_id: z.string().min(1).max(80).describe("The confirmation_id returned by preview_order"),
+        confirmation_id: z.string().trim().min(1).max(80).describe("The confirmation_id returned by preview_order"),
         reconfirmed: z.boolean().optional().describe("true only on the follow-up call after the user explicitly re-confirmed the amount"),
       }),
       output: PlaceResultSchema,
@@ -296,10 +302,22 @@ export function buildMcpServer(caller: McpCaller): McpServer {
   );
 
   tool(
+    "suggest_dishes",
+    {
+      title: "Suggest dishes for now",
+      description: "Up to three dishes that are safe for the user and fit the India time of day and the city's weather. Use when the user has no preference or asks what to eat.",
+      input: NoInput,
+      output: McpSuggestionsSchema,
+      readOnly: true,
+    },
+    async () => suggestForUser(caller.userId),
+  );
+
+  tool(
     "get_profile",
     {
       title: "Get the user's profile",
-      description: "The user's diet, allergens, budget and delivery address, their usual dishes from past orders, and recent orders. The address can only be changed by the user in the Twiggy app.",
+      description: "The user's diet, allergens, budget and delivery address, their usual dishes from past orders, and recent orders. When the user asks for their usual or gives no preference, offer 'your usual from <restaurant>?'. The address can only be changed by the user in the Twiggy app.",
       input: NoInput,
       output: ProfileViewSchema,
       readOnly: true,

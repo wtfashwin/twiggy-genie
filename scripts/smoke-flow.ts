@@ -51,7 +51,7 @@ export async function runSmoke(base: string, fetchImpl: typeof fetch = fetch): P
 
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${body.token}` } }, fetch: fetchImpl }));
     const { tools } = await client.listTools();
-    check("tools/list returns 12 tools", tools.length === 12, tools.map((t) => t.name).join(","));
+    check("tools/list returns 13 tools", tools.length === 13, tools.map((t) => t.name).join(","));
 
     const menu = await call("get_menu", { restaurant_id: "R041" });
     const r041 = menu.structuredContent?.restaurant as { restaurant_id?: string; description?: string } | undefined;

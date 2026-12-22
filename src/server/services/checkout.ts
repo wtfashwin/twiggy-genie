@@ -94,6 +94,11 @@ export async function previewOrder(userId: string): Promise<Preview> {
       eta,
       address,
     };
+    // Only the latest summary the user saw may place an order. A voided row keeps usedAt set and orderId null.
+    await tx
+      .update(confirmations)
+      .set({ usedAt: now })
+      .where(and(eq(confirmations.userId, userId), isNull(confirmations.usedAt)));
     const id = randomId("cnf", 24);
     await tx.insert(confirmations).values({
       id,
@@ -159,6 +164,11 @@ export async function placeOrder(userId: string, input: { confirmationId: string
     if (!conf) {
       throw new DomainError("CONFIRMATION_NOT_FOUND", "That confirmation_id does not exist for this user.", {
         hint: "Call preview_order, show the summary to the user, get their explicit yes, and use the confirmation_id it returns.",
+      });
+    }
+    if (conf.usedAt && !conf.orderId) {
+      throw new DomainError("CONFIRMATION_EXPIRED", "A newer preview replaced this confirmation, so only the latest one can be used.", {
+        hint: "Place the order with the confirmation_id from the latest preview_order, or call preview_order again and get a fresh yes from the user.",
       });
     }
     if (conf.usedAt) {
