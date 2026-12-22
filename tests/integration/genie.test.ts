@@ -263,6 +263,21 @@ describe("Genie cancel gate", () => {
     expect(await status(client)).not.toBe("CANCELLED");
   });
 
+  it("asks about one order only when the model requests two in one step", async () => {
+    const { userId, client, orderId } = await withOrder();
+    await expectOk(client, "add_to_cart", { dish_id: (await safeDish(100, 400)).id });
+    const preview = await expectOk<{ confirmation_id: string }>(client, "preview_order");
+    const second = (await expectOk<{ order_id: string }>(client, "place_order", { confirmation_id: preview.confirmation_id })).order_id;
+    const call = (id: string, order_id: string): StreamPart => ({ type: "tool-call", toolCallId: id, toolName: "cancel_order", input: JSON.stringify({ order_id }) });
+    const both: StreamPart[] = [call("c1", orderId), call("c2", second), { type: "finish", finishReason: { unified: "tool-calls", raw: undefined }, usage }];
+    const first = await turn(userId, [user("cancel")], scripted([both]).model);
+    expect(first.text).toContain(`Cancel order ${orderId}`);
+    expect(pendingCancelFor([first.message])).toBe(orderId);
+    await turn(userId, [user("cancel"), first.message, user("yes")], scripted([]).model);
+    expect((await expectOk<{ status: string }>(client, "track_order", { order_id: orderId })).status).toBe("CANCELLED");
+    expect((await expectOk<{ status: string }>(client, "track_order", { order_id: second })).status).not.toBe("CANCELLED");
+  });
+
   it("does not ask when the order is not the user's", async () => {
     const { userId } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
     const { text } = await turn(userId, [user("cancel ord_nope")], scripted([callTool("cancel_order", { order_id: "ord_nope" })]).model);

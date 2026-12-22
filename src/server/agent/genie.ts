@@ -99,10 +99,14 @@ const askUser = tool({
  * for the user; code cancels only on the user's next plain yes. The facts come from the order, not the model.
  */
 function cancelRequest(mcp: MCPClient, signal: AbortSignal) {
+  // One question per turn, so the order the user is asked about is the only one a yes can cancel.
+  let asked = false;
   return tool({
     description: "Ask to cancel an order. This never cancels: the app asks the user to confirm and cancels only after their yes. This ends your turn.",
     inputSchema: z.object({ order_id: z.string().min(1).max(40) }),
     execute: async ({ order_id }): Promise<CallResult> => {
+      if (asked) return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: { message: "Only one order can be asked about at a time." } }) }] };
+      asked = true;
       const tracked = (await mcp.callTool({ name: "track_order", arguments: { order_id }, options: { signal } })) as CallResult;
       if (tracked.isError) return tracked;
       const order = tracked.structuredContent as unknown as OrderView;
@@ -182,7 +186,9 @@ function previewOf(step: { toolResults: ReadonlyArray<{ toolName: string; output
 
 /** The cancel_order result of a step: the question for the user, or why there is none. */
 function cancelOf(step: { toolResults: ReadonlyArray<{ toolName: string; output: unknown }> }): CallResult | undefined {
-  return step.toolResults.find((r) => r.toolName === "cancel_order")?.output as CallResult | undefined;
+  const results = step.toolResults.filter((r) => r.toolName === "cancel_order").map((r) => r.output as CallResult);
+  // A rejected second request can finish first; the question comes from the request that was accepted.
+  return results.find((r) => !r.isError) ?? results[0];
 }
 
 /** Letters outside Latin script: the reply must then be in the user's language, so the model writes it. */
