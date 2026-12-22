@@ -9,6 +9,7 @@ import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
 import { api, ApiError } from "./api";
 import { PasswordField } from "./password-input";
 import { Button, Card, ErrorNote } from "./ui";
+import { useFocusWhen, useRefocusOnClose } from "./use-focus";
 
 /** The code the server answers when the current password is wrong. */
 const WRONG_PASSWORD_CODE = "WRONG_PASSWORD";
@@ -36,7 +37,7 @@ const copy = {
 
 export type PasswordState = { kind: "idle" } | { kind: "busy" } | { kind: "done" } | { kind: "error"; message: string; field: "current" | "new" };
 
-export function PasswordChangeView({ state, onSubmit }: { state: PasswordState; onSubmit: (current: string, next: string) => Promise<boolean> | void }) {
+export function PasswordChangeView({ state, onSubmit, onEdit }: { state: PasswordState; onSubmit: (current: string, next: string) => Promise<boolean> | void; /** Called when the person types again, so a finished message can go. */ onEdit?: () => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const currentRef = useRef<HTMLInputElement>(null);
@@ -60,8 +61,14 @@ export function PasswordChangeView({ state, onSubmit }: { state: PasswordState; 
       }}
     >
       <h3 className="text-lg font-semibold">{copy.changeTitle}</h3>
-      <PasswordField ref={currentRef} label={copy.current} required maxLength={PASSWORD_MAX_LENGTH} value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
-      <PasswordField ref={nextRef} label={copy.next} hint={copy.rule} required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
+      <PasswordField ref={currentRef} label={copy.current} required maxLength={PASSWORD_MAX_LENGTH} value={current} onChange={(e) => {
+        setCurrent(e.target.value);
+        onEdit?.();
+      }} autoComplete="current-password" />
+      <PasswordField ref={nextRef} label={copy.next} hint={copy.rule} required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={next} onChange={(e) => {
+        setNext(e.target.value);
+        onEdit?.();
+      }} autoComplete="new-password" />
       <div role="alert">{state.kind === "error" && <ErrorNote>{state.message}</ErrorNote>}</div>
       <p aria-live="polite" className="text-base text-emerald-800">{state.kind === "done" ? copy.done : ""}</p>
       <Button type="submit" size="lg" className="justify-self-start" disabled={state.kind === "busy"} aria-busy={state.kind === "busy"}>
@@ -72,12 +79,14 @@ export function PasswordChangeView({ state, onSubmit }: { state: PasswordState; 
 }
 
 export function LogoutAllView({ confirming, busy, error, onAsk, onCancel, onConfirm }: { confirming: boolean; busy: boolean; error?: string; onAsk: () => void; onCancel: () => void; onConfirm: () => void }) {
+  const groupRef = useFocusWhen<HTMLDivElement>(confirming);
+  const askRef = useRefocusOnClose<HTMLButtonElement>(confirming);
   return (
     <div className="grid gap-3">
       <h3 className="text-lg font-semibold">{copy.logoutTitle}</h3>
       <p className="text-base text-stone-700">{copy.logoutHint}</p>
       {confirming ? (
-        <div role="group" aria-label={copy.logoutTitle} className="grid gap-3 rounded-xl border border-stone-300 bg-stone-50 p-4">
+        <div ref={groupRef} tabIndex={-1} role="group" aria-label={copy.logoutTitle} className="grid gap-3 rounded-xl border border-stone-300 bg-stone-50 p-4 outline-none">
           <p className="text-base text-stone-900">{copy.confirmText}</p>
           <Link href="/connect" className="inline-flex min-h-11 items-center font-medium text-orange-800 underline">{copy.manage}</Link>
           <div className="flex flex-wrap gap-2">
@@ -86,7 +95,7 @@ export function LogoutAllView({ confirming, busy, error, onAsk, onCancel, onConf
           </div>
         </div>
       ) : (
-        <Button type="button" variant="danger" size="lg" className="justify-self-start" onClick={onAsk}>{copy.logoutAsk}</Button>
+        <Button ref={askRef} type="button" variant="danger" size="lg" className="justify-self-start" onClick={onAsk}>{copy.logoutAsk}</Button>
       )}
       <div role="alert">{error && <ErrorNote>{error}</ErrorNote>}</div>
     </div>
@@ -105,6 +114,7 @@ export function SecuritySection() {
       <Card className="grid gap-8 p-5 sm:p-6">
         <PasswordChangeView
           state={password}
+          onEdit={() => setPassword((s) => (s.kind === "done" ? { kind: "idle" } : s))}
           onSubmit={async (current_password, new_password) => {
             setPassword({ kind: "busy" });
             try {

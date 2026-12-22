@@ -14,7 +14,7 @@ import { buildTypeahead, detail, insertText, replaceFragment } from "@/component
 import { textOf } from "@/components/chat/parts";
 import { speak, useVoice, type VoiceLang } from "@/components/chat/use-voice";
 import { Nav } from "@/components/nav";
-import { Badge, Button, Card, ErrorNote, inr } from "@/components/ui";
+import { Badge, Button, Card, ErrorNote, inr, MeFailed } from "@/components/ui";
 import { useMe, type Me } from "@/components/use-me";
 import type { SearchIndex } from "@/core/search-index";
 import { istHour, type Suggestions } from "@/core/suggest";
@@ -277,7 +277,7 @@ function Chat({ me }: { me: Me }) {
                   send(input);
                 }
               }}
-              placeholder="e.g. paneer biryani for two under ₹600"
+              placeholder="e.g. paneer biryani for two"
               className="max-h-32 min-h-11 w-full resize-none rounded-lg border border-stone-300 px-3 py-2 text-base focus:border-orange-700 focus:ring-2 focus:ring-orange-700/30 focus:outline-none"
             />
           </div>
@@ -367,11 +367,11 @@ function Chat({ me }: { me: Me }) {
 }
 
 export default function ChatPage() {
-  const { me } = useMe();
+  const { me, failed, reload } = useMe();
   return (
     <>
       <Nav name={me?.account.name} />
-      {me ? <Chat me={me} /> : <p className="p-8 text-base text-stone-500">Loading…</p>}
+      {me ? <Chat me={me} /> : failed ? <div className="p-8"><MeFailed onRetry={reload} /></div> : <p className="p-8 text-base text-stone-500">Loading…</p>}
     </>
   );
 }

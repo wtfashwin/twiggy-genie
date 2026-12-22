@@ -12,12 +12,13 @@ export interface Me {
   profile: ProfileView;
 }
 
-/** The signed-in user. undefined while loading; redirects to /login when signed out (unless optional). */
+/** The signed-in user. undefined while loading (`failed` when the call did not work, so the page can offer a retry); redirects to /login when signed out (unless optional). */
 export function useMe(options: { optional?: boolean } = {}) {
   const router = useRouter();
   const optional = options.optional ?? false;
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [version, setVersion] = useState(0);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
     api<Me>("/api/me").then(
@@ -27,13 +28,16 @@ export function useMe(options: { optional?: boolean } = {}) {
         if (error instanceof ApiError && error.status === 401) {
           setMe(null);
           if (!optional) router.replace("/login");
-        } else console.error(error);
+        } else setFailed(true);
       },
     );
     return () => {
       live = false;
     };
   }, [version, optional, router]);
-  const reload = useCallback(() => setVersion((v) => v + 1), []);
-  return { me, reload };
+  const reload = useCallback(() => {
+    setFailed(false);
+    setVersion((v) => v + 1);
+  }, []);
+  return { me, failed, reload };
 }

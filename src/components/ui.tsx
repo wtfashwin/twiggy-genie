@@ -85,3 +85,15 @@ export function inr(n: number): string {
 export function ErrorNote({ children }: { children: ReactNode }) {
   return <p className="rounded-lg bg-red-50 px-3 py-2 text-base text-red-700 ring-1 ring-inset ring-red-600/15">{children}</p>;
 }
+
+/** Shown when the account call fails for a reason other than being signed out: say what to do, and let the person retry. */
+export function MeFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="grid justify-items-start gap-3">
+      <ErrorNote>We could not load your account. Check your connection and try again.</ErrorNote>
+      <Button type="button" variant="secondary" size="lg" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}

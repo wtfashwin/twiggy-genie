@@ -77,7 +77,7 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
           <h1 className="mt-3 text-2xl font-semibold tracking-tight text-balance lg:mt-0">{title}</h1>
           <p className="mt-1 text-sm text-stone-600 text-pretty">{subtitle}</p>
           <div className="mt-5">{children}</div>
-          <p className="mt-5 text-sm text-stone-600">{footer}</p>
+          <p className="mt-5 text-base text-stone-600">{footer}</p>
         </div>
       </div>
     </main>

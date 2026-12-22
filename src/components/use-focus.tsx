@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 
+import { shouldRefocus } from "./location-state";
+
 /** Moves focus to `node` when `when` is truthy. Split out so the rule can be tested without a browser. */
 export function focusWhen(node: { focus(): void } | null | undefined, when: unknown): void {
   if (when && node) node.focus();
@@ -11,6 +13,17 @@ export function focusWhen(node: { focus(): void } | null | undefined, when: unkn
 export function useFocusWhen<T extends HTMLElement>(when: unknown) {
   const ref = useRef<T>(null);
   useEffect(() => focusWhen(ref.current, when), [when]);
+  return ref;
+}
+
+/** A ref for the button that opens a group: it takes focus back when the group closes, so keyboard users do not drop to the page body. */
+export function useRefocusOnClose<T extends HTMLElement>(open: boolean) {
+  const ref = useRef<T>(null);
+  const was = useRef(false);
+  useEffect(() => {
+    if (shouldRefocus(was.current, open)) ref.current?.focus();
+    was.current = open;
+  }, [open]);
   return ref;
 }
 

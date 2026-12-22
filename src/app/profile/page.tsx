@@ -8,13 +8,13 @@ import type { ProfileView } from "@/core/schemas";
 import { api } from "@/components/api";
 import { outOfAreaCity } from "@/components/form-errors";
 import { LocationPicker } from "@/components/location-picker";
-import { isCentreLabel, pickLabel, reachLine } from "@/components/location-state";
+import { isCentreLabel, pendingPickLabel, reachLine } from "@/components/location-state";
 import { Nav } from "@/components/nav";
-import { profileChanged } from "@/components/food-state";
+import { profileChanged, showWelcome } from "@/components/food-state";
 import { FoodFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
 import { SecuritySection } from "@/components/security-section";
 import { SaveBar } from "@/components/save-bar";
-import { Button, Card, ErrorNote } from "@/components/ui";
+import { Button, Card, ErrorNote, MeFailed } from "@/components/ui";
 import { ErrorRegion, useFocusWhen } from "@/components/use-focus";
 import { useMe, type Me } from "@/components/use-me";
 
@@ -59,12 +59,14 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
   const [form, setForm] = useState(base);
   const [open, setOpen] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const [savedHere, setSavedHere] = useState(false);
   const [state, setState] = useState<{ busy?: boolean; error?: string; fixCity?: City; saved?: boolean }>({});
   const dirty = profileChanged(form, base);
   // The Save bar leaves when the save lands, so focus moves to the "Saved" line instead of dropping to the page.
   const savedRef = useFocusWhen<HTMLParagraphElement>(state.saved && !dirty);
   const deliver = me.profile.deliver_to;
-  const welcome = (useSearchParams().get("welcome") === "1" && !state.saved) || !me.profile.food_set;
+  const welcome = showWelcome({ fromSignup: useSearchParams().get("welcome") === "1", savedHere, foodSet: me.profile.food_set });
+  const pending = pendingPickLabel(form.pick, form.city, blocked);
   useEffect(() => {
     if (window.location.hash === "#food") document.getElementById("food")?.scrollIntoView();
   }, []);
@@ -77,6 +79,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
       setBase(fresh);
       setForm(fresh);
       setOpen(false);
+      setSavedHere(true);
       setState({ saved: true });
       onSaved();
     } catch (error) {
@@ -108,7 +111,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
           {isCentreLabel(deliver.label, deliver.city) && <p className="text-stone-800">{copy.centreNote}</p>}
           {deliver.address_line && <p className="text-stone-800">{deliver.address_line}</p>}
           {!open && <p className="text-stone-700">{savedReach(me.profile)}</p>}
-          {form.pick && <p className="text-stone-900">{copy.pendingPick(pickLabel(form.pick, form.city))}</p>}
+          {pending && <p className="text-stone-900">{copy.pendingPick(pending)}</p>}
         </div>
         <Button type="button" variant="secondary" size="lg" className="justify-self-start" aria-expanded={open} onClick={() => {
             setOpen((o) => !o);
@@ -154,7 +157,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
 }
 
 export default function ProfilePage() {
-  const { me, reload } = useMe();
+  const { me, failed, reload } = useMe();
   return (
     <>
       <Nav name={me?.account.name} />
@@ -166,6 +169,8 @@ export default function ProfilePage() {
             <Suspense>
               <Editor me={me} onSaved={reload} />
             </Suspense>
+          ) : failed ? (
+            <MeFailed onRetry={reload} />
           ) : (
             <div role="status" aria-label={copy.loading} className="grid gap-3">
               <div className="h-32 animate-pulse rounded-xl bg-stone-200/70" />

@@ -6,13 +6,13 @@ import type { OrderView } from "@/core/schemas";
 import { api } from "@/components/api";
 import { OrderTracker } from "@/components/chat/order-tracker";
 import { Nav } from "@/components/nav";
-import { Badge, Card, inr } from "@/components/ui";
+import { Badge, Card, inr, MeFailed } from "@/components/ui";
 import { useMe } from "@/components/use-me";
 
 const ACTIVE = new Set(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY"]);
 
 export default function OrdersPage() {
-  const { me } = useMe();
+  const { me, failed, reload } = useMe();
   const [orders, setOrders] = useState<OrderView[]>();
   useEffect(() => {
     if (!me) return;
@@ -27,7 +27,9 @@ export default function OrdersPage() {
       <Nav name={me?.account.name} />
       <main className="mx-auto grid w-full max-w-3xl gap-3 px-4 py-8">
         <h1 className="text-xl font-semibold tracking-tight">Orders</h1>
-        {!orders ? (
+        {failed ? (
+          <MeFailed onRetry={reload} />
+        ) : !orders ? (
           <p className="text-sm text-stone-500">Loading…</p>
         ) : orders.length === 0 ? (
           <p className="text-sm text-stone-500">No orders yet.</p>

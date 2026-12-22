@@ -66,3 +66,6 @@ export function foodChanged(a: FoodValue, b: FoodValue): boolean {
 export function profileChanged<T extends FoodValue & { city: string; addressLine: string; pick?: unknown }>(form: T, saved: T): boolean {
   return foodChanged(form, saved) || form.city !== saved.city || form.addressLine !== saved.addressLine || form.pick !== undefined;
 }
+
+/** The welcome line shows after sign-up until the first save here, and while food is still unset. Edits after a save never bring it back. */
+export const showWelcome = (v: { fromSignup: boolean; savedHere: boolean; foodSet: boolean }): boolean => (v.fromSignup && !v.savedHere) || !v.foodSet;

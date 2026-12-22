@@ -99,3 +99,11 @@ export function createLatest() {
 export function searchFoundLine(count: number): string {
   return count === 1 ? "1 place found. Pick it." : `${count} places found. Pick one.`;
 }
+
+/** The "new place, saved when you tap Save" label. None while the pick is outside every delivery area: Save is held back then. */
+export function pendingPickLabel(pick: Pick | undefined, city: string, blocked: boolean): string | undefined {
+  return pick && !blocked ? pickLabel(pick, city) : undefined;
+}
+
+/** True when a group that was open has just closed, so focus can go back to the button that opened it. */
+export const shouldRefocus = (wasOpen: boolean, isOpen: boolean): boolean => wasOpen && !isOpen;
