@@ -100,3 +100,25 @@ describe("requestPosition", () => {
     expect(done).toHaveBeenCalledExactlyOnceWith({ ok: false, failure: "denied" });
   });
 });
+
+import { blockedAfterChange, placeLines } from "@/components/location-state";
+
+describe("blockedAfterChange", () => {
+  it("keeps Save held through an address-line edit and until the place changes", () => {
+    expect(blockedAfterChange(true, { addressLine: "12 Main" })).toBe(true);
+    expect(blockedAfterChange(true, { city: "Pune" })).toBe(false);
+    expect(blockedAfterChange(true, { pick: undefined })).toBe(false);
+  });
+});
+
+describe("placeLines", () => {
+  it("shows the sample-address note only when no picker is open and nothing is pending", () => {
+    expect(placeLines({ isDefault: true, open: false, pending: undefined })).toEqual({ centreNote: true, pending: false });
+    expect(placeLines({ isDefault: true, open: true, pending: undefined }).centreNote).toBe(false);
+    expect(placeLines({ isDefault: true, open: false, pending: "X" }).centreNote).toBe(false);
+  });
+  it("says the pending place once: the open picker already says it", () => {
+    expect(placeLines({ isDefault: false, open: true, pending: "X" }).pending).toBe(false);
+    expect(placeLines({ isDefault: false, open: false, pending: "X" }).pending).toBe(true);
+  });
+});

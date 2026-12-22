@@ -6,11 +6,10 @@ import { useRef, useState } from "react";
 
 import { api } from "@/components/api";
 import { AuthShell } from "@/components/auth-shell";
-import { formProblem, isEmailTaken, loginHref } from "@/components/form-errors";
+import { formProblem, holdForEmailFix, isEmailTaken, loginHref } from "@/components/form-errors";
 import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
 import { ErrorRegion } from "@/components/use-focus";
-import { suggestEmailFix } from "@/core/email";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
 
 /** Where a new account lands: the profile page in its welcome state. */
@@ -49,6 +48,11 @@ export default function SignupPage() {
   const emailRef = useRef<HTMLInputElement>(null);
 
   async function submit() {
+    const fix = holdForEmailFix(email, emailFix);
+    if (fix) {
+      setEmailFix(fix);
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
@@ -79,6 +83,7 @@ export default function SignupPage() {
     >
       <Card className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-6">
         <form
+          noValidate
           className="grid gap-6"
           onSubmit={(e) => {
             e.preventDefault();
@@ -104,7 +109,6 @@ export default function SignupPage() {
                     setEmail(e.target.value);
                     setEmailFix(undefined);
                   }}
-                  onBlur={() => setEmailFix(suggestEmailFix(email))}
                   autoComplete="email"
                   inputMode="email"
                   autoCapitalize="none"

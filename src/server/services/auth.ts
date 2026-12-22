@@ -151,7 +151,9 @@ export async function changePassword(userId: string, currentSession: string | un
   if (input.new_password === input.current_password) throw new DomainError("INVALID_INPUT", "Choose a new password that is different from the current one.");
   const passwordHash = await hash(input.new_password, ARGON2);
   await db.transaction(async (tx) => {
-    await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
+    // Only the hash that was checked may be replaced: a second change made with the same current password finds it gone.
+    const changed = await tx.update(users).set({ passwordHash }).where(and(eq(users.id, userId), eq(users.passwordHash, user.passwordHash!))).returning({ id: users.id });
+    if (changed.length === 0) throw new DomainError("WRONG_PASSWORD", "Current password is wrong. Type it again, with the same capital letters.");
     const others = currentSession ? and(eq(sessions.userId, userId), ne(sessions.idHash, sha256Hex(currentSession))) : eq(sessions.userId, userId);
     await tx.delete(sessions).where(others);
   });

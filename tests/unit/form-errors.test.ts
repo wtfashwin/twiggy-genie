@@ -24,3 +24,21 @@ describe("formProblem", () => {
     expect(formProblem("boom", "fallback")).toBe("fallback");
   });
 });
+
+import { holdForEmailFix } from "@/components/form-errors";
+
+describe("profile save errors", () => {
+  it("drops the field name from an address problem", () => {
+    expect(formProblem(invalid("address_line: Use 120 characters or fewer"), "x")).toBe("Use 120 characters or fewer.");
+  });
+});
+
+describe("holdForEmailFix", () => {
+  it("holds the first submit of a likely typo and offers the fix", () => {
+    expect(holdForEmailFix("kid@gmial.com", undefined)).toBe("kid@gmail.com");
+  });
+  it("lets the second submit through, and a fine address at once", () => {
+    expect(holdForEmailFix("kid@gmial.com", "kid@gmail.com")).toBeUndefined();
+    expect(holdForEmailFix("kid@gmail.com", undefined)).toBeUndefined();
+  });
+});

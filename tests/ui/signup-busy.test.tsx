@@ -46,6 +46,10 @@ describe("sign-up while the profile page is opening", () => {
     expect(html).toMatch(/role="status"/);
   });
 
+  it("leaves the checks to the page's own messages, not the browser's bubble", () => {
+    expect(render()).toContain('noValidate=""');
+  });
+
   it("a failed sign-up shows no opening line and enables the button again", async () => {
     apiMock.mockRejectedValue(new Error("x"));
     hooks.at = 0;

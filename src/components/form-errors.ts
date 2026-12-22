@@ -1,4 +1,5 @@
 import { ApiError } from "./api";
+import { suggestEmailFix } from "@/core/email";
 import type { City } from "@/core/constants";
 import { CITIES } from "@/core/constants";
 
@@ -29,4 +30,12 @@ export function formProblem(error: unknown, fallback: string): string {
   const parts = error.message.split("; ");
   if (parts.some((p) => p.startsWith("email: "))) return EMAIL_HELP;
   return parts.map((p) => p.replace(/^[a-z_.]+: /, "").replace(/(?<![.?!])$/, ".")).join(" ");
+}
+
+/**
+ * The fix to offer before a sign-up goes out, or nothing. Asked on submit, not on leaving the field,
+ * so the page never shifts under a finger about to tap the button. Once the fix is on screen, the next submit goes through.
+ */
+export function holdForEmailFix(email: string, shown: string | undefined): string | undefined {
+  return shown ? undefined : suggestEmailFix(email);
 }

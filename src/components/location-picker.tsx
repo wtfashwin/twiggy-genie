@@ -38,6 +38,7 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
   const centreRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const asked = useRef(false);
+  const wasOut = useRef(false);
   /** Only the newest search may show its reply. */
   const searchSeq = useRef(createLatest());
   /** Only the newest place choice may win: a late GPS fix must not overwrite a place picked meanwhile. */
@@ -54,8 +55,9 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
   const keptLabel = pick && ownPlace(pick) ? pickLabel(pick, city) : undefined;
   const outOfArea = isOutOfArea(settled, key, skip);
   useEffect(() => {
-    onBlocked?.(outOfArea);
-    return () => onBlocked?.(false);
+    // No reset on unmount, and none on first show: closing or reopening the picker must not release Save while the chosen place is out of area.
+    if (outOfArea || wasOut.current) onBlocked?.(outOfArea);
+    wasOut.current = outOfArea;
     // onBlocked is a fresh closure each render; only the flag matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outOfArea]);

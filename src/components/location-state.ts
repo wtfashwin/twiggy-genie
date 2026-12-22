@@ -123,3 +123,13 @@ export function pendingPickLabel(pick: Pick | undefined, city: string, blocked: 
 
 /** True when a group that was open has just closed, so focus can go back to the button that opened it. */
 export const shouldRefocus = (wasOpen: boolean, isOpen: boolean): boolean => wasOpen && !isOpen;
+
+/** Save stays held after the picker closes; only choosing another place lets it go (the picker then checks the new one). */
+export function blockedAfterChange(blocked: boolean, patch: object): boolean {
+  return "pick" in patch || "city" in patch ? false : blocked;
+}
+
+/** Which place lines show on the profile card. The open picker already says the new place and the reach, so they step aside. */
+export function placeLines(v: { isDefault: boolean; open: boolean; pending: string | undefined }): { centreNote: boolean; pending: boolean } {
+  return { centreNote: v.isDefault && !v.open && !v.pending, pending: !!v.pending && !v.open };
+}

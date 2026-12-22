@@ -262,3 +262,14 @@ describe("every sign-up, login and password error says what to do next", () => {
     expect(blank).toMatch(/leave it empty|1 to 60/i);
   });
 });
+
+describe("change password race", () => {
+  it("lets only one of two simultaneous changes with the same current password win", async () => {
+    const cookie = await signup("pw-race@example.com");
+    const results = await Promise.all([
+      changePassword(cookie, { current_password: PASSWORD, new_password: "first new passphrase" }),
+      changePassword(cookie, { current_password: PASSWORD, new_password: "second new passphrase" }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([204, 400]);
+  });
+});

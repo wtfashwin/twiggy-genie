@@ -1,14 +1,14 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import type { City } from "@/core/constants";
 import type { ProfileView } from "@/core/schemas";
 import { api } from "@/components/api";
-import { outOfAreaCity } from "@/components/form-errors";
+import { formProblem, outOfAreaCity } from "@/components/form-errors";
 import { LocationPicker } from "@/components/location-picker";
-import { pendingPickLabel, savedReachLine } from "@/components/location-state";
+import { blockedAfterChange, pendingPickLabel, placeLines, savedReachLine } from "@/components/location-state";
 import { Nav } from "@/components/nav";
 import { profileChanged, showWelcome } from "@/components/food-state";
 import { FoodFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
@@ -63,10 +63,13 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
   // The Save bar leaves when the save lands, so focus moves to the "Saved" line instead of dropping to the page.
   const savedRef = useFocusWhen<HTMLParagraphElement>(state.saved && !dirty);
   const deliver = me.profile.deliver_to;
-  const welcome = showWelcome({ fromSignup: useSearchParams().get("welcome") === "1", savedHere, foodSet: me.profile.food_set });
+  const router = useRouter();
+  const fromSignup = useSearchParams().get("welcome") === "1";
+  const welcome = showWelcome({ fromSignup, savedHere, foodSet: me.profile.food_set });
   /** Any edit makes an earlier "Saved" line untrue. */
   const clearSaved = () => setState((s) => ({ ...s, saved: false }));
   const pending = pendingPickLabel(form.pick, form.city, blocked);
+  const lines = placeLines({ isDefault: deliver.is_default, open, pending });
   useEffect(() => {
     if (window.location.hash === "#food") document.getElementById("food")?.scrollIntoView();
   }, []);
@@ -82,8 +85,10 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
       setSavedHere(true);
       setState({ saved: true });
       onSaved();
+      // The welcome address has done its job; a reload must not bring the welcome state back.
+      if (fromSignup) router.replace("/profile");
     } catch (error) {
-      setState({ error: error instanceof Error ? error.message : copy.failed, fixCity: outOfAreaCity(error) });
+      setState({ error: formProblem(error, copy.failed), fixCity: outOfAreaCity(error) });
     }
   }
 
@@ -109,10 +114,10 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
         <h2 className="text-lg font-semibold">{copy.placeTitle}</h2>
         <div className="grid gap-1 text-base">
           <p className="font-medium text-stone-900">{deliver.label}</p>
-          {deliver.is_default && <p className="text-stone-800">{copy.centreNote}</p>}
+          {lines.centreNote && <p className="text-stone-800">{copy.centreNote}</p>}
           {deliver.address_line && <p className="text-stone-800">{deliver.address_line}</p>}
           {!open && <p className="text-stone-700">{savedReach(me.profile)}</p>}
-          {pending && <p className="text-stone-900">{copy.pendingPick(pending)}</p>}
+          {lines.pending && pending && <p className="text-stone-900">{copy.pendingPick(pending)}</p>}
         </div>
         <Button type="button" variant="secondary" size="lg" className="justify-self-start" aria-expanded={open} onClick={() => {
             setOpen((o) => !o);
@@ -125,6 +130,7 @@ function Editor({ me, onSaved }: { me: Me; onSaved: () => void }) {
             value={{ city: form.city, pick: form.pick, addressLine: form.addressLine }}
             onChange={(patch) => {
               setForm((f) => ({ ...f, ...patch }));
+              setBlocked((b) => blockedAfterChange(b, patch));
               clearSaved();
             }}
             onBlocked={setBlocked}

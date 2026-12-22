@@ -42,6 +42,7 @@ function LoginForm() {
     >
       <Card className="p-5 sm:p-6">
         <form
+          noValidate
           className="grid gap-3.5"
           onSubmit={async (e) => {
             e.preventDefault();
