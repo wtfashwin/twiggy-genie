@@ -27,7 +27,7 @@ export function PasswordField({ label, hint, ...props }: { label: string; hint?:
           {shown ? "Hide" : "Show"}
         </button>
       </div>
-      {hint && <span id={hintId} className="text-sm text-stone-700">{hint}</span>}
+      {hint && <span id={hintId} className="text-base text-stone-700">{hint}</span>}
     </div>
   );
 }

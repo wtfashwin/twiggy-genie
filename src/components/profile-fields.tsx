@@ -182,7 +182,7 @@ export function FoodFields({
             {copy.customAdd}
           </Button>
         </div>
-        <p id="custom-allergy-hint" className="text-sm text-stone-700">
+        <p id="custom-allergy-hint" className="text-base text-stone-700">
           {copy.customHint}
         </p>
         <div role="alert">

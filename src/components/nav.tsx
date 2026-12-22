@@ -17,9 +17,9 @@ export function Nav({ name }: { name?: string | null }) {
   const pathname = usePathname();
   const router = useRouter();
   return (
-    <header className="sticky top-0 z-20 border-b border-stone-200/80 bg-[#fbf8f4]/90 backdrop-blur">
+    <header className="z-20 sm:sticky sm:top-0 border-b border-stone-200/80 bg-[#fbf8f4]/90 backdrop-blur">
       <div className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1">
-        <Link href="/chat" className="flex items-center gap-2 font-semibold tracking-tight text-stone-900">
+        <Link href="/chat" className="flex min-h-11 items-center gap-2 font-semibold tracking-tight text-stone-900">
           <span className="grid size-7 place-items-center rounded-lg bg-orange-700 text-base text-white">T</span>
           Twiggy <span className="font-normal text-stone-600">Genie</span>
         </Link>

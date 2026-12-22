@@ -120,7 +120,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
         <Button type="button" size="lg" disabled={state.gps === "asking"} aria-busy={state.gps === "asking"} onClick={on.onGps}>
           {state.gps === "asking" ? copy.gpsAsking : copy.gps}
         </Button>
-        <p className="text-sm text-stone-700">{copy.gpsReason}</p>
+        <p className="text-base text-stone-700">{copy.gpsReason}</p>
         {gpsMsg && <p role="alert" className="text-base text-red-800">{gpsMsg}</p>}
       </div>
       <div className="grid gap-1.5">
@@ -152,7 +152,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
             {state.search.status === "loading" ? copy.searching : copy.searchButton}
           </Button>
         </div>
-        <p id={`${id}-sd`} className="text-sm text-stone-700">{copy.searchDisclosure}</p>
+        <p id={`${id}-sd`} className="text-base text-stone-700">{copy.searchDisclosure}</p>
         {listOpen && (
           <ul id={`${id}-list`} role="listbox" aria-label={copy.results} className="grid overflow-hidden rounded-xl border border-stone-300 bg-white">
             {state.search.results.map((r, i) => (
@@ -170,7 +170,7 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
           </ul>
         )}
         {searchMsg && <p role="alert" className="text-base text-stone-800">{searchMsg}</p>}
-        {state.search.attribution && <p className="text-sm text-stone-700">{state.search.attribution}</p>}
+        {state.search.attribution && <p className="text-base text-stone-700">{state.search.attribution}</p>}
       </div>
       <div className="grid gap-1.5">
         <label htmlFor={`${id}-c`} className="text-base font-medium text-stone-800">{copy.coordsLabel}</label>
@@ -196,13 +196,13 @@ export function LocationPickerView({ city, addressLine, state, on, coordsRef, ce
           />
           <Button type="button" variant="secondary" size="lg" onClick={on.onCoordsApply}>{copy.coordsButton}</Button>
         </div>
-        <p id={`${id}-ch`} className="text-sm text-stone-700">{copy.coordsHint}</p>
+        <p id={`${id}-ch`} className="text-base text-stone-700">{copy.coordsHint}</p>
         {state.coordsError && <p id={`${id}-ce`} role="alert" className="text-base text-red-800">{state.coordsError}</p>}
       </div>
       <label className="flex flex-col gap-1.5">
         <span className="text-base font-medium text-stone-800">{copy.addressLabel}</span>
         <Input maxLength={ADDRESS_LINE_MAX} autoComplete="off" value={addressLine} onChange={(e) => on.onAddress(e.target.value)} aria-describedby={`${id}-ah`} />
-        <span id={`${id}-ah`} className="text-sm text-stone-700">
+        <span id={`${id}-ah`} className="text-base text-stone-700">
           {copy.addressHint}
           {counter && <span aria-live="polite"> {counter}</span>}
         </span>

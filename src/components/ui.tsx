@@ -52,7 +52,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
     <label className="flex flex-col gap-1.5">
       <span className="text-base font-medium text-stone-800">{label}</span>
       {children}
-      {hint && <span className="text-sm text-stone-700">{hint}</span>}
+      {hint && <span className="text-base text-stone-700">{hint}</span>}
     </label>
   );
 }
@@ -63,7 +63,7 @@ export function Group({ label, hint, children }: { label: string; hint?: string;
     <fieldset className="flex flex-col gap-1.5">
       <legend className="mb-1.5 text-base font-medium text-stone-800">{label}</legend>
       {children}
-      {hint && <span className="text-sm text-stone-700">{hint}</span>}
+      {hint && <span className="text-base text-stone-700">{hint}</span>}
     </fieldset>
   );
 }
