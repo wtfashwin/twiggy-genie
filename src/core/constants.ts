@@ -51,5 +51,7 @@ export const SEARCH_QUERY_MAX = 80;
 export const ADDRESS_LINE_COUNTER_FROM = 150;
 /** How long the browser may take to find the user before the picker says so. */
 export const GEOLOCATION_TIMEOUT_MS = 10_000;
+/** The browser's own timeout starts only after the person answers its prompt. This extra wait ends "Finding you" if they never do. */
+export const GEOLOCATION_WATCHDOG_MARGIN_MS = 2_000;
 /** A repeated pick waits this long, so quick taps send one check. */
 export const RESOLVE_DEBOUNCE_MS = 300;

@@ -3,11 +3,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { CITY_COORDS } from "@/core/cities";
-import { ADDRESS_LINE_MAX, CITIES, GEOLOCATION_TIMEOUT_MS, RESOLVE_DEBOUNCE_MS, SEARCH_QUERY_MAX, SEARCH_QUERY_MIN, type City } from "@/core/constants";
+import { ADDRESS_LINE_MAX, CITIES, RESOLVE_DEBOUNCE_MS, SEARCH_QUERY_MAX, SEARCH_QUERY_MIN, type City } from "@/core/constants";
 import { parseCoords } from "@/core/coords";
 
 import { api, ApiError } from "./api";
-import { addressCounter, COORDS_HELP, coordsProblem, geoFailure, pickLabel, reachLine, searchKeyAction, type GeoFailure, type Pick, type Reach } from "./location-state";
+import { addressCounter, COORDS_HELP, coordsProblem, pickLabel, reachLine, requestPosition, searchKeyAction, type GeoFailure, type Pick, type Reach } from "./location-state";
 import { Button, ErrorNote, Input, Select } from "./ui";
 
 const copy = {
@@ -300,17 +300,15 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
       onChange({ pick: undefined });
       setCoordsError(undefined);
       setGps("asking");
-      navigator.geolocation.getCurrentPosition(
-        (p) => {
+      requestPosition(navigator.geolocation, (r) => {
+        if (r.ok) {
           setGps("idle");
-          choose({ source: "gps", lat: p.coords.latitude, lng: p.coords.longitude });
-        },
-        (err) => {
-          setGps(geoFailure(err.code));
+          choose({ source: "gps", lat: r.lat, lng: r.lng });
+        } else {
+          setGps(r.failure);
           coordsRef.current?.focus();
-        },
-        { timeout: GEOLOCATION_TIMEOUT_MS },
-      );
+        }
+      });
     },
     onQ: (text) => {
       searchSeq.current++; // a reply still on its way is now stale

@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { addressCounter, coordsProblem, geoFailure, isCentreLabel, pickBody, pickLabel, reachLine } from "@/components/location-state";
+import { GEOLOCATION_TIMEOUT_MS, GEOLOCATION_WATCHDOG_MARGIN_MS } from "@/core/constants";
+
+import { addressCounter, coordsProblem, geoFailure, isCentreLabel, pickBody, pickLabel, reachLine, requestPosition } from "@/components/location-state";
 
 describe("reachLine", () => {
   it("writes the full line", () => {
@@ -75,5 +77,32 @@ describe("isCentreLabel", () => {
     expect(isCentreLabel("Pune city centre", "Mumbai")).toBe(false);
     expect(isCentreLabel("Current location, Pune", "Pune")).toBe(false);
     expect(isCentreLabel("Indiranagar, Bengaluru", "Bengaluru")).toBe(false);
+  });
+});
+
+describe("requestPosition", () => {
+  it("says timeout when the browser never answers, and ignores a late answer", () => {
+    vi.useFakeTimers();
+    const done = vi.fn();
+    let ok: PositionCallback = () => undefined;
+    requestPosition({ getCurrentPosition: (s) => void (ok = s) }, done);
+    vi.advanceTimersByTime(GEOLOCATION_TIMEOUT_MS + GEOLOCATION_WATCHDOG_MARGIN_MS);
+    expect(done).toHaveBeenCalledExactlyOnceWith({ ok: false, failure: "timeout" });
+    ok({ coords: { latitude: 1, longitude: 2 } } as GeolocationPosition);
+    expect(done).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+  it("answers once with the position and stops the timer", () => {
+    vi.useFakeTimers();
+    const done = vi.fn();
+    requestPosition({ getCurrentPosition: (s) => s({ coords: { latitude: 12.9, longitude: 77.6 } } as GeolocationPosition) }, done);
+    vi.advanceTimersByTime(60_000);
+    expect(done).toHaveBeenCalledExactlyOnceWith({ ok: true, lat: 12.9, lng: 77.6 });
+    vi.useRealTimers();
+  });
+  it("maps a denied answer", () => {
+    const done = vi.fn();
+    requestPosition({ getCurrentPosition: (_s, e) => e?.({ code: 1 } as GeolocationPositionError) }, done);
+    expect(done).toHaveBeenCalledExactlyOnceWith({ ok: false, failure: "denied" });
   });
 });

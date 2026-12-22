@@ -1,5 +1,5 @@
 import { parseCoords } from "@/core/coords";
-import { ADDRESS_LINE_COUNTER_FROM, ADDRESS_LINE_MAX, type City } from "@/core/constants";
+import { ADDRESS_LINE_COUNTER_FROM, ADDRESS_LINE_MAX, GEOLOCATION_TIMEOUT_MS, GEOLOCATION_WATCHDOG_MARGIN_MS, type City } from "@/core/constants";
 
 /** What the user picked, in the shape the API takes as `location`. */
 export type Pick =
@@ -66,4 +66,26 @@ export function searchKeyAction(key: string, count: number, active: number): Sea
   if (key === "Escape" && count > 0) return { kind: "close" };
   if (key === "Enter") return active >= 0 && active < count ? { kind: "pick", index: active } : { kind: "search" };
   return { kind: "none" };
+}
+
+export type PositionResult = { ok: true; lat: number; lng: number } | { ok: false; failure: GeoFailure };
+
+/**
+ * Asks the browser for the position and answers `done` exactly once. The browser's own timeout does not
+ * run while its permission prompt is open, so a timer ends the wait and a late browser answer is ignored.
+ */
+export function requestPosition(geo: { getCurrentPosition: Geolocation["getCurrentPosition"] }, done: (r: PositionResult) => void): void {
+  let settled = false;
+  const finish = (r: PositionResult) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    done(r);
+  };
+  const timer = setTimeout(() => finish({ ok: false, failure: "timeout" }), GEOLOCATION_TIMEOUT_MS + GEOLOCATION_WATCHDOG_MARGIN_MS);
+  geo.getCurrentPosition(
+    (p) => finish({ ok: true, lat: p.coords.latitude, lng: p.coords.longitude }),
+    (err) => finish({ ok: false, failure: geoFailure(err.code) }),
+    { timeout: GEOLOCATION_TIMEOUT_MS },
+  );
 }
