@@ -10,7 +10,6 @@ import { api, ApiError } from "./api";
 export interface Me {
   account: { id: string; email: string | null; name: string | null; isEval: boolean };
   profile: ProfileView;
-  localities: Record<string, { id: string; label: string }[]>;
 }
 
 /** The signed-in user. undefined while loading; redirects to /login when signed out (unless optional). */

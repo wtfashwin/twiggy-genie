@@ -110,6 +110,8 @@ const DISH_FIELDS = ["dish_id", "name", "price_inr", "veg_type", "jain_friendly"
 const DROP = new Set([
   "_meta", "city", "safety_note", "total_restaurants", "distance_km", "price_from_inr", "min_eta_minutes",
   "next_step", "expires_in_seconds", "item_count", "version", "line_total_inr", "placed_at",
+  // Typed by the user and shown in the app; the model has no use for it and it is free text.
+  "address_line",
 ]);
 /** Kept only where the model answers from it: the status history, the delivery label, and when a closed restaurant opens. */
 const dropped = (key: string, tool: string, node: Record<string, unknown>) =>

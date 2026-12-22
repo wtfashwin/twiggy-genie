@@ -12,7 +12,7 @@ import { randomId } from "@/server/ids";
 
 import { cartLine, cartProblems, itemsHash, lockCart, readItems } from "./cart";
 import { getCatalogue } from "./catalogue";
-import { contextFingerprint, loadUserContext } from "./context";
+import { contextFingerprint, deliverTo, loadUserContext } from "./context";
 import { soldOutAmong } from "./stock";
 
 function toOrderLine(l: CartLine): OrderLine {
@@ -91,7 +91,7 @@ export async function previewOrder(userId: string): Promise<Preview> {
     const why = describeReconfirm(totalInr, budget, reasons, rules.highValueThresholdInr);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + rules.confirmationTtlSeconds * 1000);
-    const address = { label: ctx.profile.addressLabel, city: ctx.profile.city, lat: ctx.profile.lat, lng: ctx.profile.lng };
+    const address = { label: ctx.profile.addressLabel, city: ctx.profile.city, lat: ctx.profile.lat, lng: ctx.profile.lng, ...(ctx.profile.addressLine ? { addressLine: ctx.profile.addressLine } : {}) };
     const snapshot: ConfirmationSnapshot = {
       restaurantId: restaurant.id,
       restaurantName: restaurant.name,
@@ -133,7 +133,7 @@ export async function previewOrder(userId: string): Promise<Preview> {
       items: lines,
       total_inr: totalInr,
       eta: { prep_minutes: eta.prepMinutes, travel_minutes: eta.travelMinutes, total_minutes: eta.totalMinutes, distance_km: eta.distanceKm },
-      deliver_to: { label: address.label, city: address.city },
+      deliver_to: deliverTo(address),
       requires_reconfirmation: reasons.length > 0,
       reconfirmation_reasons: reasons,
       warnings,
@@ -263,7 +263,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
         items: lines,
         total_inr: snap.totalInr,
         eta_minutes: snap.eta.totalMinutes,
-        deliver_to: { label: snap.address.label, city: snap.address.city },
+        deliver_to: deliverTo(snap.address),
         placed_at: now.toISOString(),
         message_for_user: `Order placed: ${describeItems(lines)} from ${snap.restaurantName}, ₹${snap.totalInr}. Arriving in about ${snap.eta.totalMinutes} minutes. Order id ${orderId}.`,
       },

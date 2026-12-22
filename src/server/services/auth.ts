@@ -2,17 +2,15 @@ import { hash, verify, type Algorithm } from "@node-rs/argon2";
 import { and, eq, gt } from "drizzle-orm";
 import * as z from "zod";
 
-import type { City } from "@/core/constants";
-import { CITY_CENTRE_ID, LOCALITIES } from "@/core/localities";
 import { getConfig } from "@/server/config";
 import { getDb, type Executor } from "@/server/db/client";
-import { carts, profiles, sessions, users } from "@/server/db/schema";
+import { profiles, sessions, users } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
 import { randomId, sha256Hex } from "@/server/ids";
 
-import { getCatalogue } from "./catalogue";
+import { AddressLineInput, keepLocation, LocationInput, resolveLocation } from "./location";
 import { verifyApiToken } from "./tokens";
-import { EvalProfileInput, normalizeProfile, type NormalizedProfile } from "./users";
+import { createUserWithProfile, EvalProfileInput, normalizeProfile, profileRow } from "./users";
 
 export const SESSION_COOKIE = "twiggy_session";
 
@@ -30,7 +28,9 @@ export interface Principal {
 
 export const ProfileInput = EvalProfileInput.extend({
   city: z.string().min(1),
-  locality: z.string().max(60).optional(),
+  /** Defaults to the city centre. Only a point the user supplied is checked against the delivery area. */
+  location: LocationInput.optional(),
+  address_line: AddressLineInput.optional(),
 });
 
 export const SignupInput = z.object({
@@ -46,45 +46,9 @@ function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-/** The delivery address for a profile: a locality preset, or the city centre. */
-export async function resolveAddress(city: City, localityId?: string): Promise<{ label: string; lat: number; lng: number }> {
-  const preset = LOCALITIES[city].find((l) => l.id === localityId);
-  if (preset) return { label: `${preset.label}, ${city}`, lat: preset.lat, lng: preset.lng };
-  if (localityId && localityId !== CITY_CENTRE_ID) {
-    throw new DomainError("INVALID_INPUT", `Unknown locality "${localityId}" for ${city}.`, {
-      hint: `Use one of: ${[CITY_CENTRE_ID, ...LOCALITIES[city].map((l) => l.id)].join(", ")}.`,
-    });
-  }
-  const centre = (await getCatalogue()).centroids.get(city)!;
-  return { label: `${city} city centre`, lat: centre.lat, lng: centre.lng };
-}
-
-/** The label reaches preview text for the model, so keep it one short printable line. */
-export function cleanLabel(label: string): string {
-  const clean = label.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").trim();
-  // Count code points so the cut never splits a surrogate pair.
-  return Array.from(clean).slice(0, 80).join("");
-}
-
 function isUniqueViolation(error: unknown): boolean {
   for (let e = error as { code?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) if (e.code === "23505") return true;
   return false;
-}
-
-async function profileRow(userId: string, profile: NormalizedProfile, localityId?: string) {
-  const address = await resolveAddress(profile.city, localityId);
-  return {
-    userId,
-    diet: profile.diet,
-    allergens: profile.allergens,
-    untrackedAllergens: profile.untrackedAllergens,
-    budgetInr: profile.budgetInr,
-    city: profile.city,
-    addressLabel: cleanLabel(address.label),
-    lat: address.lat,
-    lng: address.lng,
-    updatedAt: new Date(),
-  };
 }
 
 async function createSession(ex: Executor, userId: string): Promise<string> {
@@ -99,12 +63,10 @@ export async function signUp(input: z.infer<typeof SignupInput>): Promise<{ user
   const db = await getDb();
   const userId = randomId("usr", 16);
   const passwordHash = await hash(input.password, ARGON2);
-  const row = await profileRow(userId, profile, input.profile.locality);
+  const location = await resolveLocation(input.profile.location ?? { source: "centre" }, profile.city, input.profile.address_line);
   try {
     const session = await db.transaction(async (tx) => {
-      await tx.insert(users).values({ id: userId, email, passwordHash, displayName: input.name ?? null });
-      await tx.insert(profiles).values(row);
-      await tx.insert(carts).values({ userId });
+      await createUserWithProfile(tx, { id: userId, email, passwordHash, displayName: input.name }, profile, location);
       return createSession(tx, userId);
     });
     return { userId, session };
@@ -135,9 +97,14 @@ export async function logOut(rawSession: string | undefined): Promise<void> {
 
 export async function updateProfile(userId: string, input: z.infer<typeof ProfileInput>): Promise<void> {
   const profile = normalizeProfile(input);
-  const row = await profileRow(userId, profile, input.locality);
   const db = await getDb();
-  await db.update(profiles).set(row).where(eq(profiles.userId, userId));
+  const [saved] = await db.select().from(profiles).where(eq(profiles.userId, userId));
+  // Editing diet or budget must not move the saved point; a different city has no meaningful point, so it falls back to that city's centre.
+  const location =
+    !input.location && saved?.city === profile.city
+      ? keepLocation(saved, input.address_line)
+      : await resolveLocation(input.location ?? { source: "centre" }, profile.city, input.address_line);
+  await db.update(profiles).set(profileRow(userId, profile, location)).where(eq(profiles.userId, userId));
 }
 
 export async function getAccount(userId: string): Promise<{ id: string; email: string | null; name: string | null; isEval: boolean }> {

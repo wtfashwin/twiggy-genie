@@ -30,6 +30,11 @@ export interface UserContext {
   searchUser: SearchUser;
 }
 
+/** The `deliver_to` object every view shows. The address line is optional and omitted, never null. */
+export function deliverTo(address: { label: string; city: City; addressLine?: string | null }) {
+  return { label: address.label, city: address.city, ...(address.addressLine ? { address_line: address.addressLine } : {}) };
+}
+
 export function effectiveSafety(profile: ProfileRow, constraints: CartConstraints): { diet: Diet; allergens: Allergen[] } {
   const diet = constraints.diet ? stricterDiet(profile.diet, constraints.diet) : profile.diet;
   const allergens = [...new Set([...profile.allergens, ...(constraints.excludeAllergens ?? [])])];
@@ -44,7 +49,7 @@ export function effectiveSafety(profile: ProfileRow, constraints: CartConstraint
 export function contextFingerprint(ctx: UserContext): string {
   const p = ctx.profile;
   return sha256Hex(
-    JSON.stringify([p.city, p.lat, p.lng, p.addressLabel, p.budgetInr ?? null, ctx.diet, [...ctx.allergens].sort(), [...p.untrackedAllergens].sort(), ctx.constraints]),
+    JSON.stringify([p.city, p.lat, p.lng, p.addressLabel, p.addressLine, p.budgetInr ?? null, ctx.diet, [...ctx.allergens].sort(), [...p.untrackedAllergens].sort(), ctx.constraints]),
   );
 }
 

@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { City } from "@/core/constants";
 import { api } from "@/components/api";
 import { Nav } from "@/components/nav";
-import { localityFromLabel, ProfileFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
+import { ProfileFields, toProfileBody, type ProfileForm } from "@/components/profile-fields";
 import { Button, Card, ErrorNote } from "@/components/ui";
 import { useMe, type Me } from "@/components/use-me";
 
@@ -15,7 +15,6 @@ function formOf(me: Me): ProfileForm {
     diet: p.diet,
     allergens: [...p.allergens],
     city: p.city as City,
-    locality: localityFromLabel(p.city as City, p.deliver_to.label),
     budget: p.budget_inr === undefined ? "" : String(p.budget_inr),
   };
 }

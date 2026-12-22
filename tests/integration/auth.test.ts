@@ -7,7 +7,6 @@ import { MAX_BUDGET_INR } from "@/core/constants";
 import { resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { apiTokens, users } from "@/server/db/schema";
-import { cleanLabel } from "@/server/services/auth";
 import { sha256Hex } from "@/server/ids";
 
 import { evalTokenResponse, mintToken, setupDb } from "./helpers";
@@ -44,7 +43,7 @@ const signupBody = (email: string) => ({
   email,
   password: "correct horse battery",
   name: "Asha",
-  profile: { diet: "veg", allergens: ["peanuts"], city: "Bangalore", budget: 500, locality: "blr-indiranagar" },
+  profile: { diet: "veg", allergens: ["peanuts"], city: "Bangalore", budget: 500, location: { source: "search", lat: 12.9719, lng: 77.6412, label: "Indiranagar, Bengaluru" } as unknown },
 });
 
 const listTools = (token: string) =>
@@ -93,8 +92,10 @@ describe("web auth", () => {
     expect(unknownUser.status).toBe(401);
     expect(await unknownUser.json()).toEqual(await bad.json());
     const body = signupBody("loc@example.com");
-    body.profile.locality = "mars-base";
-    expect((await r.signup.POST(req("/api/auth/signup", { method: "POST", body }))).status).toBe(400);
+    body.profile.location = { source: "gps", lat: 0, lng: 0 };
+    const away = await r.signup.POST(req("/api/auth/signup", { method: "POST", body }));
+    expect(away.status).toBe(422);
+    expect(((await away.json()) as { error: { code: string } }).error.code).toBe("OUT_OF_DELIVERY_AREA");
   });
 
   it("logs in and out; a logged-out session no longer works", async () => {
@@ -218,12 +219,6 @@ describe("auth input and abuse limits", () => {
     const rows = (await (await getDb()).execute(`select key from rate_limits where key like 'login-email%'`)) as unknown as { rows: { key: string }[] };
     expect(rows.rows.length).toBeGreaterThan(0);
     for (const row of rows.rows) expect(row.key.length).toBeLessThan(50);
-  });
-
-  it("cleans address labels", () => {
-    expect(cleanLabel("  Indira\nnagar\u0000 \u202e" + "x".repeat(200))).toHaveLength(80);
-    expect(cleanLabel("a\nb")).toBe("a b");
-    expect(cleanLabel("x".repeat(79) + "😀")).toBe("x".repeat(79) + "😀");
   });
 });
 

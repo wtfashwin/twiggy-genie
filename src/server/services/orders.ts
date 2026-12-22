@@ -11,7 +11,8 @@ import { DomainError } from "@/server/errors";
 import { suggestionLimits } from "./browse";
 import { getCatalogue } from "./catalogue";
 import { fromOrderLine } from "./checkout";
-import { loadUserContext } from "./context";
+import { deliverTo, loadUserContext } from "./context";
+import { podView } from "./location";
 import { soldOutAmong } from "./stock";
 
 type OrderRow = typeof orders.$inferSelect;
@@ -28,7 +29,7 @@ export function orderView(order: OrderRow, now = new Date()): OrderView {
     restaurant: { restaurant_id: order.restaurantId, name: order.restaurantName },
     items: order.items.map(fromOrderLine),
     total_inr: order.totalInr,
-    deliver_to: { label: order.address.label, city: order.address.city },
+    deliver_to: deliverTo(order.address),
     placed_at: order.placedAt.toISOString(),
     ...(order.cancelledAt ? { cancelled_at: order.cancelledAt.toISOString(), refund_inr: order.refundInr ?? 0 } : {}),
   };
@@ -135,7 +136,7 @@ export async function getProfileView(userId: string): Promise<ProfileView> {
     untracked_allergens: ctx.profile.untrackedAllergens,
     ...(ctx.profile.budgetInr != null ? { budget_inr: ctx.profile.budgetInr } : {}),
     city: ctx.profile.city,
-    deliver_to: { label: ctx.profile.addressLabel, city: ctx.profile.city },
+    deliver_to: { ...deliverTo({ label: ctx.profile.addressLabel, city: ctx.profile.city, addressLine: ctx.profile.addressLine }), pod: await podView(ctx.location, ctx.profile.city) },
     usuals,
     recent_orders: rows.slice(0, 5).map((o) => ({
       order_id: o.id,
