@@ -1,4 +1,5 @@
-# Local stack. `docker compose up -d --wait db` starts only the database; the app needs `--profile app`.
+# Local stack. `pnpm db:local:up` starts only the database; the app needs `--profile app`.
+# Use the pnpm db:local:* scripts for database-only work: bare `docker compose` commands fail until the app's required secrets are set.
 # Both ports are published on 127.0.0.1 only. The credentials below are for this local container and nothing else.
 name: twiggy
 
@@ -14,7 +15,8 @@ services:
     volumes:
       - twiggy-db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U twiggy -d twiggy"]
+      # -h forces TCP: the image's first-run init server listens on the unix socket only, so a socket check can pass too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U twiggy -d twiggy"]
       interval: 3s
       timeout: 3s
       retries: 20

@@ -15,28 +15,29 @@ export interface DbSnapshot {
 }
 
 /**
- * Reads a snapshot in two queries and transfers a few bytes: the hash is computed inside Postgres.
+ * Reads a snapshot in one query and transfers a few bytes: the hash is computed inside Postgres.
  * `t::text` renders a whole row, so a change to any seeded column changes the fingerprint. Read-only.
  */
 export async function snapshotDb(db: Db): Promise<DbSnapshot> {
-  const info = await db.execute(sql`
+  // One statement, so counts, migrations and fingerprint all come from the same moment.
+  const res = await db.execute(sql`
     select current_setting('server_version') as version,
            (select count(*) from drizzle.__drizzle_migrations) as migrations,
-           (select left(hash, 12) from drizzle.__drizzle_migrations order by created_at desc limit 1) as last`);
-  const cat = await db.execute(sql`
-    select (select count(*) from restaurants) as restaurants,
+           (select left(hash, 12) from drizzle.__drizzle_migrations order by created_at desc limit 1) as last,
+           (select count(*) from restaurants) as restaurants,
            (select count(*) from dishes) as dishes,
            md5(coalesce((select string_agg(r::text, E'\n' order by r.id) from restaurants r), '') || '#' ||
                coalesce((select string_agg(d::text, E'\n' order by d.id) from dishes d), '')) as fingerprint`);
-  const a = rows<{ version: string; migrations: string; last: string | null }>(info)[0]!;
-  const b = rows<{ restaurants: string; dishes: string; fingerprint: string }>(cat)[0]!;
+  const a = rows<{
+    version: string; migrations: string; last: string | null; restaurants: string; dishes: string; fingerprint: string;
+  }>(res)[0]!;
   return {
     version: a.version,
     migrations: Number(a.migrations),
     lastMigration: a.last,
-    restaurants: Number(b.restaurants),
-    dishes: Number(b.dishes),
-    catalogue: b.fingerprint,
+    restaurants: Number(a.restaurants),
+    dishes: Number(a.dishes),
+    catalogue: a.fingerprint,
   };
 }
 

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { loadDataset } from "@/server/dataset";
 import { openPglite } from "@/server/db/client";
@@ -30,5 +30,12 @@ describe("db:status", () => {
     expect(differences(await snapshotDb(a), await snapshotDb(b))).toEqual(["catalogue content"]);
     await b.execute(sql`delete from dishes where id = (select max(id) from dishes)`);
     expect(differences(await snapshotDb(a), await snapshotDb(b))).toEqual(["row counts", "catalogue content"]);
+  });
+
+  it("reads everything in one statement so the numbers come from one moment", async () => {
+    const db = await seeded();
+    const spy = vi.spyOn(db, "execute");
+    await snapshotDb(db);
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });
