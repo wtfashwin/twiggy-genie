@@ -1,0 +1,71 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// No DOM here, so a tiny hook runner stands in for React: slots in call order, effects never run.
+const hooks = vi.hoisted(() => ({ slots: [] as unknown[], at: 0 }));
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react")>()),
+  useState: <T,>(init: T | (() => T)) => {
+    const k = hooks.at++;
+    if (!(k in hooks.slots)) hooks.slots[k] = typeof init === "function" ? (init as () => T)() : init;
+    return [hooks.slots[k] as T, (v: T | ((p: T) => T)) => void (hooks.slots[k] = typeof v === "function" ? (v as (p: T) => T)(hooks.slots[k] as T) : v)];
+  },
+  useRef: <T,>(init: T) => {
+    const k = hooks.at++;
+    if (!(k in hooks.slots)) hooks.slots[k] = { current: init };
+    return hooks.slots[k];
+  },
+  useEffect: () => undefined,
+}));
+vi.mock("@/components/api", () => ({ api: vi.fn(), ApiError: class extends Error {} }));
+vi.mock("@/core/constants", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/core/constants")>()), SEARCH_QUERY_MIN: 1 }));
+
+import { api } from "@/components/api";
+import { LocationPicker } from "@/components/location-picker";
+import type { Handlers, ViewState } from "@/components/location-view";
+
+const onChange = vi.fn();
+function render(): { on: Handlers; state: ViewState } {
+  hooks.at = 0;
+  const el = LocationPicker({ value: { city: "Bengaluru", pick: undefined, addressLine: "" }, onChange }) as unknown as { props: { on: Handlers; state: ViewState } };
+  return el.props;
+}
+const flush = () => new Promise((r) => setTimeout(r, 0));
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+const hit = (label: string) => ({ results: [{ label, lat: 12.9, lng: 77.6 }], attribution: "", provider_ok: true });
+
+beforeEach(() => {
+  hooks.slots = [];
+  onChange.mockClear();
+  vi.mocked(api).mockReset();
+});
+
+describe("a late reply never beats a newer choice", () => {
+  it("a GPS fix that arrives after a search result was picked is dropped", () => {
+    let fix!: PositionCallback;
+    vi.stubGlobal("navigator", { geolocation: { getCurrentPosition: (ok: PositionCallback) => (fix = ok) } });
+    render().on.onGps();
+    render().on.onResult({ label: "Indiranagar", lat: 12.97, lng: 77.64 });
+    fix({ coords: { latitude: 1, longitude: 2 } } as GeolocationPosition);
+    const picks = onChange.mock.calls.map(([patch]) => patch.pick).filter(Boolean);
+    expect(picks).toEqual([{ source: "search", lat: 12.97, lng: 77.64, label: "Indiranagar" }]);
+    expect(render().state.gps).toBe("idle");
+  });
+
+  it("an old search reply that arrives after a newer one is dropped", async () => {
+    const first = deferred<ReturnType<typeof hit>>();
+    const second = deferred<ReturnType<typeof hit>>();
+    vi.mocked(api).mockReturnValueOnce(first.promise as never).mockReturnValueOnce(second.promise as never);
+    render().on.onQ("indira");
+    void render().on.onSearch();
+    void render().on.onSearch();
+    second.resolve(hit("new"));
+    await flush();
+    first.resolve(hit("old"));
+    await flush();
+    expect(render().state.search.results.map((r) => r.label)).toEqual(["new"]);
+  });
+});

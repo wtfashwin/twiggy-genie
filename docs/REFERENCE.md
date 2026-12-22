@@ -378,7 +378,7 @@ pnpm db:local:up     # Docker database (also db:local:setup, db:local:down, db:l
 pnpm rubric          # maps every scored item of the brief to the tests that prove it: docs/RUBRIC.md
 pnpm smoke <url>     # end-to-end check of a running server with the v1 MCP SDK client
 pnpm bench <url> [rounds] [clients]   # per-tool latency and tool calls/s of a running server; scripts/scale-volume.sql loads 100,000-user volume
-pnpm latency <url> [samples]          # warm latency of every MCP tool, REST endpoint and page (creates users and orders). Run it on a local server or one with BOT_CHECK=off: it signs up and logs in through /api/auth/signup and /api/auth/login, so BotID on a Vercel deploy refuses it with 403 BOT_DETECTED. Its test addresses use example.com, which has a null MX record, so the sign-up email check also refuses them with 400 `INVALID_INPUT` whenever DNS answers: the script needs a real mail domain before it runs
+pnpm latency <url> [samples]          # warm latency of every MCP tool, REST endpoint and page (creates users and orders). Run it on a local server or one with BOT_CHECK=off: it signs up and logs in through /api/auth/signup and /api/auth/login, so BotID on a Vercel deploy refuses it with 403 BOT_DETECTED. Its test addresses use `LATENCY_MAIL_DOMAIN` (default `gmail.com`), because the sign-up email check refuses a domain with no mail server. It signs up with name, email and password, then saves the profile with `PUT /api/profile`
 pnpm eval            # Genie on the 40 sample intents against a running server
 pnpm eval --agent bare --model openrouter:<model>   # a generic agent on /mcp, like a third-party client
 ```

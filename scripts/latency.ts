@@ -8,7 +8,8 @@
  *
  * Every sample signs up a user and places and cancels two orders, so run it on a local or scratch server
  * started with the per-IP and per-token limits raised, for example RATE_LIMIT_SIGNUP_IP, RATE_LIMIT_LOGIN_IP,
- * RATE_LIMIT_LOGIN_EMAIL, RATE_LIMIT_EVAL_TOKEN_IP and RATE_LIMIT_MCP_TOKEN set to 100000/1m.
+ * RATE_LIMIT_LOGIN_EMAIL, RATE_LIMIT_EVAL_TOKEN_IP and RATE_LIMIT_MCP_TOKEN set to 100000/1m. Test addresses use
+ * LATENCY_MAIL_DOMAIN (default gmail.com); set it to another domain with a mail server if you prefer.
  */
 import { randomUUID } from "node:crypto";
 
@@ -19,6 +20,8 @@ const base = (process.argv[2] ?? "http://localhost:3000").replace(/\/$/, "");
 const samples = Number(process.argv[3] ?? 100);
 if (!(Number.isInteger(samples) && samples > 0)) throw new Error("samples must be a positive integer");
 const WARMUP = 2;
+// Sign-up refuses a domain that cannot receive mail, so test addresses need a real one. No mail is ever sent.
+const MAIL_DOMAIN = process.env.LATENCY_MAIL_DOMAIN ?? "gmail.com";
 const PROFILE = { diet: "nonveg", allergens: [], city: "Bengaluru" };
 const PAGES = ["/", "/login", "/signup", "/chat", "/orders", "/profile", "/connect"];
 
@@ -42,7 +45,7 @@ function http<T = unknown>(method: string, path: string, body?: unknown): Promis
   return time(`${method} ${path.replace(/R\d{3}|D\d{4}|[a-z]{3}_\w+|[0-9a-f-]{36}/g, ":id").replace(/\?.*/, "")}`, async () => {
     const res = await fetch(base + path, {
       method,
-      headers: { "content-type": "application/json", cookie },
+      headers: { "content-type": "application/json", cookie, origin: new URL(base).origin },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
@@ -80,9 +83,9 @@ function tool<T>(client: Client, name: string, args: Record<string, unknown> = {
 
 /** The web app's calls, signed in with a session cookie. */
 async function web(): Promise<void> {
-  const email = `latency-${randomUUID()}@example.com`;
+  const email = `latency-${randomUUID()}@${MAIL_DOMAIN}`;
   const password = "a long password";
-  await http("POST", "/api/auth/signup", { email, password, profile: PROFILE });
+  await http("POST", "/api/auth/signup", { name: "Latency", email, password });
   await http("POST", "/api/auth/login", { email, password });
   await http("GET", "/api/me");
   await http("GET", "/api/profile");
