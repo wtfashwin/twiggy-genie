@@ -67,13 +67,18 @@ export function sanitizeText(text: string): SanitizedText {
   return { clean: kept.join(" "), flags: [...flags].sort(), removed };
 }
 
+/** Real names are at most 36 characters; a longer one is a sentence in disguise. */
+const MAX_NAME_LENGTH = 60;
+const CONTROL = /[\u0000-\u001F\u007F-\u009F]/;
+
 /**
  * A restaurant or dish name as it may be shown to a model. Names are short, so a
- * name that trips any rule is replaced as a whole rather than trimmed.
+ * name that is too long, holds control characters or trips any rule is replaced
+ * as a whole rather than trimmed.
  */
 export function safeName(name: string, fallback: string): string {
   const normalized = normalizeText(name).trim();
-  if (!normalized) return fallback;
+  if (!normalized || normalized.length > MAX_NAME_LENGTH || CONTROL.test(normalized)) return fallback;
   return RULES.some(([, pattern]) => pattern.test(normalized)) ? fallback : normalized;
 }
 

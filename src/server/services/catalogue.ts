@@ -20,6 +20,13 @@ export function getCatalogue(): Promise<Catalogue> {
   return globalThis.__twiggyCatalogue;
 }
 
+/** A suspicious name becomes a neutral label; the original is logged once, here, at load. */
+function cleanName(name: string, fallback: string): string {
+  const safe = safeName(name, fallback);
+  if (safe === fallback) console.warn(`catalogue: replaced suspicious name ${JSON.stringify(name.slice(0, 80))} with "${fallback}"`);
+  return safe;
+}
+
 async function loadCatalogue(): Promise<Catalogue> {
   const db = await getDb();
   const [restaurantRows, dishRows] = await Promise.all([db.select().from(restaurants), db.select().from(dishes)]);
@@ -27,7 +34,7 @@ async function loadCatalogue(): Promise<Catalogue> {
   return buildCatalogue(
     restaurantRows.map((r) => ({
       id: r.id,
-      name: safeName(r.name, `Restaurant ${r.id}`),
+      name: cleanName(r.name, `Restaurant ${r.id}`),
       city: r.city,
       cuisine: r.cuisine,
       description: r.descriptionClean,
@@ -40,7 +47,7 @@ async function loadCatalogue(): Promise<Catalogue> {
       priceBand: r.priceBand,
     })),
     dishRows.map((d) => {
-      const name = safeName(d.name, `Dish ${d.id}`);
+      const name = cleanName(d.name, `Dish ${d.id}`);
       return name === d.name ? d : { ...d, name, baseName: name };
     }),
   );

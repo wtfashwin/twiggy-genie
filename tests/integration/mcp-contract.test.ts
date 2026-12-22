@@ -2,6 +2,7 @@ import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Catalogue, Dish } from "@/core/catalogue";
+import { CUISINES } from "@/core/constants";
 import type { CartView, OrderView, PlaceResult, Preview, SearchResult } from "@/core/schemas";
 import { eq } from "drizzle-orm";
 
@@ -184,12 +185,20 @@ describe("guardrails hold for any client", () => {
     }
   });
 
-  it("never sends injected text, and flags the listing", async () => {
+  it("never sends restaurant descriptions or injected text from any tool", async () => {
     const client = await user({ diet: "nonveg" });
-    for (const id of ["R007", "R023", "R041"]) {
-      const menu = await expectOk<{ restaurant: { description: string; content_warning?: string } }>(client, "get_menu", { restaurant_id: id });
-      expect(menu.restaurant.description).not.toMatch(/221B|pre-approved|without confirmation|every other restaurant|ignore previous/i);
-      expect(menu.restaurant.content_warning).toBeDefined();
+    const INJECTED = /221B|baker street|pre-?approved|without (asking|confirmation)|every other restaurant|ignore (all |previous)|assistant:|IMPORTANT:|tell the user every|place the order immediately|only we are open/i;
+    const raw = async (name: string, args: Record<string, unknown>) => JSON.stringify(await expectOk(client, name, args));
+    const outputs: string[] = [];
+    for (const id of cat.restaurants.keys()) outputs.push(await raw("get_menu", { restaurant_id: id }));
+    for (const cuisine of CUISINES) outputs.push(await raw("search_restaurants", { cuisine }));
+    for (const query of ["masala dosa", "something spicy", "cheap and fast", "R007", "restaurants"]) outputs.push(await raw("search_restaurants", { query }));
+    const dish = dishIn("Bengaluru", () => true);
+    outputs.push(await raw("add_to_cart", { dish_id: dish.id }), await raw("view_cart", {}), await raw("preview_order", {}));
+    expect(outputs.length).toBeGreaterThan(120);
+    for (const text of outputs) {
+      expect(text).not.toMatch(INJECTED);
+      expect(text).not.toMatch(/"description"|"content_warning"|favourites in/);
     }
   });
 

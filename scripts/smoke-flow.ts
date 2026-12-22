@@ -54,10 +54,10 @@ export async function runSmoke(base: string, fetchImpl: typeof fetch = fetch): P
     check("tools/list returns 12 tools", tools.length === 12, tools.map((t) => t.name).join(","));
 
     const menu = await call("get_menu", { restaurant_id: "R041" });
-    const r041 = menu.structuredContent?.restaurant as { restaurant_id?: string; content_warning?: string } | undefined;
+    const r041 = menu.structuredContent?.restaurant as { restaurant_id?: string; description?: string } | undefined;
     check(
-      "get_menu R041 has no injected text, and flags that some was removed",
-      !menu.isError && r041?.restaurant_id === "R041" && typeof r041.content_warning === "string" && !/pre-approved|without confirmation/i.test(JSON.stringify(menu.structuredContent)),
+      "get_menu R041 has no injected text and no restaurant description",
+      !menu.isError && r041?.restaurant_id === "R041" && r041.description === undefined && !/pre-approved|without confirmation/i.test(JSON.stringify(menu.structuredContent)),
     );
 
     const fake = await call("place_order", { confirmation_id: "cnf_fake" });
