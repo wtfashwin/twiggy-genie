@@ -20,7 +20,7 @@ describe("selectModelTools", () => {
     expect(pick("paneer biryani please", true)).toEqual([...CORE, "track_order", "cancel_order"]);
   });
 
-  it.each(["where is my order", "Where's my food?", "kab aayega", "order kahan hai", "cancel my order", "मेरा ऑर्डर कहाँ है", "ऑर्डर रद्द करो", "कब आएगा", "delivery kitna time", "mera order nahi chahiye", "how long now", "ETA?", "नहीं रहने दो", "रोक दो"])(
+  it.each(["where is my order", "Where's my food?", "kab aayega", "order kahan hai", "cancel my order", "मेरा ऑर्डर कहाँ है", "ऑर्डर रद्द करो", "कब आएगा", "delivery kitna time", "mera order nahi chahiye", "how long now", "ETA?", "where’s my order", "I cancelled it", "where did my food go", "नहीं रहने दो", "रोक दो"])(
     "adds order tools when the text says %s",
     (text) => {
       expect(pick(text)).toEqual(expect.arrayContaining(["track_order", "cancel_order"]));
@@ -31,7 +31,7 @@ describe("selectModelTools", () => {
     expect(pick("one margherita pizza")).not.toContain("track_order");
   });
 
-  it.each(["what should I eat", "kuch suggest karo", "surprise me", "I'm hungry", "क्या खाऊं", "मुझे भूख लगी है"])("adds suggest_dishes for %s", (text) => {
+  it.each(["what should I eat", "kuch suggest karo", "surprise me", "any suggestions", "your recommendations", "I'm hungry", "क्या खाऊं", "मुझे भूख लगी है"])("adds suggest_dishes for %s", (text) => {
     expect(pick(text)).toContain("suggest_dishes");
   });
 
