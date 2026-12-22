@@ -42,14 +42,17 @@ export function buildTrie<T>(items: readonly T[], labelOf: (item: T) => string, 
   });
   return {
     complete(prefix, limit) {
-      const key = normalize(prefix).slice(0, MAX_KEY_CHARS);
-      if (key.length < 2) return [];
+      const full = normalize(prefix);
+      if (full.length < 2) return [];
       let node: Node | undefined = root;
-      for (const ch of key) {
+      for (const ch of full.slice(0, MAX_KEY_CHARS)) {
         node = node.children.get(ch);
         if (!node) return [];
       }
-      return node.top.slice(0, limit).map((i) => items[i]!);
+      const found = node.top.map((i) => items[i]!);
+      // Keys stop at MAX_KEY_CHARS, so a longer prefix is checked against the label: it must start a word there.
+      const fits = full.length <= MAX_KEY_CHARS ? found : found.filter((item) => ` ${normalize(labelOf(item))}`.includes(` ${full}`));
+      return fits.slice(0, limit);
     },
   };
 }

@@ -53,4 +53,14 @@ describe("trie", () => {
     const found = trie(many, 3).complete("ro", 50);
     expect(found.map((i) => i.rank)).toEqual([29, 28, 27]);
   });
+
+  it("checks a prefix longer than the stored keys against the whole label", () => {
+    // Keys stop at 24 characters; both labels share those 24, so only the label can tell them apart.
+    const t = trie([
+      { label: "Paneer Butter Masala Large Combo", rank: 2 },
+      { label: "Paneer Butter Masala Large Thali", rank: 1 },
+    ]);
+    expect(labels(t.complete("paneer butter masala large th", 6))).toEqual(["Paneer Butter Masala Large Thali"]);
+    expect(labels(t.complete("paneer butter masala large x", 6))).toEqual([]);
+  });
 });
