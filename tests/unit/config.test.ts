@@ -33,6 +33,28 @@ describe("config", () => {
     expect(() => loadConfig({ DATABASE_STATEMENT_TIMEOUT_MS: "1" })).toThrow(/DATABASE_STATEMENT_TIMEOUT_MS/);
   });
 
+  it("has location defaults, and reads and checks the location settings", () => {
+    const config = loadConfig({});
+    expect(config.location).toEqual({ cellRes: 8, podRes: 7 });
+    expect(config.geocoder).toEqual({ url: "https://photon.komoot.io/api/", userAgent: "twiggy-genie", timeoutMs: 2_500, cacheTtlMs: 86_400_000, negativeCacheTtlMs: 600_000 });
+    expect(config.rateLimits).toMatchObject({
+      locationSearchUser: { limit: 10, windowMs: 60_000 },
+      locationSearchGlobal: { limit: 60, windowMs: 60_000 },
+      locationResolve: { limit: 30, windowMs: 60_000 },
+    });
+    expect(loadConfig({ H3_CELL_RES: "9", H3_POD_RES: "6" }).location).toEqual({ cellRes: 9, podRes: 6 });
+    expect(() => loadConfig({ H3_CELL_RES: "5" })).toThrow(/H3_CELL_RES/);
+    expect(() => loadConfig({ H3_CELL_RES: "10" })).toThrow(/H3_CELL_RES/);
+    // A pod finer than the profile cell has no parent to take.
+    expect(() => loadConfig({ H3_CELL_RES: "7", H3_POD_RES: "8" })).toThrow(/H3_POD_RES/);
+  });
+
+  it("takes GEOCODER_URL as an https URL, or 'off' to disable place search", () => {
+    expect(loadConfig({ GEOCODER_URL: "off" }).geocoder.url).toBeUndefined();
+    expect(loadConfig({ GEOCODER_URL: "https://photon.example.org/api/" }).geocoder.url).toBe("https://photon.example.org/api/");
+    for (const bad of ["http://photon.example.org/api/", "photon.example.org", "ftp://x.test/"]) expect(() => loadConfig({ GEOCODER_URL: bad })).toThrow(/GEOCODER_URL/);
+  });
+
   it("validates GENIE_FALLBACK_MODELS as provider:model ids", () => {
     expect(() => loadConfig({ GENIE_FALLBACK_MODELS: "groq:openai/gpt-oss-20b, groq:qwen/qwen3.8-27b" })).not.toThrow();
     expect(() => loadConfig({ GENIE_FALLBACK_MODELS: "groq:openai/gpt-oss-20b,gpt-oss" })).toThrow(/got "gpt-oss"[\s\S]*GENIE_FALLBACK_MODELS/);
@@ -53,7 +75,7 @@ describe("config", () => {
     const example = Object.fromEntries(
       readFileSync(".env.example", "utf8")
         .split("\n")
-        .filter((l) => /^[A-Z_]+=/.test(l))
+        .filter((l) => /^[A-Z0-9_]+=/.test(l))
         .map((l) => l.split("=", 2) as [string, string]),
     );
     expect(SETTINGS.filter((k) => !(k in example))).toEqual([]);

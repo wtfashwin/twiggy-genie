@@ -62,6 +62,18 @@ const databaseUrl = z
     } catch {}
     ctx.addIssue({ code: "custom", message: "expected a URL starting with postgres://, postgresql:// or pglite://" });
   });
+// "off" disables place search. The host comes only from here, never from a request, so a caller cannot aim the proxy elsewhere.
+const geocoderUrl = z
+  .string()
+  .default("https://photon.komoot.io/api/")
+  .transform((value, ctx) => {
+    if (value === "off") return undefined;
+    try {
+      if (new URL(value).protocol === "https:") return value;
+    } catch {}
+    ctx.addIssue({ code: "custom", message: 'expected an https:// URL, or "off" to disable place search' });
+    return z.NEVER;
+  });
 const secret = z.string().min(16, "use at least 16 characters").optional();
 
 const EnvSchema = z.object({
@@ -88,6 +100,18 @@ const EnvSchema = z.object({
   RATE_LIMIT_CHAT_USER: rate("40/10m"),
   RATE_LIMIT_CHAT_GLOBAL: rate("1500/1h"),
   RATE_LIMIT_SEARCH_INDEX_USER: rate("30/1m"),
+  // Location: H3 resolutions (res 8 is about a neighbourhood: stored on the profile; its res-7 parent is the pod) and place search.
+  H3_CELL_RES: int(8, 6, 9),
+  H3_POD_RES: int(7, 5, 9),
+  GEOCODER_URL: geocoderUrl,
+  // Sent to the place-search service: keep it generic, no contact details.
+  GEOCODER_USER_AGENT: z.string().min(1).max(100).default("twiggy-genie"),
+  GEOCODER_TIMEOUT_MS: int(2_500, 200, 10_000),
+  GEOCODER_CACHE_TTL_S: int(86_400, 0, 2_592_000),
+  GEOCODER_NEG_CACHE_TTL_S: int(600, 0, 86_400),
+  RATE_LIMIT_LOCATION_SEARCH_USER: rate("10/1m"),
+  RATE_LIMIT_LOCATION_SEARCH_GLOBAL: rate("60/1m"),
+  RATE_LIMIT_LOCATION_RESOLVE: rate("30/1m"),
   // Genie agent.
   GENIE_MAX_STEPS: int(10, 2, 50),
   GENIE_MAX_HISTORY_MESSAGES: int(40, 4, 400),
@@ -119,7 +143,7 @@ const EnvSchema = z.object({
   EVAL_RUNNER_KEY: secret,
   // Enables POST /api/admin/stock. Unset means that route answers 404.
   ADMIN_KEY: secret,
-});
+}).refine((e) => e.H3_POD_RES <= e.H3_CELL_RES, { path: ["H3_POD_RES"], error: "must not be finer than H3_CELL_RES" });
 
 /** Every environment variable this server reads, for docs and the .env.example drift test. */
 export const SETTINGS = Object.keys(EnvSchema.shape);
@@ -140,7 +164,13 @@ export interface Config {
     chatUser: RateLimit;
     chatGlobal: RateLimit;
     searchIndexUser: RateLimit;
+    locationSearchUser: RateLimit;
+    locationSearchGlobal: RateLimit;
+    locationResolve: RateLimit;
   };
+  location: { cellRes: number; podRes: number };
+  /** `url` is undefined when place search is switched off. */
+  geocoder: { url?: string; userAgent: string; timeoutMs: number; cacheTtlMs: number; negativeCacheTtlMs: number };
   genie: { maxSteps: number; maxHistoryMessages: number; turnTimeoutMs: number };
   tracking: { recheckMs: number; streamMs: number };
   telemetry: { toolLogSampleRate: number };
@@ -183,6 +213,17 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       chatUser: e.RATE_LIMIT_CHAT_USER,
       chatGlobal: e.RATE_LIMIT_CHAT_GLOBAL,
       searchIndexUser: e.RATE_LIMIT_SEARCH_INDEX_USER,
+      locationSearchUser: e.RATE_LIMIT_LOCATION_SEARCH_USER,
+      locationSearchGlobal: e.RATE_LIMIT_LOCATION_SEARCH_GLOBAL,
+      locationResolve: e.RATE_LIMIT_LOCATION_RESOLVE,
+    },
+    location: { cellRes: e.H3_CELL_RES, podRes: e.H3_POD_RES },
+    geocoder: {
+      url: e.GEOCODER_URL,
+      userAgent: e.GEOCODER_USER_AGENT,
+      timeoutMs: e.GEOCODER_TIMEOUT_MS,
+      cacheTtlMs: e.GEOCODER_CACHE_TTL_S * 1_000,
+      negativeCacheTtlMs: e.GEOCODER_NEG_CACHE_TTL_S * 1_000,
     },
     genie: { maxSteps: e.GENIE_MAX_STEPS, maxHistoryMessages: e.GENIE_MAX_HISTORY_MESSAGES, turnTimeoutMs: e.GENIE_TURN_TIMEOUT_SECONDS * 1000 },
     tracking: { recheckMs: e.TRACKING_RECHECK_SECONDS * 1_000, streamMs: e.TRACKING_STREAM_SECONDS * 1_000 },
