@@ -412,3 +412,5 @@ Multi-turn scenarios (`pnpm eval --suite scenarios`): "make it two", a swap for 
 - `src/app/robots.ts` allows every crawler on the public pages and disallows `/api/`, `/mcp` and the signed-in pages. `src/app/sitemap.ts` lists the public pages. Both read `src/server/public-site.ts` and use the request origin.
 - These are public GETs. BotID stays only on the two auth POST routes. The files hold no tokens, keys or user data.
 - `tests/integration/llms-txt.test.ts` compares `/llms.txt` against the real `tools/list`, so a new tool that is missing from it fails the suite.
+- `/llms.txt` is sent with `cache-control: no-store`, because its origin comes from the request host and a shared cache could hand one host's links to another. The host is the first entry of `x-forwarded-host` (chained proxies), else `host`.
+- robots.txt closes `/mcp` to crawlers only. MCP clients are not crawlers and are not bound by it; `/llms.txt` still names `/mcp` as the endpoint.

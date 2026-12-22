@@ -12,12 +12,14 @@ export async function buildLlmsTxt(origin: string): Promise<string> {
 
 > Twiggy is a food delivery service in ${CITIES.length} Indian cities. People order by chat, or an AI assistant orders for them over MCP, and the server enforces their diet, allergies and budget.
 
-Cities: ${CITIES.join(", ")}. The menu has ${cat.restaurants.size} restaurants and ${cat.dishes.size} dishes. A restaurant delivers up to ${rules.deliveryRadiusKm} km from the delivery address. Orders above ₹${rules.highValueThresholdInr.toLocaleString("en-IN")} need a second yes. A dish quantity is at most ${rules.maxQtyPerLine} per line.
+Cities: ${CITIES.join(", ")}. The menu has ${cat.restaurants.size} restaurants and ${cat.dishes.size} dishes. A restaurant delivers up to ${rules.deliveryRadiusKm} km from the delivery address. Orders above ₹${rules.highValueThresholdInr.toLocaleString("en-IN")} need a second yes.
 
 ## Connect an assistant
 
 - MCP endpoint: ${origin}/mcp
 - Transport: Streamable HTTP. Send \`POST ${origin}/mcp\` with \`Authorization: Bearer <token>\`.
+- Send the headers \`Accept: application/json, text/event-stream\` and \`Content-Type: application/json\`. Without that Accept header the server answers 406. Replies come as server-sent events: read the \`data:\` lines.
+- First call, JSON-RPC: \`{"jsonrpc":"2.0","id":1,"method":"tools/list"}\`
 - Without a valid token the server answers 401.
 
 ## Get a token
@@ -26,6 +28,8 @@ Cities: ${CITIES.join(", ")}. The menu has ${cat.restaurants.size} restaurants a
 - A signed-in person makes a token in the app (the Connect page, after [sign up](${origin}/signup) or [log in](${origin}/login)). The token then orders for that person.
 
 ## Tools
+
+Call \`tools/list\` for each tool's input schema.
 
 ${tools.join("\n")}
 

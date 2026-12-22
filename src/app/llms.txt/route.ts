@@ -7,5 +7,5 @@ import { originFromHeaders } from "@/server/public-site";
 export async function GET(request: Request): Promise<Response> {
   await connection(); // request time: the origin comes from the request
   const body = await buildLlmsTxt(originFromHeaders(request.headers, request.url));
-  return new Response(body, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=300" } });
+  return new Response(body, { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "no-store" } });
 }

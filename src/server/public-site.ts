@@ -9,7 +9,7 @@ export const PRIVATE_PATHS = ["/api/", "/mcp", "/profile", "/chat", "/orders", "
  * Never a fixed host, so every deployment describes itself.
  */
 export function originFromHeaders(headers: Headers, fallbackUrl?: string): string {
-  const host = headers.get("x-forwarded-host") ?? headers.get("host");
+  const host = headers.get("x-forwarded-host")?.split(",")[0]?.trim() || headers.get("host");
   if (host && /^[a-z0-9.-]+(:\d+)?$/i.test(host)) {
     const proto = headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
     return `${proto === "http" || proto === "https" ? proto : "https"}://${host}`;
