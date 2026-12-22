@@ -2,7 +2,7 @@ import { hash, verify, type Algorithm } from "@node-rs/argon2";
 import { and, eq, gt, ne } from "drizzle-orm";
 import * as z from "zod";
 
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
+import { MAX_BUDGET_INR, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
 import { EMAIL_MAX, isValidEmailSyntax, normalizeEmail } from "@/core/email";
 import { getConfig } from "@/server/config";
 import { getDb, type Executor } from "@/server/db/client";
@@ -28,15 +28,23 @@ export interface Principal {
   tokenId?: string;
 }
 
+const isWholeBudget = (b: number | string | null | undefined) => {
+  if (b === undefined || b === null || b === "") return true;
+  const n = Number(b);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_BUDGET_INR;
+};
+
 export const ProfileInput = EvalProfileInput.extend({
-  city: z.string().min(1),
+  city: z.string().min(1, "Choose a city."),
+  /** Unlike the lenient eval-token body, a person's budget is checked, never quietly changed. */
+  budget: EvalProfileInput.shape.budget.refine(isWholeBudget, `Enter a whole number of rupees from 1 to ${MAX_BUDGET_INR}, or leave it empty for no limit.`),
   /** Defaults to the city centre. Only a point the user supplied is checked against the delivery area. */
   location: LocationInput.optional(),
   address_line: AddressLineInput.optional(),
 });
 
-/** Saving the profile page. Diet may be left out when only the place changes: the saved food then stays as it is. */
-export const ProfileUpdateInput = ProfileInput.extend({ diet: ProfileInput.shape.diet.optional() });
+/** Saving the profile page. Diet, allergies and city may be left out: what is saved then stays as it is. */
+export const ProfileUpdateInput = ProfileInput.extend({ diet: ProfileInput.shape.diet.optional(), city: ProfileInput.shape.city.optional() });
 
 export const SignupInput = z.object({
   // Trim and lower-case first, so " A@B.com " is the same address as "a@b.com".
@@ -146,9 +154,10 @@ export async function updateProfile(userId: string, input: z.infer<typeof Profil
     const [saved] = await tx.select().from(profiles).where(eq(profiles.userId, userId)).for("update");
     // A save that leaves budget out keeps the saved one; only an explicit null (or empty) clears it.
     const budget = input.budget === undefined ? saved?.budgetInr : input.budget;
-    const next = normalizeProfile({ ...input, budget, diet: input.diet ?? saved?.diet ?? unsetProfile().diet });
-    const profile = foodSent ? next : { ...next, allergens: saved?.allergens ?? [], untrackedAllergens: saved?.untrackedAllergens ?? [] };
-    if (foodSent) checkCustomAllergens(profile.untrackedAllergens);
+    const next = normalizeProfile({ ...input, budget, city: input.city ?? saved?.city, diet: input.diet ?? saved?.diet ?? unsetProfile().diet });
+    // Allergies are replaced only when the save carries them, so a diet-only save keeps the saved ones.
+    const profile = input.allergens !== undefined ? next : { ...next, allergens: saved?.allergens ?? [], untrackedAllergens: saved?.untrackedAllergens ?? [] };
+    if (input.allergens !== undefined) checkCustomAllergens(profile.untrackedAllergens);
     // Editing diet or budget must not move the saved point; a different city has no meaningful point, so it falls back to that city's centre.
     // An omitted address line always keeps the saved one.
     const location =
@@ -172,7 +181,13 @@ export async function getAccount(userId: string): Promise<{ id: string; email: s
 export function readCookie(request: Request, name: string): string | undefined {
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const eq = part.indexOf("=");
-    if (eq > 0 && part.slice(0, eq).trim() === name) return decodeURIComponent(part.slice(eq + 1).trim());
+    if (eq > 0 && part.slice(0, eq).trim() === name) {
+      try {
+        return decodeURIComponent(part.slice(eq + 1).trim());
+      } catch {
+        return undefined; // a broken escape means no valid session, not a server error
+      }
+    }
   }
   return undefined;
 }

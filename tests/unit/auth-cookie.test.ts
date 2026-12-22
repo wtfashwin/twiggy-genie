@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
-import { clearedSessionCookie, LoginInput, SignupInput, sessionCookie } from "@/server/services/auth";
+import { clearedSessionCookie, LoginInput, readCookie, SignupInput, sessionCookie } from "@/server/services/auth";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -41,5 +41,13 @@ describe("password limits", () => {
     expect(signup("x".repeat(PASSWORD_MAX_LENGTH))).toBe(true);
     expect(signup("x".repeat(PASSWORD_MAX_LENGTH + 1))).toBe(false);
     expect(LoginInput.safeParse({ email: "a@b.co", password: "x".repeat(PASSWORD_MAX_LENGTH + 1) }).success).toBe(false);
+  });
+});
+
+describe("readCookie", () => {
+  it("reads a value and returns undefined, not a throw, for a broken percent-escape", () => {
+    const withCookie = (c: string) => new Request("http://twiggy.test/", { headers: { cookie: c } });
+    expect(readCookie(withCookie("a=1; twiggy_session=ses%5Fx"), "twiggy_session")).toBe("ses_x");
+    expect(readCookie(withCookie("twiggy_session=%E0%A4%A"), "twiggy_session")).toBeUndefined();
   });
 });

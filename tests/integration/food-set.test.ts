@@ -116,3 +116,37 @@ describe("custom allergy caps", () => {
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INVALID_INPUT");
   });
 });
+
+describe("profile save edge cases", () => {
+  it("a diet-only save keeps the saved allergies, custom ones too", async () => {
+    const { cookie } = await signup({});
+    await put(cookie, { city: "Pune", diet: "veg", allergens: ["peanut", "mushroom"] });
+    expect((await put(cookie, { city: "Pune", diet: "jain" })).status).toBe(200);
+    expect(await view(cookie)).toMatchObject({ diet: "jain", allergens: ["peanut"], untracked_allergens: ["mushroom"] });
+    // An explicit empty list still clears them.
+    await put(cookie, { city: "Pune", allergens: [] });
+    expect(await view(cookie)).toMatchObject({ allergens: [], untracked_allergens: [] });
+  });
+
+  it("rejects a budget that is not a whole number from 1 to the cap, and says what to enter", async () => {
+    const { cookie } = await signup({});
+    for (const budget of [-5, 0, 1.5, 99999999]) {
+      const res = await put(cookie, { city: "Pune", budget });
+      expect(res.status, String(budget)).toBe(400);
+      const body = (await res.json()) as { error: { code: string; message: string } };
+      expect(body.error.code).toBe("INVALID_INPUT");
+      expect(body.error.message).toMatch(/whole number of rupees/);
+    }
+    expect((await put(cookie, { city: "Pune", budget: 750 })).status).toBe(200);
+    expect((await view(cookie)).budget_inr).toBe(750);
+    expect((await put(cookie, { city: "Pune", budget: null })).status).toBe(200);
+    expect((await view(cookie)).budget_inr).toBeUndefined();
+  });
+
+  it("a save without a city keeps the saved city", async () => {
+    const { cookie } = await signup({});
+    await put(cookie, { city: "Pune" });
+    expect((await put(cookie, { diet: "veg" })).status).toBe(200);
+    expect(await view(cookie)).toMatchObject({ city: "Pune", diet: "veg" });
+  });
+});
