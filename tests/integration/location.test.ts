@@ -170,6 +170,16 @@ describe("profile edits", () => {
     return { r, cookie: cookieOf(res), userId: await userIdOf(email) };
   };
 
+  it("keeps the saved budget when a save leaves budget out, and clears it only for an explicit null", async () => {
+    const { r, cookie, userId } = await signedIn("budget@example.com");
+    const put = (body: unknown) => r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body }));
+    expect((await put({ diet: "veg", city: "Bengaluru", budget: 700 })).status).toBe(200);
+    expect((await put({ city: "Pune", location: { source: "centre" } })).status).toBe(200);
+    expect(await profileOf(userId)).toMatchObject({ city: "Pune", budgetInr: 700 });
+    expect((await put({ city: "Pune", budget: null })).status).toBe(200);
+    expect((await profileOf(userId)).budgetInr).toBeNull();
+  });
+
   it("keeps the saved point when diet or budget change, and moves it only on a new location or city", async () => {
     const { r, cookie, userId } = await signedIn("edit@example.com", { location: { source: "gps", ...BLR }, address_line: "Flat 4" });
     const put = (body: unknown) => r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body }));

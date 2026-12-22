@@ -144,7 +144,9 @@ export async function updateProfile(userId: string, input: z.infer<typeof Profil
   // The row lock makes a concurrent save wait, so it never writes back a point this one just replaced.
   await db.transaction(async (tx) => {
     const [saved] = await tx.select().from(profiles).where(eq(profiles.userId, userId)).for("update");
-    const next = normalizeProfile({ ...input, diet: input.diet ?? saved?.diet ?? unsetProfile().diet });
+    // A save that leaves budget out keeps the saved one; only an explicit null (or empty) clears it.
+    const budget = input.budget === undefined ? saved?.budgetInr : input.budget;
+    const next = normalizeProfile({ ...input, budget, diet: input.diet ?? saved?.diet ?? unsetProfile().diet });
     const profile = foodSent ? next : { ...next, allergens: saved?.allergens ?? [], untrackedAllergens: saved?.untrackedAllergens ?? [] };
     if (foodSent) checkCustomAllergens(profile.untrackedAllergens);
     // Editing diet or budget must not move the saved point; a different city has no meaningful point, so it falls back to that city's centre.
