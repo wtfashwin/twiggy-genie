@@ -42,7 +42,7 @@ export function Message({ message, latest, actions }: { message: UIMessage; late
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[80%] rounded-2xl rounded-br-md bg-stone-900 px-3.5 py-2 text-sm text-white">
+        <div className="max-w-[80%] rounded-2xl rounded-br-md bg-stone-900 px-3.5 py-2 text-base text-white">
           {message.parts.map((p, i) => (p.type === "text" ? <span key={i}>{p.text}</span> : null))}
         </div>
       </div>
@@ -52,8 +52,8 @@ export function Message({ message, latest, actions }: { message: UIMessage; late
   const placedAfter = (index: number) => views.slice(index + 1).some((v) => v?.name === "place_order" && !v.result?.isError);
   return (
     <div className="flex gap-3">
-      <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-orange-100 text-[13px] text-orange-700">✦</span>
-      <div className="grid min-w-0 flex-1 gap-2 text-sm text-stone-800">
+      <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-orange-100 text-base text-orange-700">✦</span>
+      <div className="grid min-w-0 flex-1 gap-2 text-base text-stone-800">
         {message.parts.map((part, i) => {
           const view = views[i];
           if (part.type === "text") return part.text.trim() ? <RichText key={i} text={part.text} /> : null;

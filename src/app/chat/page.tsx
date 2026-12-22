@@ -160,15 +160,15 @@ function Chat({ me }: { me: Me }) {
             <div className="mx-auto max-w-md pt-10 text-center">
               <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-orange-100 text-xl text-orange-700">✦</div>
               <h1 className="mt-4 text-lg font-semibold tracking-tight">What would you like to eat{me.account.name ? `, ${me.account.name}` : ""}?</h1>
-              <p className="mt-1 text-sm text-stone-500 text-pretty">
+              <p className="mt-1 text-base text-stone-500 text-pretty">
                 Genie only offers dishes that fit your profile, shows you a preview, and orders nothing until you say yes.
               </p>
-              <p aria-live="polite" className="mt-6 mb-2 min-h-4 text-xs text-stone-500">
+              <p aria-live="polite" className="mt-6 mb-2 min-h-4 text-base text-stone-500">
                 {ideas?.reason}
               </p>
               <div className="grid gap-2">
                 {chips(me, ideas).map((c) => (
-                  <button key={c.text} onClick={() => send(c.text)} className="rounded-lg border border-stone-200 px-3 py-2 text-left text-sm text-stone-700 transition-colors hover:bg-stone-50">
+                  <button key={c.text} onClick={() => send(c.text)} className="min-h-11 rounded-lg border border-stone-200 px-3 py-2 text-left text-base text-stone-700 transition-colors hover:bg-stone-50">
                     {c.label}
                   </button>
                 ))}
@@ -178,9 +178,9 @@ function Chat({ me }: { me: Me }) {
           {messages.map((m, i) => (
             <Message key={m.id} message={m} latest={i === messages.length - 1 && !busy} actions={actions} />
           ))}
-          {status === "submitted" && !waiting && <p className="pl-10 text-sm text-stone-400">Genie is thinking…</p>}
+          {status === "submitted" && !waiting && <p className="pl-10 text-base text-stone-600">Genie is thinking…</p>}
           {waiting && (
-            <p aria-live="polite" className="pl-10 text-sm text-stone-400">
+            <p aria-live="polite" className="pl-10 text-base text-stone-600">
               {waiting}
             </p>
           )}
@@ -209,7 +209,10 @@ function Chat({ me }: { me: Me }) {
             send(input);
           }}
         >
-          <div className="relative flex min-w-0 flex-1">
+          <div className="relative flex min-w-0 flex-1 flex-col gap-1">
+            <label htmlFor="chat-input" className="text-base font-medium text-stone-800">
+              Ask Genie
+            </label>
             {match && (
               <ul
                 id="typeahead-list"
@@ -225,20 +228,20 @@ function Chat({ me }: { me: Me }) {
                     aria-selected={i === active}
                     onMouseDown={(e) => e.preventDefault()} // keep focus in the textarea
                     onClick={() => accept(i)}
-                    className={`cursor-pointer px-3 py-1.5 ${i === active ? "bg-orange-50" : "hover:bg-stone-50"}`}
+                    className={`min-h-11 cursor-pointer px-3 py-2 ${i === active ? "bg-orange-50" : "hover:bg-stone-50"}`}
                   >
-                    <div className="truncate text-sm text-stone-900">{entry.label}</div>
-                    <div className="truncate text-xs text-stone-500">{detail(entry)}</div>
+                    <div className="truncate text-base text-stone-900">{entry.label}</div>
+                    <div className="truncate text-base text-stone-500">{detail(entry)}</div>
                   </li>
                 ))}
               </ul>
             )}
             <textarea
+              id="chat-input"
               ref={inputRef}
               rows={1}
               value={input}
               role="combobox"
-              aria-label="Message Genie"
               aria-autocomplete="list"
               aria-expanded={!!match}
               aria-controls={match ? "typeahead-list" : undefined}
@@ -275,7 +278,7 @@ function Chat({ me }: { me: Me }) {
                 }
               }}
               placeholder="e.g. paneer biryani for two under ₹600"
-              className="max-h-32 min-h-11 w-full resize-none rounded-lg border border-stone-300 px-3 py-2 text-base focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
+              className="max-h-32 min-h-11 w-full resize-none rounded-lg border border-stone-300 px-3 py-2 text-base focus:border-orange-700 focus:ring-2 focus:ring-orange-700/30 focus:outline-none"
             />
           </div>
           {voice.canListen && (
@@ -299,18 +302,19 @@ function Chat({ me }: { me: Me }) {
           )}
         </form>
         {(voice.canListen || voice.canSpeak) && (
-          <div className="flex flex-wrap items-center gap-3 px-3 pb-2 text-xs text-stone-500">
-            <label className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-3 px-3 pb-2 text-base text-stone-500">
+            <label className="flex min-h-11 items-center gap-2">
               Voice language
-              <select value={lang} onChange={(e) => setLang(e.target.value as VoiceLang)} className="rounded border border-stone-300 px-1 py-0.5">
+              <select value={lang} onChange={(e) => setLang(e.target.value as VoiceLang)} className="min-h-11 rounded border border-stone-300 bg-white px-2 text-base">
                 <option value="en-IN">English (India)</option>
                 <option value="hi-IN">हिन्दी</option>
               </select>
             </label>
             {voice.canSpeak && (
-              <label className="flex items-center gap-1">
+              <label className="flex min-h-11 items-center gap-2">
                 <input
                   type="checkbox"
+                  className="size-5"
                   checked={readAloud}
                   onChange={(e) => {
                     setReadAloud(e.target.checked);
@@ -328,10 +332,10 @@ function Chat({ me }: { me: Me }) {
 
       <aside className="grid content-start gap-4">
         <CartPanel refreshKey={cartRefreshKey(messages, status)} />
-        <Card className="px-4 py-3 text-[13px] text-stone-600">
+        <Card className="px-4 py-3 text-base text-stone-600">
           <div className="flex items-center justify-between">
             <h2 className="font-medium text-stone-900">Your profile</h2>
-            <Link href="/profile" className="text-xs text-orange-700 hover:underline">
+            <Link href="/profile" className="inline-flex min-h-11 items-center text-base text-orange-700 underline-offset-2 hover:underline">
               Edit
             </Link>
           </div>
@@ -347,7 +351,7 @@ function Chat({ me }: { me: Me }) {
           <p className="mt-2">Delivers to {p.deliver_to.label}</p>
           {messages.length > 0 && (
             <button
-              className="mt-3 inline-flex min-h-11 items-center text-sm text-stone-600 hover:text-stone-800"
+              className="mt-3 inline-flex min-h-11 items-center text-base text-stone-600 hover:text-stone-800"
               onClick={() => {
                 setMessages([]);
                 localStorage.removeItem(storageKey);
@@ -367,7 +371,7 @@ export default function ChatPage() {
   return (
     <>
       <Nav name={me?.account.name} />
-      {me ? <Chat me={me} /> : <p className="p-8 text-sm text-stone-500">Loading…</p>}
+      {me ? <Chat me={me} /> : <p className="p-8 text-base text-stone-500">Loading…</p>}
     </>
   );
 }

@@ -22,7 +22,7 @@ export function PasswordField({ label, hint, ...props }: { label: string; hint?:
           aria-pressed={shown}
           aria-label="Show password"
           onClick={() => setShown((s) => !s)}
-          className="absolute inset-y-0 right-0 flex min-w-12 items-center justify-center rounded-r-lg px-2 text-base font-medium text-stone-700 transition-colors hover:text-stone-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-orange-500"
+          className="absolute inset-y-0 right-0 flex min-w-12 items-center justify-center rounded-r-lg px-2 text-base font-medium text-stone-700 transition-colors hover:text-stone-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-orange-700"
         >
           {shown ? "Hide" : "Show"}
         </button>

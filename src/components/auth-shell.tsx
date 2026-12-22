@@ -11,7 +11,7 @@ const PROMISES = [
 
 function Logo({ onDark = false }: { onDark?: boolean }) {
   return (
-    <Link href="/" className="inline-flex min-h-11 items-center gap-2 font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500">
+    <Link href="/" className="inline-flex min-h-11 items-center gap-2 font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
       <span className={`grid size-8 place-items-center rounded-lg ${onDark ? "bg-white text-orange-700" : "bg-orange-600 text-white"}`}>T</span>
       <span>
         Twiggy <span className={`font-normal ${onDark ? "text-white" : "text-stone-500"}`}>Genie</span>

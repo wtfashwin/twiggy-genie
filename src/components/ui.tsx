@@ -20,8 +20,8 @@ export function Button({
   return (
     <button
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-[background-color,transform] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500",
-        size === "sm" ? "h-8 px-3 text-[13px]" : size === "lg" ? "min-h-11 px-5 text-base" : "h-10 px-4 text-sm",
+        "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-[background-color,transform] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700",
+        "min-h-11 text-base", size === "sm" ? "px-3" : size === "lg" ? "px-5" : "px-4",
         BUTTON[variant],
         className,
       )}
@@ -44,7 +44,7 @@ const BADGE = {
 };
 
 export function Badge({ tone = "neutral", className, children }: { tone?: keyof typeof BADGE; className?: string; children: ReactNode }) {
-  return <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ring-inset ring-stone-500/10", BADGE[tone], className)}>{children}</span>;
+  return <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-base font-medium ring-1 ring-inset ring-stone-500/10", BADGE[tone], className)}>{children}</span>;
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {

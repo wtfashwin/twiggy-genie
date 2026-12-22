@@ -43,13 +43,13 @@ export function OrderTracker({ orderId, compact = false }: { orderId: string; co
   const { view, problem } = useOrderStream(orderId);
   const [cancelling, setCancelling] = useState(false);
   const [note, setNote] = useState<string>();
-  if (!view) return <Card className="px-4 py-3 text-sm text-stone-500">{problem ?? `Connecting to order ${orderId}…`}</Card>;
+  if (!view) return <Card className="px-4 py-3 text-base text-stone-500">{problem ?? `Connecting to order ${orderId}…`}</Card>;
   const reached = new Set(view.timeline.map((t) => t.status));
   const cancelled = view.status === "CANCELLED";
   return (
     <Card className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-stone-100 px-4 py-2.5">
-        <div className="text-[13px] font-medium">
+        <div className="text-base font-medium">
           {view.restaurant.name} · <span className="tabular">{inr(view.total_inr)}</span>
         </div>
         <Badge tone={cancelled ? "red" : view.status === "DELIVERED" ? "green" : "orange"}>{LABEL[view.status]}</Badge>
@@ -59,12 +59,12 @@ export function OrderTracker({ orderId, compact = false }: { orderId: string; co
           {STEPS.map((s) => (
             <li key={s} className="flex flex-col gap-1.5">
               <span className={cn("h-1.5 rounded-full transition-colors duration-500", reached.has(s) && !cancelled ? "bg-orange-500" : "bg-stone-200")} />
-              <span className={cn("text-[11px]", reached.has(s) ? "text-stone-800" : "text-stone-400")}>{LABEL[s]}</span>
+              <span className={cn("text-base", reached.has(s) ? "text-stone-800" : "text-stone-600")}>{LABEL[s]}</span>
             </li>
           ))}
         </ol>
       )}
-      <div className="flex items-center justify-between gap-3 border-t border-stone-100 px-4 py-2.5 text-[13px] text-stone-600">
+      <div className="flex items-center justify-between gap-3 border-t border-stone-100 px-4 py-2.5 text-base text-stone-600">
         <span>
           {cancelled
             ? `Cancelled. Refund ${inr(view.refund_inr ?? 0)}.`

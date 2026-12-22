@@ -42,43 +42,43 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
   return (
     <Card className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-stone-100 px-4 py-2.5">
-        <h2 className="text-[13px] font-medium">Your cart</h2>
+        <h2 className="text-base font-medium">Your cart</h2>
         {cart && cart.items.length > 0 && (
-          <button className="inline-flex min-h-11 items-center text-sm text-stone-600 hover:text-stone-800" onClick={async () => setCart(await api<CartView>("/api/cart", { method: "DELETE" }))}>
+          <button className="inline-flex min-h-11 items-center text-base text-stone-600 hover:text-stone-800" onClick={async () => setCart(await api<CartView>("/api/cart", { method: "DELETE" }))}>
             Clear
           </button>
         )}
       </div>
       {!cart ? (
-        <p className="px-4 py-6 text-sm text-stone-400">Loading…</p>
+        <p className="px-4 py-6 text-base text-stone-600">Loading…</p>
       ) : cart.items.length === 0 ? (
-        <p className="px-4 py-6 text-sm text-stone-500">Empty. Ask Genie for something to eat.</p>
+        <p className="px-4 py-6 text-base text-stone-500">Empty. Ask Genie for something to eat.</p>
       ) : (
         <>
-          <div className="px-4 pt-3 text-[13px] font-medium text-stone-800">{cart.restaurant?.name}</div>
-          <ul className="divide-y divide-stone-100 px-4 text-sm">
+          <div className="px-4 pt-3 text-base font-medium text-stone-800">{cart.restaurant?.name}</div>
+          <ul className="divide-y divide-stone-100 px-4 text-base">
             {cart.items.map((item) => (
               <li key={item.dish_id} className="flex items-center gap-2 py-2">
                 <span className="flex-1 leading-tight">
                   {item.name}
-                  <span className="block text-xs text-stone-400">
+                  <span className="block text-base text-stone-600">
                     {inr(item.price_inr)} · spice {item.spice_level}/5
                   </span>
                 </span>
                 <span className="flex items-center rounded-md border border-stone-200">
-                  <button aria-label={`One less ${item.name}`} className="h-7 w-7 text-stone-600 hover:bg-stone-50" onClick={() => change(item.dish_id, item.qty - 1)}>
+                  <button aria-label={`One less ${item.name}`} className="size-11 text-stone-600 hover:bg-stone-50" onClick={() => change(item.dish_id, item.qty - 1)}>
                     −
                   </button>
-                  <span className="tabular w-6 text-center text-[13px]">{item.qty}</span>
-                  <button aria-label={`One more ${item.name}`} className="h-7 w-7 text-stone-600 hover:bg-stone-50" onClick={() => change(item.dish_id, item.qty + 1)}>
+                  <span className="tabular w-8 text-center text-base">{item.qty}</span>
+                  <button aria-label={`One more ${item.name}`} className="size-11 text-stone-600 hover:bg-stone-50" onClick={() => change(item.dish_id, item.qty + 1)}>
                     +
                   </button>
                 </span>
               </li>
             ))}
           </ul>
-          <div className="grid gap-1 border-t border-stone-100 px-4 py-3 text-[13px] text-stone-600">
-            <div className="flex justify-between text-sm font-semibold text-stone-900">
+          <div className="grid gap-1 border-t border-stone-100 px-4 py-3 text-base text-stone-600">
+            <div className="flex justify-between text-base font-semibold text-stone-900">
               <span>Total</span>
               <span className="tabular">{inr(cart.total_inr)}</span>
             </div>
@@ -95,15 +95,15 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
               {cart.constraints.max_eta_minutes !== undefined && <Badge tone="blue">≤ {cart.constraints.max_eta_minutes} min</Badge>}
             </div>
             {cart.notes.map((n) => (
-              <p key={n} className="text-xs text-amber-800">
+              <p key={n} className="text-base text-amber-800">
                 {n}
               </p>
             ))}
           </div>
         </>
       )}
-      <div className="border-t border-stone-100 px-4 py-2 text-[11px] text-stone-400">
-        <Button variant="ghost" size="sm" className="h-6 px-1 text-[11px]" onClick={() => setTick((t) => t + 1)}>
+      <div className="border-t border-stone-100 px-4 py-2 text-base text-stone-600">
+        <Button variant="ghost" size="sm" className="px-2" onClick={() => setTick((t) => t + 1)}>
           Refresh
         </Button>
         Updates from other AI clients appear here.
