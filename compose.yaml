@@ -45,6 +45,9 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       GOOGLE_GENERATIVE_AI_API_KEY: ${GOOGLE_GENERATIVE_AI_API_KEY:-}
       MODEL_ID: ${MODEL_ID:-}
+      GENIE_FALLBACK_MODELS: ${GENIE_FALLBACK_MODELS:-}
+      # Unset keeps POST /api/admin/stock switched off (404).
+      ADMIN_KEY: ${ADMIN_KEY:-}
     restart: unless-stopped
 
 volumes:
