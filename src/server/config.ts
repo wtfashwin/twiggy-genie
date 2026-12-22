@@ -116,6 +116,10 @@ const EnvSchema = z.object({
   RATE_LIMIT_SIGNUP_EMAIL: rate("5/1h"),
   RATE_LIMIT_PASSWORD_CHANGE_USER: rate("5/1h"),
   RATE_LIMIT_LOGOUT_ALL_USER: rate("10/1h"),
+  // Sign-up checks that the email's domain can receive mail. Only definite answers are cached.
+  EMAIL_DNS_TIMEOUT_MS: int(1_500, 100, 10_000),
+  EMAIL_DNS_CACHE_TTL_S: int(3_600, 0, 86_400),
+  EMAIL_DNS_CACHE_MAX: int(1_000, 1, 100_000),
   // Genie agent.
   GENIE_MAX_STEPS: int(10, 2, 50),
   GENIE_MAX_HISTORY_MESSAGES: int(40, 4, 400),
@@ -175,6 +179,7 @@ export interface Config {
     passwordChangeUser: RateLimit;
     logoutAllUser: RateLimit;
   };
+  emailDns: { timeoutMs: number; cacheTtlMs: number; cacheMax: number };
   location: { cellRes: number; podRes: number };
   /** `url` is undefined when place search is switched off. */
   geocoder: { url?: string; userAgent: string; timeoutMs: number; cacheTtlMs: number; negativeCacheTtlMs: number };
@@ -227,6 +232,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       passwordChangeUser: e.RATE_LIMIT_PASSWORD_CHANGE_USER,
       logoutAllUser: e.RATE_LIMIT_LOGOUT_ALL_USER,
     },
+    emailDns: { timeoutMs: e.EMAIL_DNS_TIMEOUT_MS, cacheTtlMs: e.EMAIL_DNS_CACHE_TTL_S * 1_000, cacheMax: e.EMAIL_DNS_CACHE_MAX },
     location: { cellRes: e.H3_CELL_RES, podRes: e.H3_POD_RES },
     geocoder: {
       url: e.GEOCODER_URL,

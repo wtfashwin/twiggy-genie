@@ -1,6 +1,7 @@
 import { getConfig } from "@/server/config";
 import { sha256Hex } from "@/server/ids";
 import { clientIp, errorResponse, json, rateLimited, readJson } from "@/server/http";
+import { checkEmailDomain } from "@/server/services/email-check";
 import { normalizeEmail, SignupInput, sessionCookie, signUp } from "@/server/services/auth";
 import { hitRateLimit } from "@/server/services/telemetry";
 
@@ -12,6 +13,7 @@ export async function POST(request: Request): Promise<Response> {
     // Caps repeated tries at one address (guessing which emails exist) however many IPs they come from.
     const byEmail = await hitRateLimit(`signup-email:${sha256Hex(normalizeEmail(input.email)).slice(0, 16)}`, getConfig().rateLimits.signupEmail);
     if (!byEmail.allowed) return rateLimited("Too many sign-up attempts for this email. Try again later.", byEmail.retryAfterSeconds);
+    await checkEmailDomain(input.email);
     const { userId, session } = await signUp(input);
     return json({ user_id: userId }, 201, { "set-cookie": sessionCookie(session) });
   } catch (error) {

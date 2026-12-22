@@ -3,6 +3,7 @@ import { and, eq, gt, ne } from "drizzle-orm";
 import * as z from "zod";
 
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
+import { EMAIL_MAX, isValidEmailSyntax, normalizeEmail } from "@/core/email";
 import { getConfig } from "@/server/config";
 import { getDb, type Executor } from "@/server/db/client";
 import { profiles, sessions, users } from "@/server/db/schema";
@@ -35,7 +36,13 @@ export const ProfileInput = EvalProfileInput.extend({
 });
 
 export const SignupInput = z.object({
-  email: z.email().max(200),
+  // Trim and lower-case first, so " A@B.com " is the same address as "a@b.com".
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(EMAIL_MAX, "That email address is too long.")
+    .refine(isValidEmailSyntax, "Enter a valid email address, like name@example.com."),
   password: z.string().min(PASSWORD_MIN_LENGTH, `Use at least ${PASSWORD_MIN_LENGTH} characters`).max(PASSWORD_MAX_LENGTH),
   name: z.string().trim().min(1).max(60).optional(),
   profile: ProfileInput,
@@ -48,9 +55,7 @@ export const ChangePasswordInput = z.object({
   new_password: SignupInput.shape.password,
 });
 
-export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
+export { normalizeEmail };
 
 function isUniqueViolation(error: unknown): boolean {
   for (let e = error as { code?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) if (e.code === "23505") return true;
