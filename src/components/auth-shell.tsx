@@ -26,8 +26,8 @@ function ChatMock() {
     <div aria-hidden="true" inert className="rounded-xl bg-white p-4 text-stone-900 shadow-lg shadow-orange-900/20">
       <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-stone-100 px-3 py-2 text-sm">Veg dinner for two under ₹600, no peanuts.</p>
       <div className="mt-3 flex flex-wrap gap-1.5">
-        <Badge tone="blue">search_dishes</Badge>
-        <Badge tone="blue">check_cart</Badge>
+        <Badge tone="blue">search_restaurants</Badge>
+        <Badge tone="blue">preview_order</Badge>
       </div>
       <div className="mt-3 rounded-lg border border-stone-200 p-3 text-sm">
         <p className="font-medium">Order preview</p>

@@ -59,7 +59,7 @@ export default function SignupPage() {
             <Field label="Email">
               <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
             </Field>
-              <PasswordField label="Password" hint="At least 8 characters." required minLength={8} maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+            <PasswordField label="Password" hint="At least 8 characters." required minLength={8} maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
           </section>
           <hr className="border-stone-200" />
           <section aria-labelledby="food" className="grid gap-4">

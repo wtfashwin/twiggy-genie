@@ -48,7 +48,7 @@ export default function LoginPage() {
           <Field label="Email">
             <Input autoFocus className="w-full" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
           </Field>
-          <PasswordField label="Password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          <PasswordField label="Password" required maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
           {/* Reserved slot so the card does not jump when the error appears. */}
           <div role="alert" className="min-h-10">
             {error && <ErrorNote>{error}</ErrorNote>}
