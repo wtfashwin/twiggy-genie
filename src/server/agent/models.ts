@@ -106,6 +106,8 @@ function withReasoning(id: string, params: CallParams): CallParams {
 }
 
 const MAX_RATE_LIMITS_PER_CALL = 8;
+/** /api/chat is killed at 120 s, so a call that would still be waiting past this ends in the provider's error instead of a dropped stream. */
+const MAX_WAIT_MS = 90_000;
 
 /** The same error, but the SDK must not retry it: the chain already did, and a retry would reset its cap. */
 const final = (e: APICallError) => new APICallError({ message: e.message, url: e.url, requestBodyValues: e.requestBodyValues, statusCode: e.statusCode, responseHeaders: e.responseHeaders, responseBody: e.responseBody, cause: e.cause, isRetryable: false });
@@ -148,12 +150,17 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
     params: CallParams,
     call: (model: ModelV4, params: CallParams) => PromiseLike<R>,
   ): Promise<R> {
+    const deadline = Date.now() + MAX_WAIT_MS;
+    let lastLimit: APICallError | undefined;
     for (let limited = 0; ; ) {
       const open = slots.filter((s) => secondsLeft(s.id) <= 0);
       const ready = open.find((s) => (coolingUntil.get(s.id) ?? 0) <= Date.now());
       if (!ready) {
         if (open.length === 0) break;
-        await sleep(Math.min(...open.map((s) => coolingUntil.get(s.id)! - Date.now())), params.abortSignal);
+        const wait = Math.min(...open.map((s) => coolingUntil.get(s.id)! - Date.now()));
+        // Cooling slots outlive this call only through an earlier 429 here, so lastLimit is set once a wait can pass the deadline.
+        if (Date.now() + wait > deadline && lastLimit) throw final(lastLimit);
+        await sleep(wait, params.abortSignal);
         continue;
       }
       try {
@@ -178,6 +185,7 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
         } else {
           if (exceedsBucket(error as APICallError)) throw final(error as APICallError);
           coolingUntil.set(ready.id, Date.now() + minute! * 1000);
+          lastLimit = error as APICallError;
           // A bucket that never refills ends in the provider's own error, not an endless loop.
           if (++limited > MAX_RATE_LIMITS_PER_CALL) throw final(error as APICallError);
         }

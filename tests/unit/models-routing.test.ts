@@ -126,6 +126,16 @@ describe("per-minute 429 that never clears", () => {
     expect(a.calls).toHaveLength(9);
   });
 
+  it("ends in the provider's error before the function budget when the waits would pass it", async () => {
+    const a = scripted("a", Array.from({ length: 100 }, () => limit({ "retry-after": "60" })));
+    const run = ask(chainModels([a.slot]));
+    const settled = run.text.then(() => undefined, (e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(100_000);
+    const error = await settled;
+    expect(APICallError.isInstance(error) && error.isRetryable).toBe(false);
+    expect(a.calls).toHaveLength(2);
+  });
+
   it("rethrows at once when the request is larger than the whole bucket", async () => {
     const a = scripted("a", [limit({}, "Request too large on tokens per minute (TPM): Limit 8000, Used 0, Requested 9000")]);
     const b = scripted("b", ["Wrong."]);
