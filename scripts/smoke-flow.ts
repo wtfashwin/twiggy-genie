@@ -72,6 +72,19 @@ export async function runSmoke(base: string, fetchImpl: typeof fetch = fetch): P
     const dishId = dishes[0]!.dish_id;
     const add = await call("add_to_cart", { dish_id: dishId });
     check("add_to_cart puts the dish in the cart", !add.isError && ((add.structuredContent?.items ?? []) as { dish_id: string }[]).some((i) => i.dish_id === dishId), dishId);
+    // A second user gets their own token and must see an empty cart, not the dish user A just added.
+    const other = await fetchImpl(`${base}/api/eval/token`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ diet: "veg", allergens: [], city: "Bengaluru", budget: 500 }), signal: signal() });
+    const otherToken = ((await other.json().catch(() => ({}))) as { token?: string }).token;
+    if (otherToken) {
+      const second = new Client({ name: "twiggy-smoke-b", version: "1.0.0" });
+      try {
+        await second.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${otherToken}` } }, fetch: fetchImpl }));
+        const theirs = (await second.callTool({ name: "view_cart", arguments: {} })) as Result;
+        check("a second user's cart does not hold the first user's dish", !theirs.isError && ((theirs.structuredContent?.items ?? []) as unknown[]).length === 0);
+      } finally {
+        await second.close().catch(() => undefined);
+      }
+    } else check("a second user's cart does not hold the first user's dish", false, `HTTP ${other.status}`);
     const preview = await call("preview_order");
     const confirmationId = preview.structuredContent?.confirmation_id;
     if (!check("preview_order returns a confirmation id", typeof confirmationId === "string", String(confirmationId ?? errorCode(preview)))) return;

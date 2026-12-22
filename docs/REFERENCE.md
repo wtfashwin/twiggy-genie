@@ -37,6 +37,8 @@ npx @modelcontextprotocol/inspector --cli --transport http --server-url "$TWIGGY
 
 ## MCP tools
 
+The brief names 8 tools, and they are the graded contract: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`. The server lists 5 more that Genie and other clients use: `update_cart_item`, `clear_cart`, `set_cart_constraints`, `suggest_dishes` and `get_profile`. That makes 13.
+
 | Tool | What it does |
 |---|---|
 | `search_restaurants` | Search the user's city by dish, cuisine or restaurant name, with filters (`cuisine`, `veg`, `max_price`, `min_rating`, `max_eta_minutes`, spice). Every dish returned is safe for the profile. No match returns `no_match_reason` and safe `alternatives`. |
@@ -330,7 +332,7 @@ The dataset README says "Delivery ETA = `prep_minutes` + travel time" and "Resta
    - `select count(*) from profiles where city not in ('Bengaluru','Mumbai','Delhi','Hyderabad','Chennai','Pune') or not (allergens <@ array['peanut','tree_nut','dairy','gluten','soy','egg','shellfish']::text[]);`
    - `select count(*) from restaurants where city not in ('Bengaluru','Mumbai','Delhi','Hyderabad','Chennai','Pune') or cuisine not in ('Biryani','Chinese','Desserts','Healthy','North Indian','Seafood','South Indian','Street Food');`
    - `select count(*) from dishes where veg_type not in ('veg','egg','nonveg') or not (allergens <@ array['peanut','tree_nut','dairy','gluten','soy','egg','shellfish']::text[]);` (the last three are for 0006.)
-5. Deploy (push to `main`), then check it: `pnpm smoke https://<domain>` prints 11 PASS lines and `GET /api/health` answers `"status":"ok"`.
+5. Deploy (push to `main`), then check it: `pnpm smoke https://<domain>` prints 12 PASS lines and `GET /api/health` answers `"status":"ok"`.
 6. Bot check: `BOT_CHECK` defaults to `auto`, which turns BotID on in Vercel, so nothing needs setting. Set `BOT_CHECK=off` only to switch it off. Behind any proxy other than Vercel, set `TRUST_PROXY=1`, or every visitor shares one rate-limit bucket.
 7. Give graders the production domain, not a generated deployment URL: Vercel can put those behind a login (deployment protection).
 

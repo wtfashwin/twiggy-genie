@@ -135,7 +135,7 @@ describe("MCP transport and auth", () => {
   it("the v1 TypeScript SDK client completes the smoke flow: token, 401, tools, guardrails, single-use confirmation", async () => {
     const checks = await runSmoke("http://twiggy.test", appFetch);
     expect(checks.filter((c) => !c.ok)).toEqual([]);
-    expect(checks).toHaveLength(11);
+    expect(checks).toHaveLength(12);
   });
 });
 
