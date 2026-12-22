@@ -195,7 +195,23 @@ describe("guardrails hold for any client", () => {
     for (const query of ["masala dosa", "something spicy", "cheap and fast", "R007", "restaurants"]) outputs.push(await raw("search_restaurants", { query }));
     const dish = dishIn("Bengaluru", () => true);
     outputs.push(await raw("add_to_cart", { dish_id: dish.id }), await raw("view_cart", {}), await raw("preview_order", {}));
+    const confirmed = await previewed(client, dishIn("Bengaluru", () => true));
+    const placed = JSON.parse(await raw("place_order", { confirmation_id: confirmed.confirmation_id })) as { order_id: string };
+    outputs.push(JSON.stringify(placed), await raw("track_order", {}), await raw("cancel_order", { order_id: placed.order_id }));
     expect(outputs.length).toBeGreaterThan(120);
+    // Structural guard: every *name* string is plain text; keys are a known set, so a new free-text field fails here.
+    const keys = new Set<string>();
+    const walk = (v: unknown, key = ""): void => {
+      if (Array.isArray(v)) return v.forEach((x) => walk(x, key));
+      if (v && typeof v === "object") {
+        for (const [k, x] of Object.entries(v)) {
+          keys.add(k);
+          walk(x, k);
+        }
+      } else if (typeof v === "string" && /name$/.test(key)) expect(v).toMatch(/^[\p{L}\p{N} '&.,()\-/]+$/u);
+    };
+    outputs.forEach((o) => walk(JSON.parse(o)));
+    expect([...keys].sort()).toEqual(["allergens", "alternatives", "at", "can_cancel", "can_order", "city", "confirmation_id", "constraints", "cuisine", "deliver_to", "dish_id", "dishes", "distance_km", "eta", "eta_minutes", "eta_remaining_minutes", "expires_at", "expires_in_seconds", "hidden_for_your_profile", "high_value", "is_open", "item_count", "items", "jain_friendly", "label", "line_total_inr", "match", "matching_dishes", "message_for_user", "min_eta_minutes", "name", "next_step", "no_match_reason", "note", "notes", "open_hours", "order_id", "placed_at", "prep_minutes", "price_from_inr", "price_inr", "qty", "rating", "reconfirmation_needed_for", "reconfirmation_reasons", "refund_if_cancelled_now_inr", "refund_inr", "refund_percent", "relaxed", "requires_reconfirmation", "restaurant", "restaurant_id", "results", "safety_note", "spice_level", "status", "timeline", "total_inr", "total_minutes", "total_restaurants", "travel_minutes", "veg_type", "version", "warnings", "within_budget"]);
     for (const text of outputs) {
       expect(text).not.toMatch(INJECTED);
       expect(text).not.toMatch(/"description"|"content_warning"|favourites in/);
