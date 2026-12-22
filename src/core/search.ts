@@ -107,7 +107,10 @@ type Stage = { name: string; keep: (c: Candidate) => boolean };
 
 /** `soldOut` holds the ids of dishes that ran out; they are never returned, because they cannot be ordered. */
 export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchFilters, rules: Rules, soldOut: ReadonlySet<string>): SearchResult {
-  const parsed = parseQuery(input.query ?? "");
+  const cuisine: Cuisine | undefined = input.cuisine ? parseCuisine(input.cuisine) : undefined;
+  // A cuisine Twiggy does not have ("spicy", "something light") is read like query text, so spice,
+  // diet and food words in it apply. Taken as dish words, "spicy" matched nothing at all.
+  const parsed = parseQuery([input.query, input.cuisine && !cuisine ? input.cuisine : undefined].filter(Boolean).join(" "));
   // Caps stated only in the free text ("under ₹300 in 30 minutes") apply when the fields are unset.
   const f: SearchFilters = { ...input };
   const notes: string[] = [];
@@ -121,11 +124,6 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
   const vegOnly = f.veg === true || parsed.veg === true;
   const jainOnly = f.jain === true || parsed.jain === true;
   const food = [...parsed.food];
-  let cuisine: Cuisine | undefined;
-  if (f.cuisine) {
-    cuisine = parseCuisine(f.cuisine);
-    if (!cuisine) food.push(...words(f.cuisine).map(singular).filter((w) => !food.includes(w)));
-  }
   const sort = f.sort && f.sort !== "relevance" ? f.sort : (parsed.sort ?? "relevance");
   const limit = Math.min(Math.max(f.limit ?? SEARCH.defaultLimit, 1), SEARCH.maxLimit);
   if (extra.unknown.length > 0 || parsed.excludeOther.length > 0) {

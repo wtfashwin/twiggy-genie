@@ -45,6 +45,19 @@ describe("search honours every hard filter", () => {
     }
   });
 
+  it("reads a cuisine it does not know, such as 'spicy', like query text instead of matching nothing", () => {
+    // Seen live: a model sent cuisine "spicy" with min_spice 3 and got match "none".
+    const u = user("Bengaluru", "veg", ["peanut"]);
+    const withFilters = search(u, { cuisine: "spicy", veg: true, max_price: 300, max_eta_minutes: 30, min_spice: 3 });
+    expect(withFilters.match).not.toBe("none");
+    expect(dishesOf(withFilters).length).toBeGreaterThan(0);
+    const alone = search(u, { cuisine: "spicy" });
+    expect(dishesOf(alone).length).toBeGreaterThan(0);
+    expect(dishesOf(alone).every((d) => d.spice_level >= 3)).toBe(true);
+    // A real dish word in the cuisine field still narrows the search, as before.
+    expect(dishesOf(search(u, { cuisine: "dosa" })).every((d) => /dosa/i.test(d.name))).toBe(true);
+  });
+
   it("cuisine and minimum restaurant rating", () => {
     const r = search(user("Mumbai", "nonveg"), { cuisine: "biryani", min_rating: 4 });
     expect(r.results.length).toBeGreaterThan(0);
