@@ -1,0 +1,177 @@
+import { asSchema, jsonSchema, type JSONSchema7, type Tool, type ToolSet } from "ai";
+
+import { ALLERGENS, CUISINES } from "@/core/constants";
+
+/**
+ * Token diet for Genie's model requests. The free tier bills every request by its full size and
+ * caches nothing, and tool definitions plus tool results are re-sent on every step, so the model
+ * gets fewer tools, shorter definitions and trimmed results. The UI and external MCP clients keep
+ * the full data; only what is sent to the model shrinks. Safety does not move: the server still
+ * enforces diet, allergens and limits, and code still places orders.
+ */
+
+const ALWAYS = ["search_restaurants", "get_menu", "add_to_cart", "update_cart_item", "clear_cart", "set_cart_constraints", "preview_order"];
+/** The turn context already carries the profile, usuals and cart, and cart tools return the cart. */
+const NEVER = ["get_profile", "view_cart", "place_order"];
+const ORDER_TOOLS = ["track_order", "cancel_order"];
+const KNOWN = new Set([...ALWAYS, ...NEVER, ...ORDER_TOOLS, "suggest_dishes"]);
+
+// Latin words use \b; Devanagari has no \b, so those words are matched bare.
+const ORDER_TEXT = /\b(track|cancel|refund|status|kab|kahan|kidhar|late)\b|where('s| is| are) (my|the)|रद्द|कैंसल|कब|कहाँ|कहां|ट्रैक|स्टेटस/i;
+const SUGGEST_TEXT =
+  /\b(suggest|recommend|surprise|hungry|bhook|bhukh|decide|anything|something|bored|sujhao|kya (khau|khaun|khaaun|order|mangau|mangaun))\b|what (should|can|do) (i|we) (eat|have|order)|your choice|kuch (bhi|accha|achha|mast|khane)|सुझ|क्या खा|भूख|रिकमेंड|कुछ/i;
+
+export interface TurnSignals {
+  /** The user has an order that is not delivered or cancelled yet. */
+  hasActiveOrder: boolean;
+  /** The user's newest message. */
+  text: string;
+}
+
+/** The tool names the model gets this turn. Names this file does not know pass through, so new MCP tools are never silently hidden. */
+export function selectModelTools(names: readonly string[], { hasActiveOrder, text }: TurnSignals): string[] {
+  const orderTools = hasActiveOrder || ORDER_TEXT.test(text);
+  return names.filter((name) => {
+    if (NEVER.includes(name)) return false;
+    if (ORDER_TOOLS.includes(name)) return orderTools;
+    if (name === "suggest_dishes") return SUGGEST_TEXT.test(text);
+    return ALWAYS.includes(name) || !KNOWN.has(name);
+  });
+}
+
+const ALLERGEN_LIST = `One or more of: ${ALLERGENS.join(", ")}`;
+
+/** Short model-facing descriptions. Every rule the model acts on stays; marketing and repetition of the instructions go. */
+const DESCRIPTIONS: Record<string, string> = {
+  search_restaurants:
+    "Find dishes and restaurants for this user. Diet and allergens are enforced by the server, so every dish returned is safe. Prices are in rupees; eta_minutes = prep + travel. no_match_reason and alternatives explain empty results. Closed restaurants appear only when searched by name (can_order=false).",
+  get_menu:
+    "A restaurant's dishes that are safe for this user. Hidden dishes conflict with diet or allergens and cannot be ordered. Check can_order. Same-name dishes differ: use the exact dish_id.",
+  add_to_cart:
+    "Add a dish by dish_id. The server refuses unsafe, closed-restaurant or over-limit dishes and returns alternatives. A cart holds one restaurant: another returns CART_RESTAURANT_CONFLICT unless replace_cart=true, only after the user agreed. quantity adds to the cart.",
+  update_cart_item: "Set a cart dish's quantity; 0 removes it. Voids any earlier preview.",
+  clear_cart: "Empty the cart and its order limits.",
+  set_cart_constraints:
+    "Record the user's limits for this order (price, time, diet, allergens). The server enforces them until the order is placed or the cart is cleared. They only add to the profile.",
+  preview_order:
+    "Check the cart and create a single-use confirmation_id tied to this cart. Any cart change voids it. The address is the profile address.",
+  track_order: "Live status of an order (latest by default): timeline, remaining ETA, can_cancel.",
+  cancel_order: "Cancel an order before it is out for delivery. Refund is full before PREPARING, 50% during it. Confirm with the user first.",
+};
+
+/** The few parameter descriptions that carry a rule or a value list the schema cannot express. Others are dropped. */
+const PARAMS: Record<string, string> = {
+  "search_restaurants.query": "Dish, cuisine or restaurant name. Price/time caps written here apply when max_price/max_eta_minutes are unset",
+  "search_restaurants.cuisine": `One of: ${CUISINES.join(", ")}`,
+  "search_restaurants.max_price": "₹ per dish",
+  "search_restaurants.min_spice": "Spicy means 3 or more",
+  "search_restaurants.max_spice": "Mild means 2 or less",
+  "search_restaurants.exclude_allergens": ALLERGEN_LIST,
+  "get_menu.restaurant_id": "Id like R001 from search_restaurants",
+  "add_to_cart.dish_id": "Id like D0001 from search_restaurants or get_menu",
+  "add_to_cart.replace_cart": "Only with the user's agreement",
+  "set_cart_constraints.max_total_inr": "₹",
+  "set_cart_constraints.exclude_allergens": ALLERGEN_LIST,
+};
+
+/** Copies a JSON schema without descriptions, titles and $schema; types, enums, bounds and required lists are untouched. */
+function strip(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(strip);
+  if (node === null || typeof node !== "object") return node;
+  return Object.fromEntries(
+    Object.entries(node)
+      .filter(([key]) => key !== "description" && key !== "title" && key !== "$schema")
+      // `properties` maps user-chosen names to schemas: strip their values, never drop a parameter called "title".
+      .map(([key, value]) => [key, key === "properties" ? Object.fromEntries(Object.entries(value as object).map(([k, v]) => [k, strip(v)])) : strip(value)]),
+  );
+}
+
+function compactSchema(name: string, schema: JSONSchema7): JSONSchema7 {
+  const out = strip(schema) as JSONSchema7;
+  for (const [param, property] of Object.entries(out.properties ?? {})) {
+    const hint = PARAMS[`${name}.${param}`];
+    if (hint && typeof property === "object") property.description = hint;
+  }
+  return out;
+}
+
+/** Dish lists go to the model as rows under one header: the keys are the bulk of a menu. */
+const DISH_FIELDS = ["dish_id", "name", "price_inr", "veg_type", "jain_friendly", "spice_level", "allergens", "rating", "eta_minutes"] as const;
+
+/** Fields the model never needs: duplicates of other fields, text the instructions already carry, or data the UI shows. */
+const DROP = new Set([
+  "_meta", "city", "safety_note", "total_restaurants", "open_hours", "distance_km", "price_from_inr", "min_eta_minutes",
+  "next_step", "expires_in_seconds", "item_count", "version", "line_total_inr", "deliver_to", "placed_at", "timeline",
+]);
+/** Empty lists mean something here ("no results", "no allergens"), so they stay. */
+const KEEP_EMPTY = new Set(["results", "items", "allergens"]);
+const BOILERPLATE_NOTE = /^Some dishes share a name/;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function trim(value: unknown, tool: string, seen: { rows: boolean }): unknown {
+  if (Array.isArray(value)) return value.map((v) => trim(v, tool, seen));
+  if (!isRecord(value)) return value;
+  const isLine = "dish_id" in value;
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (DROP.has(key) || (isLine && key === "prep_minutes")) continue;
+    if (tool === "preview_order" && key === "message_for_user") continue;
+    if ((key === "matching_dishes" || key === "dishes") && Array.isArray(child)) {
+      seen.rows = true;
+      out[key] = child.map((d: Record<string, unknown>) => DISH_FIELDS.map((f) => d[f] ?? null));
+      continue;
+    }
+    const kept = key === "notes" && Array.isArray(child) ? child.filter((n) => !BOILERPLATE_NOTE.test(String(n))) : trim(child, tool, seen);
+    if ((Array.isArray(kept) && kept.length === 0) || (isRecord(kept) && Object.keys(kept).length === 0)) {
+      if (KEEP_EMPTY.has(key)) out[key] = kept;
+      continue;
+    }
+    out[key] = kept;
+  }
+  return out;
+}
+
+interface CallResult {
+  isError?: boolean;
+  structuredContent?: unknown;
+  content?: Array<{ type: string; text?: string }>;
+}
+
+/** The result of one MCP call as data, or undefined when it is not JSON. */
+function dataOf(output: CallResult): unknown {
+  if (isRecord(output.structuredContent)) return output.structuredContent;
+  try {
+    return JSON.parse(output.content?.[0]?.text ?? "");
+  } catch {
+    return undefined;
+  }
+}
+
+/** The compact JSON the model reads for one tool result. Falls back to the full text when the result is not JSON. */
+export function modelView(tool: string, output: unknown): { text: string; isError: boolean } {
+  const result = (isRecord(output) ? output : {}) as CallResult;
+  const isError = result.isError === true;
+  const data = dataOf(result);
+  if (data === undefined) return { text: (result.content ?? []).map((c) => c.text ?? "").join("\n") || JSON.stringify(output ?? null), isError };
+  const seen = { rows: false };
+  const body = trim(data, tool, seen);
+  return { text: JSON.stringify(seen.rows && isRecord(body) ? { dish_fields: DISH_FIELDS, ...body } : body), isError };
+}
+
+/** The tool with a short description, a lean input schema and a compact result for the model. execute is untouched; the UI keeps the full output. */
+export function compactTool<T extends Tool>(name: string, tool: T): T {
+  const description = DESCRIPTIONS[name];
+  const schema = asSchema(tool.inputSchema);
+  return {
+    ...tool,
+    ...(description ? { description, inputSchema: jsonSchema(async () => compactSchema(name, await schema.jsonSchema)) } : {}),
+    toModelOutput: ({ output }: { output: unknown }) => {
+      const { text, isError } = modelView(name, output);
+      return isError ? { type: "error-text", value: text } : { type: "text", value: text };
+    },
+  } as T;
+}
+
+/** compactTool over a whole tool set. */
+export const compactTools = (tools: ToolSet): ToolSet => Object.fromEntries(Object.entries(tools).map(([name, t]) => [name, compactTool(name, t)]));
