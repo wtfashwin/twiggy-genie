@@ -74,7 +74,8 @@ export function ProfileFields({ value, onChange }: { value: ProfileForm; onChang
           })}
         </div>
       </Group>
-      <div className="grid gap-4 sm:grid-cols-3">
+      {/* Two columns, not three: in a narrow card three cut off "Bengaluru" and long area names. Budget wraps to its own row. */}
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="City">
           <Select value={value.city} onChange={(e) => set({ city: e.target.value as City, locality: CITY_CENTRE_ID })}>
             {CITIES.map((c) => (

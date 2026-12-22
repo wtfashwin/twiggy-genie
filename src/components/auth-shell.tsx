@@ -14,7 +14,7 @@ function Logo({ onDark = false }: { onDark?: boolean }) {
     <Link href="/" className="inline-flex min-h-10 items-center gap-2 font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500">
       <span className={`grid size-8 place-items-center rounded-lg ${onDark ? "bg-white text-orange-700" : "bg-orange-600 text-white"}`}>T</span>
       <span>
-        Twiggy <span className={`font-normal ${onDark ? "text-orange-100" : "text-stone-500"}`}>Genie</span>
+        Twiggy <span className={`font-normal ${onDark ? "text-white" : "text-stone-500"}`}>Genie</span>
       </span>
     </Link>
   );
@@ -52,12 +52,13 @@ function ChatMock() {
 export function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle: string; children: ReactNode; footer: ReactNode }) {
   return (
     <main className="flex flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <aside className="hidden flex-col justify-between gap-10 bg-orange-600 p-12 text-white lg:flex">
+      {/* orange-700, not 600: white small text on orange-600 measures 3.6:1, under the 4.5:1 WCAG AA minimum. */}
+      <aside className="hidden flex-col justify-between gap-10 bg-orange-700 p-12 text-white lg:flex">
         <Logo onDark />
         <div className="mx-auto grid w-full max-w-md gap-8">
           <h2 className="text-3xl font-semibold tracking-tight text-balance">Order food by chat. You stay in control.</h2>
           <ChatMock />
-          <ul className="grid gap-2 text-sm text-orange-50">
+          <ul className="grid gap-2 text-sm text-white">
             {PROMISES.map((p) => (
               <li key={p} className="flex gap-2">
                 <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-white" />
