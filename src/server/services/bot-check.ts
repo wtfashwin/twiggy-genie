@@ -1,5 +1,3 @@
-import { checkBotId } from "botid/server";
-
 import { getConfig } from "@/server/config";
 import { DomainError } from "@/server/errors";
 
@@ -7,7 +5,8 @@ import { DomainError } from "@/server/errors";
 export type BotChecker = () => Promise<{ isBot: boolean }>;
 
 // Basic level only: checkBotId() with no Deep Analysis options. Deep Analysis is paid and never used here.
-const vercelChecker: BotChecker = () => checkBotId();
+// Loaded on first use, so Docker and local runs (check off) never load botid/server.
+const vercelChecker: BotChecker = async () => (await import("botid/server")).checkBotId();
 let checker: BotChecker = vercelChecker;
 
 /** Tests only. Call with no argument to restore BotID. */
@@ -24,7 +23,9 @@ export async function assertNotBot(options: { enabled?: boolean; check?: BotChec
   let verdict: { isBot: boolean };
   try {
     verdict = await (options.check ?? checker)();
-  } catch {
+  } catch (error) {
+    // Leave a trace so a broken or unreachable BotID is noticed. Reason only, nothing from the request.
+    console.warn("bot check failed, letting the request through:", error instanceof Error ? error.message : "unknown error");
     // BotID is unreachable. Let the request through: the rate limits still apply, and a BotID outage must not lock people out.
     return;
   }

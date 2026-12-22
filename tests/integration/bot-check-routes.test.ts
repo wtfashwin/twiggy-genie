@@ -82,7 +82,39 @@ describe("bot check on sign-up and login", () => {
     setBotChecker(async () => {
       throw new Error("down");
     });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect((await signup(account())).status).toBe(201);
+    // An outage must leave a trace, with the reason only (no secrets).
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("bot check failed"), "down");
+    warn.mockRestore();
+  });
+
+  it("auto with VERCEL=1 reaches the checker through the routes", async () => {
+    process.env.VERCEL = "1";
+    resetConfig();
+    setBotChecker(async () => ({ isBot: true }));
+    const a = account();
+    expect((await signup(a)).status).toBe(403);
+    expect((await login({ email: a.email, password: a.password })).status).toBe(403);
+  });
+
+  it("is never called from the MCP route", async () => {
+    const tokenRoute = await import("@/app/api/eval/token/route");
+    const issued = await (await tokenRoute.POST(post("/api/eval/token", { diet: "veg", allergens: [], city: "Pune", budget: 500 }))).json();
+    turnOn();
+    const check = vi.fn(async () => ({ isBot: true }));
+    setBotChecker(check);
+    const mcp = await import("@/app/mcp/route");
+    const init = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } };
+    const res = await mcp.POST(
+      new Request(`${BASE}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${issued.token}`, host: "twiggy.test" },
+        body: JSON.stringify(init),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(check).not.toHaveBeenCalled();
   });
 
   it("is never called from the eval token route", async () => {
