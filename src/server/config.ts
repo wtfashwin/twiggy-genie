@@ -205,11 +205,19 @@ function warnIfNotPooled(url: string | undefined): void {
   }
 }
 
+/** Without TRUST_PROXY every caller shares one per-IP bucket, so behind a proxy one client can lock out the rest. */
+function warnIfUnproxied(config: Config): void {
+  if (process.env.NODE_ENV === "production" && !process.env.VERCEL && !config.trustProxy) {
+    console.warn("config: TRUST_PROXY is not 1, so all callers share one per-IP rate-limit bucket. Set TRUST_PROXY=1 behind a reverse proxy.");
+  }
+}
+
 /** The process-wide config, parsed on first use. */
 export function getConfig(): Config {
   if (!cached) {
     cached = loadConfig(process.env);
     warnIfNotPooled(process.env.DATABASE_URL);
+    warnIfUnproxied(cached);
   }
   return cached;
 }

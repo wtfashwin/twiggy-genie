@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 
 import { getConfig } from "@/server/config";
-import { json, MAX_BODY_BYTES, payloadTooLarge, rateLimited } from "@/server/http";
+import { capBody, json, MAX_BODY_BYTES, payloadTooLarge, rateLimited } from "@/server/http";
 import { serveMcp, type McpPrincipal } from "@/server/mcp/handler";
 import { hitRateLimit } from "@/server/services/telemetry";
 import { verifyApiToken } from "@/server/services/tokens";
@@ -42,7 +42,7 @@ async function authenticate(request: Request): Promise<McpPrincipal | undefined>
 
 async function handle(request: Request): Promise<Response> {
   await connection(); // request time only, never prerendered at build
-  // The SDK transport reads the whole body itself, so refuse a declared oversize one before it does.
+  // The SDK transport reads the whole body itself: refuse a declared oversize one here, and count chunked ones below.
   if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
     return withCors(json({ error: payloadTooLarge().toJSON() }, 413));
   }
@@ -50,7 +50,12 @@ async function handle(request: Request): Promise<Response> {
   if (!principal) return withCors(unauthorized());
   const limit = await hitRateLimit(`mcp:${principal.client}`, getConfig().rateLimits.mcpToken);
   if (!limit.allowed) return withCors(rateLimited("Too many requests for this token. Slow down and retry.", limit.retryAfterSeconds));
-  return withCors(await serveMcp(request, principal));
+  const capped = capBody(request);
+  const response = await serveMcp(capped.request, principal).catch((error) => {
+    if (capped.tripped()) return json({ error: payloadTooLarge().toJSON() }, 413);
+    throw error;
+  });
+  return withCors(capped.tripped() ? json({ error: payloadTooLarge().toJSON() }, 413) : response);
 }
 
 export function OPTIONS(): Response {

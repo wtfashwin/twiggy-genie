@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/server", () => ({ connection: async () => {} }));
+vi.mock("@/server/services/tokens", () => ({ verifyApiToken: async () => ({ userId: "u", tokenId: "t" }) }));
+vi.mock("@/server/services/telemetry", () => ({ hitRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }) }));
+vi.mock("@/server/mcp/handler", () => ({
+  // Stands in for the SDK transport: reads the whole body.
+  serveMcp: async (request: Request) => new Response(String((await request.arrayBuffer()).byteLength)),
+}));
 
 import { MAX_BODY_BYTES } from "@/server/http";
 import { OPTIONS, POST } from "@/app/mcp/route";
@@ -11,6 +17,24 @@ describe("/mcp route", () => {
     expect(res.status).toBe(413);
     expect((await res.json()).error.code).toBe("PAYLOAD_TOO_LARGE");
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
+  });
+
+  it("cuts off a chunked body over the cap with 413 and passes a small one through", async () => {
+    const stream = (bytes: number) =>
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new Uint8Array(bytes));
+          c.close();
+        },
+      });
+    const post = (bytes: number) =>
+      POST(new Request("http://x/mcp", { method: "POST", headers: { authorization: "Bearer tw_x" }, body: stream(bytes), duplex: "half" } as RequestInit));
+    const big = await post(MAX_BODY_BYTES + 1);
+    expect(big.status).toBe(413);
+    expect((await big.json()).error.code).toBe("PAYLOAD_TOO_LARGE");
+    expect(big.headers.get("access-control-allow-origin")).toBe("*");
+    const small = await post(10);
+    expect(await small.text()).toBe("10");
   });
 
   it("exposes retry-after to browsers", () => {

@@ -108,5 +108,22 @@ describe("config", () => {
       expect(warnings("postgres://u:secret@ep-a.neon.tech/db")).toBe(1);
       expect(warnings("postgres://u:secret@ep-a-pooler.neon.tech/db")).toBe(0);
     });
+
+    it("warns once in production when no proxy setting makes per-IP buckets distinct", () => {
+      const count = (env: Record<string, string>) => {
+        vi.stubEnv("NODE_ENV", "production");
+        for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+        resetConfig();
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        getConfig();
+        getConfig();
+        const calls = warn.mock.calls.filter(([m]) => String(m).includes("TRUST_PROXY")).length;
+        warn.mockRestore();
+        vi.unstubAllEnvs();
+        return calls;
+      };
+      expect(count({ VERCEL: "", TRUST_PROXY: "0" })).toBe(1);
+      expect(count({ VERCEL: "", TRUST_PROXY: "1" })).toBe(0);
+    });
   });
 });

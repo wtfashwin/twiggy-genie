@@ -44,6 +44,24 @@ export function payloadTooLarge(): DomainError {
   return new DomainError("PAYLOAD_TOO_LARGE", "The request body is too large. The limit is 1 MiB.");
 }
 
+/** The request with its body counted as it streams; `tripped()` says the cap cut it off. For readers we do not control. */
+export function capBody(request: Request): { request: Request; tripped: () => boolean } {
+  let size = 0;
+  let over = false;
+  if (!request.body) return { request, tripped: () => false };
+  const body = request.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        size += chunk.byteLength;
+        if (size <= MAX_BODY_BYTES) return controller.enqueue(chunk);
+        over = true;
+        controller.error(payloadTooLarge());
+      },
+    }),
+  );
+  return { request: new Request(request, { body, duplex: "half" } as RequestInit), tripped: () => over };
+}
+
 /** Parses a JSON body of at most MAX_BODY_BYTES; a chunked body is counted as it streams in. */
 export async function readJson(request: Request): Promise<unknown> {
   if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) throw payloadTooLarge();
