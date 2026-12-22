@@ -76,12 +76,23 @@ Settings go in `.env.local`. [`.env.example`](../.env.example) lists every one w
 |---|---|
 | `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` | Any one enables Genie. |
 | `MODEL_ID` | `provider:model`, e.g. `openrouter:anthropic/claude-haiku-5.5` or `groq:openai/gpt-oss-120b`. |
+| `GENIE_FALLBACK_MODELS` | Comma-separated `provider:model` ids tried in order when the default model's daily quota is gone (default none). A client that names a model in the chat body is pinned to it: no fallback. |
 | `DATABASE_URL` | Postgres (Neon's pooled URL in production). Unset locally means PGlite. |
 | `EVAL_RUNNER_KEY` | Lets test users from `/api/eval/token` use Genie's LLM. Required in production. At least 16 characters. |
 | `CRON_SECRET` | Authorises the daily cleanup job. At least 16 characters. |
 | `HIGH_VALUE_THRESHOLD_INR`, `CONFIRMATION_TTL_SECONDS` | Second-confirmation threshold (default 2000) and preview lifetime (default 600). |
 | `SIM_SECONDS_PER_MINUTE` | Simulator speed. Default 6: a 40-minute delivery takes 4 real minutes. |
 | `RATE_LIMIT_*` | Per IP, user and token limits as `count/window`, e.g. `240/1m`. |
+
+## Model quota
+
+Each model request goes to the first model in `[MODEL_ID, ...GENIE_FALLBACK_MODELS]` not known to be out of quota. A daily 429 (`retry-after` over 60 s, or a message naming a daily limit) sends the same request to the next model, so no tool runs twice. A short 429 is retried on the same model by the SDK. Quota state is a per-instance hint, not stored.
+
+When every allowed model is out before a turn starts, `POST /api/chat` answers HTTP 429 with the JSON error code `LLM_QUOTA_EXHAUSTED` and a `Retry-After` header. If the quota runs out mid-turn, the turn ends with one reply ("Genie's free model quota is used up for now...") and metadata `errorCode` and `retryAfterSeconds`.
+
+Turn metadata (`message-metadata` chunk): `modelId`, `path` (`gate` or `model`), `steps`, `inputTokens`, `outputTokens`, `cachedInputTokens`, `costUsd`, `requestsLeft` (Groq's `x-ratelimit-remaining-requests`), `errorCode`, `retryAfterSeconds`.
+
+After a successful `preview_order`, code writes the reply from the tool's `message_for_user` and skips the model's last request. The model writes it instead when the user's message has non-Latin letters or the profile has untracked allergens. Hinglish (Hindi in Latin letters) gets the English summary.
 
 ## Operations
 

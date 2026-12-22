@@ -125,6 +125,21 @@ describe("Genie quota", () => {
     expect(metadata).toMatchObject({ errorCode: "LLM_QUOTA_EXHAUSTED", steps: 1 });
   });
 
+  it("keeps a non-quota error as an error part even when every model is out of quota", async () => {
+    const a = scripted("a", [[{ type: "error", error: new Error("boom") }]], { "x-ratelimit-remaining-requests": "0" });
+    const { chunks, text } = await turn(userId, chainModels([a.slot]));
+    expect(chunks.some((c) => c.type === "error")).toBe(true);
+    expect(text).not.toContain("quota is used up");
+  });
+
+  it("fails over on a daily 429 worded 'daily' with a short retry-after", async () => {
+    const a = scripted("a", [quota429({ "retry-after": "5" }, "Daily limit reached")]);
+    const b = scripted("b", [say("Hi.")]);
+    const { text } = await turn(userId, chainModels([a.slot, b.slot]));
+    expect(text).toBe("Hi.");
+    expect(a.calls).toHaveLength(1);
+  });
+
   it("reads requests left from the headers, and skips a model with none left", async () => {
     const a = scripted("a", [say("One.")], { "x-ratelimit-remaining-requests": "0", "x-ratelimit-reset-requests": "2m30s" });
     const b = scripted("b", [say("Two.")], { "x-ratelimit-remaining-requests": "41" });

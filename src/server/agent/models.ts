@@ -59,7 +59,7 @@ export function isModelId(id: string): boolean {
   return sep > 0 && PROVIDERS.includes(id.slice(0, sep) as Provider) && sep < id.length - 1;
 }
 
-const DAILY_LIMIT_FALLBACK_SECONDS = 3_600;
+export const DAILY_LIMIT_FALLBACK_SECONDS = 3_600;
 const SDK_MAX_WAIT_SECONDS = 60;
 
 // Per server instance and only a hint: a cold instance learns the same from its first 429.
@@ -83,7 +83,7 @@ function dailyQuotaWait(error: unknown): number | undefined {
   if (!APICallError.isInstance(error) || error.statusCode !== 429) return undefined;
   const retryAfter = Number.parseFloat(error.responseHeaders?.["retry-after"] ?? "");
   if (retryAfter > SDK_MAX_WAIT_SECONDS) return retryAfter;
-  return /per day|\b[RT]PD\b/i.test(error.message) ? DAILY_LIMIT_FALLBACK_SECONDS : undefined;
+  return /per day|daily|\b[RT]PD\b/i.test(error.message) ? DAILY_LIMIT_FALLBACK_SECONDS : undefined;
 }
 
 type ModelV4 = Parameters<NonNullable<LanguageModelMiddleware["wrapStream"]>>[0]["model"];

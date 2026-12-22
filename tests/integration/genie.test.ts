@@ -289,6 +289,15 @@ describe("Genie preview shortcut", () => {
     expect(text).toBe("तैयार है, पुष्टि करें?");
   });
 
+  it("lets the model warn about untracked allergens instead of stopping early", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["mushroom"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const { model, calls } = scripted([callTool("add_to_cart", { dish_id: dish.id }), callTool("preview_order", {}), say("Note: I cannot filter mushrooms.")]);
+    const { text } = await turn(userId, [user("something nice")], model);
+    expect(calls).toHaveLength(3);
+    expect(text).toBe("Note: I cannot filter mushrooms.");
+  });
+
   it("does not stop early when preview_order fails", async () => {
     const { userId } = await newUser({ diet: "veg", city: "Bengaluru" });
     const { model, calls } = scripted([callTool("preview_order", {}), say("Your cart is empty.")]);

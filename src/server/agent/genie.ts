@@ -21,7 +21,7 @@ import { viewCart } from "@/server/services/cart";
 import { getProfileView } from "@/server/services/orders";
 
 import { isAffirmation } from "./affirm";
-import { requestsLeft, resolveChain, type ResolvedModel } from "./models";
+import { DAILY_LIMIT_FALLBACK_SECONDS, requestsLeft, resolveChain, type ResolvedModel } from "./models";
 import { CONTEXT_TAG, genieInstructions, turnContext } from "./policy";
 import { awaitsYesFor, clarificationsUsed, lastUserText, loadPendingPreview, type PendingPreview } from "./state";
 
@@ -284,7 +284,8 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         modelMessages[newest] = { ...newestMessage, content: [{ type: "text", text: `<${CONTEXT_TAG}>\n${context}\n</${CONTEXT_TAG}>` }, ...content] };
       }
       // A successful preview ends the loop: code writes the reply, unless the user's language needs the model.
-      const appWritesReply = !NON_LATIN_LETTER.test(lastUserText(messages));
+      // Untracked allergens need the model's warning, which the app-written summary lacks.
+      const appWritesReply = !NON_LATIN_LETTER.test(lastUserText(messages)) && profile.untracked_allergens.length === 0;
       const result = streamText({
         model: model.model,
         instructions: genieInstructions(rules.highValueThresholdInr),
@@ -297,11 +298,25 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
       });
       // The outer stream owns start/finish, so per-turn stats can ride along as message metadata.
       // Written chunk by chunk, not merged, so code's reply is guaranteed to follow the last tool output.
-      const reader = toUIMessageStream({ stream: result.stream, sendStart: false, sendFinish: false, sendReasoning: false }).getReader();
+      let quotaError = false;
+      const reader = toUIMessageStream({
+        stream: result.stream,
+        sendStart: false,
+        sendFinish: false,
+        sendReasoning: false,
+        // Only the chain's own quota error gets the quota reply; any other error stays an error part.
+        onError: (error) => {
+          quotaError = error instanceof DomainError && error.code === "LLM_QUOTA_EXHAUSTED";
+          return error instanceof Error ? error.message : String(error);
+        },
+      }).getReader();
       let exhaustedFor: number | undefined;
       for (let r = await reader.read(); !r.done; r = await reader.read()) {
         // A quota error becomes one clear reply below, not an error part.
-        if (r.value.type === "error" && (exhaustedFor ??= model.chain?.exhaustedFor()) !== undefined) continue;
+        if (r.value.type === "error" && quotaError) {
+          exhaustedFor = model.chain?.exhaustedFor() ?? DAILY_LIMIT_FALLBACK_SECONDS;
+          continue;
+        }
         writer.write(r.value);
       }
       if (exhaustedFor !== undefined) {
