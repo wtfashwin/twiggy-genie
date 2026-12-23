@@ -32,6 +32,10 @@ describe("normalizeAllergens", () => {
     expect(r.unknown).toEqual([]);
   });
 
+  it("keeps a leading free in an untracked name", () => {
+    expect(normalizeAllergens(["free range egg"]).unknown).toEqual(["free range egg"]);
+  });
+
   it("still reports a word it cannot map", () => {
     expect(normalizeAllergens(["Sesame"])).toEqual({ known: [], unknown: ["sesame"] });
   });

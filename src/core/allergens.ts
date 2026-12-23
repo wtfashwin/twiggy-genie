@@ -90,7 +90,8 @@ function clean(word: string): string {
     .toLowerCase()
     .replace(/[-\s]+/g, " ")
     .replace(/[^a-z_ ]/g, "")
-    .replace(/\b(?:allergy|allergic|intolerant|intolerance|free)\b/g, "")
+    .replace(/\b(?:allergy|allergic|intolerant|intolerance)\b/g, "")
+    .replace(/\bfree$/, "")
     .replace(/\s+/g, " ")
     .trim();
 }
