@@ -54,3 +54,15 @@ Intent 5 expects Twiggy to ask a second time, because the total is above ₹2,00
 
 - Cause: the route copied the request with `new Request(request, …)`. On the Next runtime the request is a `NextRequest`, and the copy threw `Cannot read private member #state`. The unit tests build plain requests and Genie calls the MCP handler in process, so neither saw it.
 - Change (`570132b`): the route rebuilds the request from its URL, method, headers and body. CI now builds the app, starts it and runs `pnpm smoke` against it.
+
+## Production speed after M2 (2026-12-23)
+
+Commit `ec423bd`, production https://twig-brown.vercel.app. Method: 22 `search_restaurants` calls (8 argument sets in turn) and 22 `get_menu` calls (8 restaurants from the search results) over MCP with one eval token, no LLM. The first 2 calls of each tool were warm-up and not recorded, so each figure rests on 20 calls. Time is the client's wall time per call. The client was in India; the request was served from the `bom1` edge to the `sin1` region (`x-vercel-id`). The health row is 5 `GET /api/health` calls; the first took 602 ms (new connection) and the other four 104 to 111 ms. Percentiles use the nearest-rank rule, so with 20 calls p95 is the 19th value.
+
+| Call | Before (`af9f3cf`) p50 / p95 / max, ms | After (`ec423bd`) p50 / p95 / max, ms |
+|---|---|---|
+| `search_restaurants` | 128 / 164 / 227 | 129 / 223 / 230 |
+| `get_menu` | 125 / 157 / 181 | 121 / 180 / 206 |
+| `/api/health` round trip | 107 | 107 (p50 of 5; the first sample, 602 ms, is the cold connection) |
+
+The typical call is as fast as before, and the 20 to 60 ms gap to the health round trip is the server's work. The slower p95 rests on 2 slow calls out of 20, so it is not yet a trend.
