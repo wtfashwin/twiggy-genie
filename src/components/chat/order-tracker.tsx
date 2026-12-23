@@ -39,11 +39,49 @@ export function useOrderStream(orderId: string): { view?: OrderView; problem?: s
   return { view, problem };
 }
 
+/**
+ * The quote, the expected arrival and the demo pace, all from fields the order view already has.
+ * Real seconds per simulated minute = (expected - placed) / quote. Nothing for a cancelled order,
+ * or when the view carries no expected time (nothing is guessed).
+ */
+export function etaFacts(view: OrderView): { quoteMinutes: number; expectedAt: string; secondsPerMinute: number } | undefined {
+  if (view.status === "CANCELLED" || !view.expected_delivery_at || view.eta_minutes <= 0) return undefined;
+  const realSeconds = (Date.parse(view.expected_delivery_at) - Date.parse(view.placed_at)) / 1000;
+  if (!Number.isFinite(realSeconds) || realSeconds <= 0) return undefined;
+  const secondsPerMinute = Math.round((realSeconds / view.eta_minutes) * 100) / 100;
+  return { quoteMinutes: view.eta_minutes, expectedAt: view.expected_delivery_at, secondsPerMinute };
+}
+
+const timeOnly = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
 export function OrderTracker({ orderId, compact = false }: { orderId: string; compact?: boolean }) {
   const { view, problem } = useOrderStream(orderId);
   const [cancelling, setCancelling] = useState(false);
   const [note, setNote] = useState<string>();
   if (!view) return <Card className="px-4 py-3 text-base text-stone-500">{problem ?? `Connecting to order ${orderId}…`}</Card>;
+  return (
+    <OrderTrackerView
+      view={view}
+      compact={compact}
+      problem={note ?? problem}
+      cancelling={cancelling}
+      onCancel={async () => {
+        setCancelling(true);
+        try {
+          await api(`/api/orders/${orderId}/cancel`, { method: "POST", body: { reason: "Cancelled from the order card" } });
+          setNote(undefined);
+        } catch (error) {
+          setNote(error instanceof Error ? error.message : "Could not cancel");
+        } finally {
+          setCancelling(false);
+        }
+      }}
+    />
+  );
+}
+
+export function OrderTrackerView({ view, compact = false, problem, cancelling = false, onCancel }: { view: OrderView; compact?: boolean; problem?: string; cancelling?: boolean; onCancel?: () => void }) {
+  const facts = etaFacts(view);
   const reached = new Set(view.timeline.map((t) => t.status));
   const cancelled = view.status === "CANCELLED";
   return (
@@ -71,28 +109,28 @@ export function OrderTracker({ orderId, compact = false }: { orderId: string; co
             : view.status === "DELIVERED"
               ? "Delivered. Enjoy your meal!"
               : `About ${view.eta_remaining_minutes} min to go`}
-          {(note ?? problem) && <span className="ml-2 text-red-700">{note ?? problem}</span>}
+          {problem && (
+            <span role="alert" className="ml-2 text-red-700">
+              {problem}
+            </span>
+          )}
         </span>
         {view.can_cancel && (
           <Button
             size="sm"
             variant="danger"
             disabled={cancelling}
-            onClick={async () => {
-              setCancelling(true);
-              try {
-                await api(`/api/orders/${orderId}/cancel`, { method: "POST", body: { reason: "Cancelled from the order card" } });
-              } catch (error) {
-                setNote(error instanceof Error ? error.message : "Could not cancel");
-              } finally {
-                setCancelling(false);
-              }
-            }}
+            onClick={onCancel}
           >
             Cancel{view.refund_if_cancelled_now_inr < view.total_inr ? ` (refund ${inr(view.refund_if_cancelled_now_inr)})` : ""}
           </Button>
         )}
       </div>
+      {facts && view.status !== "DELIVERED" && (
+        <p className="border-t border-stone-100 px-4 py-2.5 text-base text-stone-600">
+          Quoted {facts.quoteMinutes} min. Arrives about {timeOnly(facts.expectedAt)}. This demo runs faster than real time: 1 minute here lasts {facts.secondsPerMinute} seconds.
+        </p>
+      )}
     </Card>
   );
 }
