@@ -285,6 +285,13 @@ describe("guardrails hold for any client", () => {
     expect((await expectOk<CartView>(client, "view_cart", {})).within_budget).toBe(false);
   });
 
+  it("treats a blank order_id as no order id", async () => {
+    const client = await user({ diet: "nonveg" });
+    const preview = await previewed(client, dishIn("Bengaluru", () => true));
+    const placed = await expectOk<PlaceResult>(client, "place_order", { confirmation_id: preview.confirmation_id });
+    expect((await expectOk<{ order_id: string }>(client, "track_order", { order_id: "  " })).order_id).toBe(placed.order_id);
+  });
+
   it("keeps one restaurant per cart unless the user agrees to replace it", async () => {
     const client = await user({ diet: "nonveg" });
     const a = dishIn("Bengaluru", () => true);

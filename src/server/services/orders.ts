@@ -51,10 +51,11 @@ function notFound(orderId?: string): DomainError {
 /** This user's order by id, or their latest order. Another user's order is "not found". */
 export async function findOrder(userId: string, orderId?: string): Promise<OrderRow> {
   const db = await getDb();
-  const [order] = orderId
-    ? await db.select().from(orders).where(and(eq(orders.id, orderId.trim()), eq(orders.userId, userId)))
+  const id = orderId?.trim();
+  const [order] = id
+    ? await db.select().from(orders).where(and(eq(orders.id, id), eq(orders.userId, userId)))
     : await db.select().from(orders).where(eq(orders.userId, userId)).orderBy(desc(orders.placedAt)).limit(1);
-  if (!order) throw notFound(orderId);
+  if (!order) throw notFound(id);
   return order;
 }
 
