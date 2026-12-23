@@ -5,7 +5,9 @@ import { useEffect, useState } from "react";
 import type { CartView } from "@/core/schemas";
 
 import { api } from "../api";
-import { Badge, Button, Card, inr } from "../ui";
+import { Badge, Button, Card, cn, inr } from "../ui";
+
+const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700";
 
 // Inlined at build time. Default 5 seconds.
 const POLL_MS = Math.max(1, Number(process.env.NEXT_PUBLIC_CART_POLL_SECONDS) || 5) * 1000;
@@ -17,6 +19,7 @@ const POLL_MS = Math.max(1, Number(process.env.NEXT_PUBLIC_CART_POLL_SECONDS) ||
 export function CartPanel({ refreshKey }: { refreshKey: string }) {
   const [cart, setCart] = useState<CartView>();
   const [tick, setTick] = useState(0);
+  const [problem, setProblem] = useState<string>();
   useEffect(() => {
     // One request at a time: the next poll starts after the last one ends, so a slow server
     // never piles up requests, and a request that hangs is cut off after three intervals so the
@@ -35,27 +38,49 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
     };
   }, [refreshKey, tick]);
 
-  const change = async (dishId: string, quantity: number) => {
-    setCart(await api<CartView>(`/api/cart/items/${dishId}`, { method: "PATCH", body: { quantity } }));
+  // A failed change leaves the cart as it was and says what to do; the next success clears the message.
+  const run = async (request: () => Promise<CartView>) => {
+    try {
+      setCart(await request());
+      setProblem(undefined);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "That did not go through. Check your connection and try again.");
+    }
   };
 
+  return (
+    <CartPanelView
+      cart={cart}
+      problem={problem}
+      onChange={(dishId, quantity) => run(() => api<CartView>(`/api/cart/items/${dishId}`, { method: "PATCH", body: { quantity } }))}
+      onClear={() => run(() => api<CartView>("/api/cart", { method: "DELETE" }))}
+      onRefresh={() => setTick((t) => t + 1)}
+    />
+  );
+}
+
+/** What the cart looks like for one cart value. Pure, so it can be checked without a browser. */
+export function CartPanelView({ cart, problem, onChange, onClear, onRefresh }: { cart?: CartView; problem?: string; onChange: (dishId: string, quantity: number) => void; onClear: () => void; onRefresh: () => void }) {
   return (
     <Card className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-stone-100 px-4 py-2.5">
         <h2 className="text-base font-medium">Your cart</h2>
         {cart && cart.items.length > 0 && (
-          <button className="inline-flex min-h-11 items-center text-base text-stone-600 hover:text-stone-800" onClick={async () => setCart(await api<CartView>("/api/cart", { method: "DELETE" }))}>
+          <button className={cn("inline-flex min-h-11 items-center rounded-md px-2 text-base text-stone-700 hover:text-stone-900", FOCUS)} onClick={onClear}>
             Clear
           </button>
         )}
       </div>
       {!cart ? (
-        <p className="px-4 py-6 text-base text-stone-600">Loading…</p>
+        <p role="status" className="px-4 py-6 text-base text-stone-600">Loading your cart…</p>
       ) : cart.items.length === 0 ? (
-        <p className="px-4 py-6 text-base text-stone-500">Empty. Ask Genie for something to eat.</p>
+        <p className="px-4 py-6 text-base text-stone-600">Your cart is empty. Ask Genie for something to eat.</p>
       ) : (
         <>
-          <div className="px-4 pt-3 text-base font-medium text-stone-800">{cart.restaurant?.name}</div>
+          <div className="flex flex-wrap items-center gap-2 px-4 pt-3 text-base font-medium text-stone-800">
+            {cart.restaurant?.name}
+            {cart.restaurant && !cart.restaurant.can_order && <Badge tone="red">{cart.restaurant.is_open ? "Does not deliver to you" : "Closed now"}</Badge>}
+          </div>
           <ul className="divide-y divide-stone-100 px-4 text-base">
             {cart.items.map((item) => (
               <li key={item.dish_id} className="flex items-center gap-2 py-2">
@@ -66,11 +91,11 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
                   </span>
                 </span>
                 <span className="flex items-center rounded-md border border-stone-500">
-                  <button aria-label={`One less ${item.name}`} className="size-11 text-stone-600 hover:bg-stone-50" onClick={() => change(item.dish_id, item.qty - 1)}>
+                  <button aria-label={`One less ${item.name}`} className={cn("size-11 rounded-md text-stone-700 hover:bg-stone-50", FOCUS)} onClick={() => onChange(item.dish_id, item.qty - 1)}>
                     −
                   </button>
-                  <span className="tabular w-8 text-center text-base">{item.qty}</span>
-                  <button aria-label={`One more ${item.name}`} className="size-11 text-stone-600 hover:bg-stone-50" onClick={() => change(item.dish_id, item.qty + 1)}>
+                  <span aria-label={`${item.qty} in cart`} className="tabular w-8 text-center text-base">{item.qty}</span>
+                  <button aria-label={`One more ${item.name}`} className={cn("size-11 rounded-md text-stone-700 hover:bg-stone-50", FOCUS)} onClick={() => onChange(item.dish_id, item.qty + 1)}>
                     +
                   </button>
                 </span>
@@ -102,8 +127,13 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
           </div>
         </>
       )}
+      {problem && (
+        <p role="alert" className="border-t border-stone-100 px-4 py-2 text-base text-red-700">
+          {problem}
+        </p>
+      )}
       <div className="border-t border-stone-100 px-4 py-2 text-base text-stone-600">
-        <Button variant="ghost" size="sm" className="px-2" onClick={() => setTick((t) => t + 1)}>
+        <Button variant="ghost" size="sm" className="px-2" onClick={onRefresh}>
           Refresh
         </Button>
         Updates from other AI clients appear here.

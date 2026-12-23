@@ -14,10 +14,9 @@ export function PreviewCard({ preview, active, onConfirm, onEdit }: { preview: P
       <ul className="divide-y divide-stone-100 px-4 text-base">
         {preview.items.map((item) => (
           <li key={item.dish_id} className="flex items-baseline gap-3 py-2">
-            <span className="tabular w-8 shrink-0 text-stone-500">{item.qty}×</span>
+            <span className="tabular w-8 shrink-0 text-stone-600">{item.qty}×</span>
             <span className="flex-1">
               {item.name}
-              <span className="ml-2 text-base text-stone-600">{item.dish_id}</span>
             </span>
             <span className="tabular text-stone-700">{inr(item.line_total_inr)}</span>
           </li>
@@ -28,9 +27,9 @@ export function PreviewCard({ preview, active, onConfirm, onEdit }: { preview: P
           <span>Total</span>
           <span className="tabular">{inr(preview.total_inr)}</span>
         </div>
-        <div className="flex justify-between">
+        <div className="flex justify-between gap-4">
           <span>Arrives in</span>
-          <span className="tabular">
+          <span className="tabular text-right">
             ~{preview.eta.total_minutes} min ({preview.eta.prep_minutes} prep + {preview.eta.travel_minutes} travel, {preview.eta.distance_km} km)
           </span>
         </div>
@@ -39,7 +38,7 @@ export function PreviewCard({ preview, active, onConfirm, onEdit }: { preview: P
           <span className="text-right">{preview.deliver_to.label}</span>
         </div>
         {preview.warnings.map((w) => (
-          <p key={w} className="mt-1 rounded-md bg-amber-50 px-2 py-1 text-amber-800">
+          <p key={w} className="mt-1 rounded-md bg-amber-50 px-2 py-1 text-base text-amber-800">
             {w}
           </p>
         ))}
