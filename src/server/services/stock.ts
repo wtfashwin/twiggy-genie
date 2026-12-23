@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { getDb, type Executor } from "@/server/db/client";
 import { soldOutDishes } from "@/server/db/schema";
@@ -7,12 +7,12 @@ import { DomainError } from "@/server/errors";
 import { getCatalogue } from "./catalogue";
 
 /**
- * Which of these dishes are sold out, in one query. Stock lives only in the database, never in the catalogue
+ * Which of these dishes are sold out, in one query with the ids as one array parameter (`= any($1)`), however many there are. Stock lives only in the database, never in the catalogue
  * cache, because it changes while the server runs and an order must see the latest state.
  */
 export async function soldOutAmong(ex: Executor, dishIds: readonly string[]): Promise<Set<string>> {
   if (dishIds.length === 0) return new Set();
-  const rows = await ex.select({ dishId: soldOutDishes.dishId }).from(soldOutDishes).where(inArray(soldOutDishes.dishId, [...dishIds]));
+  const rows = await ex.select({ dishId: soldOutDishes.dishId }).from(soldOutDishes).where(sql`${soldOutDishes.dishId} = any(${sql.param([...dishIds])})`);
   return new Set(rows.map((r) => r.dishId));
 }
 

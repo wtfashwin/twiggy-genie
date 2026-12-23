@@ -1,7 +1,8 @@
 import type { Client } from "@modelcontextprotocol/client";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { getConfig } from "@/server/config";
+import { getDb } from "@/server/db/client";
 
 import { connect, expectError, expectOk, mintToken, setupDb } from "./helpers";
 
@@ -181,5 +182,21 @@ describe("M2 quantity limit", () => {
     const body = (await res.json()) as { error: { code: string; message: string } };
     expect(body.error.code).toBe("QUANTITY_LIMIT");
     expect(body.error.message).toContain(String(limit));
+  });
+});
+
+describe("M2 stock lookup", () => {
+  it("stock lookup binds one array, not one parameter per dish", async () => {
+    const db = (await getDb()) as unknown as { $client: { query: (...a: unknown[]) => Promise<unknown> } };
+    const query = vi.spyOn(db.$client, "query");
+    await expectOk(mcp, "search_restaurants", { limit: 20 });
+    // Both drivers get (sql or { text }, values).
+    const reads = query.mock.calls.filter(([q]) => (typeof q === "string" ? q : ((q as { text?: string })?.text ?? "")).includes("sold_out_dishes"));
+    query.mockRestore();
+    expect(reads).toHaveLength(1);
+    const values = (reads[0] as [unknown, unknown[]])[1];
+    expect(values).toHaveLength(1);
+    expect(Array.isArray(values[0])).toBe(true);
+    expect((values[0] as unknown[]).length).toBeGreaterThan(100);
   });
 });
