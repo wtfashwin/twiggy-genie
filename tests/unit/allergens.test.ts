@@ -72,6 +72,9 @@ describe("normalizeAllergens", () => {
     "I cannot eat sesame",
     "i m allergic to sesame",
     "allergic to nuts and also sesame",
+    "severe sesame allergy",
+    "sesame please",
+    "sesame as I am allergic",
   ])("stores the untracked sesame in %s as a name a dish can match", (phrase) => {
     const { unknown } = normalizeAllergens([phrase]);
     expect(unknown).toEqual(["sesame"]);

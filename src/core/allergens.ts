@@ -115,7 +115,7 @@ function clean(entry: string): string {
 
 /** Words around an allergen that name nothing themselves ("I am very allergic to milk", "no nuts"). */
 const FILLER = new Set(
-  "a all allergic allergies allergy also am an any avoid cannot cant dont eat especially have i im intolerance intolerant m mainly mostly my no non not of really severely the to very without".split(" "),
+  "a all allergic allergies allergy also am an any as avoid bad because cannot cant dont eat especially from get have i im intolerance intolerant m mainly mild mostly my no non not of please really serious severe severely strong the to very without".split(" "),
 );
 
 /** Allergen words map to what they name; each run of other words is one untracked name ("peanuts sesame" is peanut plus "sesame"). */
