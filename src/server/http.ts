@@ -65,8 +65,11 @@ export function capBody(request: Request): { request: Request; tripped: () => bo
   return { request: new Request(request.url, init as RequestInit), tripped: () => over };
 }
 
-/** Parses a JSON body of at most MAX_BODY_BYTES; a chunked body is counted as it streams in. */
-export async function readJson(request: Request): Promise<unknown> {
+/**
+ * Parses a JSON body of at most MAX_BODY_BYTES; a chunked body is counted as it streams in.
+ * A zero-byte body is an error unless the caller passes `whenEmpty`.
+ */
+export async function readJson(request: Request, whenEmpty?: unknown): Promise<unknown> {
   if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) throw payloadTooLarge();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
@@ -81,6 +84,7 @@ export async function readJson(request: Request): Promise<unknown> {
       chunks.push(r.value);
     }
   }
+  if (size === 0 && whenEmpty !== undefined) return whenEmpty;
   try {
     return JSON.parse(await new Blob(chunks).text());
   } catch {

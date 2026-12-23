@@ -316,5 +316,8 @@ describe("cancel and refund", () => {
 
     const second = await place();
     expect((await cancel.POST(withBody(second, '{"reason":"changed my mind"}'), params({ id: second }))).status).toBe(200);
+
+    const third = await place();
+    expect((await cancel.POST(withBody(third, ""), params({ id: third }))).status).toBe(200);
   });
 });
