@@ -72,11 +72,14 @@ function previewOnScreen(messages: readonly UIMessage[]): UIMessage | undefined 
   return messages.findLast((m) => m.role === "assistant" && !refusedSwap(m));
 }
 
-/** True when the message ends on another question of the model's (an ask_user call, or text ending in "?"), so a "yes" answers that, not the summary above it. */
+/**
+ * True when the message ends on an ask_user call, so a "yes" answers that question, not the summary above it. A question in
+ * text after the summary is the model's own confirmation question (rule 4 asks for it when the app does not write the reply),
+ * so it keeps the gate.
+ */
 function endsOnOtherQuestion(message: UIMessage): boolean {
-  const end = message.parts.at(-1) as { type: string; text?: string; toolName?: string } | undefined;
-  if (!end) return false;
-  return end.type === "text" ? Boolean(end.text?.trimEnd().endsWith("?")) : end.type === "tool-ask_user" || (end.type === "dynamic-tool" && end.toolName === "ask_user");
+  const end = message.parts.at(-1) as { type: string; toolName?: string } | undefined;
+  return end?.type === "tool-ask_user" || (end?.type === "dynamic-tool" && end.toolName === "ask_user");
 }
 
 /** True when the latest assistant message showed this preview, or asked to re-confirm it, so a "yes" answers it. */

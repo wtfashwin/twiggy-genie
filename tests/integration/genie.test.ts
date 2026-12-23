@@ -179,16 +179,12 @@ describe("Genie agent", () => {
     await expectError(client, "track_order");
   });
 
-  it.each([{ ending: "a question in text" }, { ending: "an ask_user call" }])("sends a yes to the model when the message on screen ends on $ending after the preview", async ({ ending }) => {
+  it("sends a yes to the model when the message on screen ends on an ask_user call after the preview", async () => {
     const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
     await expectOk(client, "add_to_cart", { dish_id: (await safeDish(100, 400)).id });
     const preview = await expectOk(client, "preview_order");
     const shown = previewMessage(preview);
-    shown.parts.push(
-      ending === "an ask_user call"
-        ? ({ type: "dynamic-tool", toolName: "ask_user", toolCallId: "ask-1", state: "output-available", input: {}, output: { content: [], isError: false } } as UIMessage["parts"][number])
-        : { type: "text", text: "Want a lassi too?" },
-    );
+    shown.parts.push({ type: "dynamic-tool", toolName: "ask_user", toolCallId: "ask-1", state: "output-available", input: {}, output: { content: [], isError: false } } as UIMessage["parts"][number]);
     const { model, calls } = scripted([say("Adding a lassi.")]);
     await turn(userId, [user("paneer"), shown, user("yes")], model);
     expect(calls).toHaveLength(1);
@@ -520,6 +516,18 @@ describe("Genie preview shortcut", () => {
     const { text } = await turn(userId, [user("पनीर मँगाओ")], model);
     expect(calls).toHaveLength(3);
     expect(text).toBe("तैयार है, पुष्टि करें?");
+  });
+
+  it("places on a yes to the confirmation question the model wrote after the preview", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const { model } = scripted([callTool("add_to_cart", { dish_id: dish.id }), callTool("preview_order", {}), say("तैयार है, पुष्टि करें?")]);
+    const first = await turn(userId, [user("पनीर मँगाओ")], model);
+    const next = scripted([]);
+    const second = await turn(userId, [user("पनीर मँगाओ"), first.message, user("yes")], next.model);
+    expect(next.calls).toHaveLength(0);
+    expect(second.text).toContain("Order placed");
+    expect((await expectOk<{ order_id: string }>(client, "track_order")).order_id).toBeTruthy();
   });
 
   it("lets the model warn about untracked allergens instead of stopping early", async () => {
