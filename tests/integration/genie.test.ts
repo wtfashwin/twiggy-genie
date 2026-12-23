@@ -598,6 +598,21 @@ describe("Genie automatic preview", () => {
     expect(totals.at(-1)?.total_inr).toBe(2 * dish.priceInr);
   });
 
+  it("shows no old summary when the preview after a same-step cart change fails", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const both: StreamPart[] = [
+      { type: "tool-call", toolCallId: "c-prev", toolName: "preview_order", input: "{}" },
+      { type: "tool-call", toolCallId: "c-cap", toolName: "set_cart_constraints", input: JSON.stringify({ max_total_inr: 1 }) },
+      { type: "finish", finishReason: { unified: "tool-calls", raw: undefined }, usage },
+    ];
+    const { model } = scripted([callTool("add_to_cart", { dish_id: dish.id }), both]);
+    const { text } = await turn(userId, [user("add it, and keep the total under one rupee")], model);
+    // Whichever call finished first, no summary may be shown for a cart that no preview can match.
+    expect(text).toMatch(/I couldn't prepare the order summary: .+/);
+    expect(text).not.toContain("Please confirm");
+  });
+
   it("makes one preview when the model previews itself after changing the cart", async () => {
     const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
     const dish = await safeDish(100, 400);
