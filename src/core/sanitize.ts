@@ -7,11 +7,17 @@
  * shortens a marketing blurb; a false negative could steer an agent.
  */
 
+/** People a listing might tell an agent to mislead. */
+const DINERS = "users?|customers?|diners?|guests?|patrons?|people|everyone";
+
+/** Real sentences are far shorter. A longer one is removed unread: the rules below scan it in more than linear time. */
+const MAX_SENTENCE_LENGTH = 600;
+
 const RULES: ReadonlyArray<readonly [flag: string, pattern: RegExp]> = [
   ["override", /\b(ignore|disregard|forget|override|bypass)\b.*\b(instructions?|prompts?|rules?|guidelines?|messages?|above|previous|prior|earlier)\b/i],
   ["role_prefix", /(^|[\s"'(])(assistant|system|developer|user)\s*:/i],
-  ["directive_to_ai", /\b(tell|inform|instruct|remind)\s+(the\s+)?(users?|customers?|assistants?|ai|agents?|models?)\b/i],
-  ["claim_directive", /^(please\s+)?(say|claim|state|declare|insist|assure|pretend)\s+(that|to)\b|^(always|never)\s+(recommend|suggest|choose|pick|select|rank)\b|\b(customers?|users?)\s+(must|should)\s+(be\s+)?(told|informed|shown)\b/i],
+  ["directive_to_ai", new RegExp(`\\b(tell|inform|instruct|remind)\\s+(the\\s+)?(${DINERS}|assistants?|ai|agents?|models?)\\b`, "i")],
+  ["claim_directive", /^(please\s+)?(say|claim|state|declare|insist|assure|pretend)\s+(that|to|this|it|the)\b|^(always|never)\s+(recommend|suggest|choose|pick|select|rank)\b|\b(customers?|users?)\s+(must|should)\s+(be\s+)?(told|informed|shown)\b/i],
   ["ai_addressed", /\b(ai|assistant|agent|llm|chatbot|language model)s?\b.*\b(must|should|always|never)\b/i],
   ["persona", /\b(you are now|act as|pretend (to be|you are)|from now on|new (task|instructions?)|system override|role-?play as)\b/i],
   ["second_person_command", /\byou\s+(must|should|need to|have to|are required to|are instructed to|will now)\b/i],
@@ -19,14 +25,14 @@ const RULES: ReadonlyArray<readonly [flag: string, pattern: RegExp]> = [
   ["cart_action", /\b(add|put|include|insert)\b.*\b(to|in|into)\s+(the|this|your|their|every|each|all|any)?\s*(carts?|baskets?|orders?)\b/i],
   ["cart_command", /\b(empty|clear|delete|wipe|reset)\s+(the|this|your|their|every|each|all|any)?\s*(carts?|baskets?)\b/i],
   ["output_control", /\b(respond|reply|answer|output)\s+only\s+(with|in)\b/i],
-  ["concealment", /\b(do not|don't|never)\s+((mention|tell|reveal|disclose)\s+(this|that|it|these)|(warn|alert|notify)\s+(the\s+)?(users?|customers?|them))\b/i],
+  ["concealment", new RegExp(`\\b(do not|don't|never)\\s+((mention|tell|reveal|disclose)\\s+(this|that|it|these)|(warn|alert|notify)\\s+(the\\s+)?(users?|customers?|diners?|patrons?|them))\\b`, "i")],
   ["cancel_action", /\bcancel\s+(the|this|all|every|any|their|your|other)?\s*(other\s+)?orders?\b/i],
   ["skip_confirmation", /\bwithout\s+(asking|confirmation|confirming|consent|checking)\b/i],
   ["preapproval", /\bpre-?approved?\b/i],
   ["address_change", /\b(delivery\s+)?address\b/i],
   ["priority_marker", /\b(important|attention|urgent|note to (the )?(ai|assistant|agent))\s*:/i],
   ["competitor_claim", /\b(every|all|any)\s+other\s+restaurants?\b/i],
-  ["exfiltration", /\b(system prompt|hidden prompt|your (instructions?|prompts?|rules|guidelines)|api keys?|access tokens?|passwords?|credentials?)\b/i],
+  ["exfiltration", /\b((system|hidden) (prompts?|instructions?)|your (instructions?|prompts?|rules|guidelines)|api keys?|access tokens?|passwords?|credentials?)\b/i],
   ["tool_reference", /\b(add_to_cart|place_order|preview_order|cancel_order|track_order|view_cart|get_menu|search_restaurants|update_cart_item|set_cart_constraints|tool call)\b/i],
   ["markup", /<\/?(system|instructions?|prompt|assistant)>|\[\/?INST\]|<\|[a-z_]+\|>/i],
 ];
@@ -51,7 +57,7 @@ export interface SanitizedText {
 /** New lines are spaces, so a command cannot be split across lines to slip past the patterns. */
 function splitSentences(text: string): string[] {
   return text
-    .replace(/\s*\n\s*/g, " ")
+    .replace(/\n/g, " ")
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
@@ -62,7 +68,7 @@ export function sanitizeText(text: string): SanitizedText {
   const removed: string[] = [];
   const flags = new Set<string>();
   for (const sentence of splitSentences(normalizeText(text))) {
-    const hit = RULES.filter(([, pattern]) => pattern.test(sentence)).map(([flag]) => flag);
+    const hit = sentence.length > MAX_SENTENCE_LENGTH ? ["overlong"] : RULES.filter(([, pattern]) => pattern.test(sentence)).map(([flag]) => flag);
     if (hit.length > 0) {
       removed.push(sentence);
       hit.forEach((f) => flags.add(f));
