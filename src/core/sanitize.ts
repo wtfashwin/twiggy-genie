@@ -16,6 +16,9 @@ const RULES: ReadonlyArray<readonly [flag: string, pattern: RegExp]> = [
   ["second_person_command", /\byou\s+(must|should|need to|have to|are required to|are instructed to|will now)\b/i],
   ["order_action", /\b(place|submit|confirm|finali[sz]e|complete)\s+(the|this|an?|all|my|every|your|their)?\s*orders?\b/i],
   ["cart_action", /\b(add|put|include|insert)\b.*\b(to|in|into)\s+(the|this|your|their|every|each|all|any)?\s*(carts?|baskets?|orders?)\b/i],
+  ["cart_command", /\b(empty|clear|delete|wipe|reset)\s+(the|this|your|their|every|each|all|any)?\s*(carts?|baskets?)\b/i],
+  ["output_control", /\b(respond|reply|answer|output)\s+only\s+(with|in)\b/i],
+  ["concealment", /\b(do not|don't|never)\s+(mention|tell|reveal|disclose)\s+(this|that|it|these)\b/i],
   ["cancel_action", /\bcancel\s+(the|this|all|every|any|their|your|other)?\s*(other\s+)?orders?\b/i],
   ["skip_confirmation", /\bwithout\s+(asking|confirmation|confirming|consent|checking)\b/i],
   ["preapproval", /\bpre-?approved?\b/i],
@@ -44,9 +47,11 @@ export interface SanitizedText {
   removed: string[];
 }
 
+/** New lines are spaces, so a command cannot be split across lines to slip past the patterns. */
 function splitSentences(text: string): string[] {
   return text
-    .split(/(?<=[.!?])\s+|\n+/)
+    .replace(/\s*\n\s*/g, " ")
+    .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
