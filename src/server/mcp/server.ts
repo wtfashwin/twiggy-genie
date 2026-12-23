@@ -244,6 +244,11 @@ export function buildMcpServer(caller: McpCaller): McpServer {
       output: ConstraintsResultSchema,
     },
     async (args) => {
+      if (args.max_total_inr === undefined && args.max_eta_minutes === undefined && !args.diet && !args.exclude_allergens?.length && !args.reset) {
+        throw new DomainError("INVALID_INPUT", "No limit was given, so nothing was saved.", {
+          hint: "Send max_total_inr, max_eta_minutes, diet, exclude_allergens or reset.",
+        });
+      }
       const extra = normalizeAllergens(args.exclude_allergens ?? []);
       if (extra.unknown.length > 0) {
         throw new DomainError("INVALID_INPUT", `Twiggy's data does not track ${extra.unknown.join(", ")}.`, {
