@@ -64,6 +64,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
           "M2 search over REST and MCP",
           "M2 search: filters, cards and notes",
           "M2 quantity limit",
+          "M2 add_to_cart restaurant_id",
           "M2 stock lookup",
           "cart totals",
         ],
@@ -71,7 +72,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
       {
         id: "M2.2",
         claim: "Delivery ETA = longest prep time + distance-based travel",
-        tests: ["eta", "M2 search: reach and ETA", "lifecycle floor", "M2 tool descriptions"],
+        tests: ["eta", "M2 search: reach and ETA", "M2 search: same-city reach", "lifecycle floor", "M2 tool descriptions"],
       },
       {
         id: "M2.3",
@@ -158,6 +159,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
           "Genie agent > offers the model only this turn's tools: never place_order, nor the profile and cart the context carries",
           "Genie agent > places the previewed order in code on a plain yes, without calling the model",
           "Genie agent > sends a yes with an edit, or a yes with no preview on screen, to the model",
+          "Genie agent > answers a plain yes in code when the cart changed after the preview, and never says an order is being placed",
           "isAffirmation",
         ],
       },
