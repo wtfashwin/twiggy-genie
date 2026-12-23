@@ -38,7 +38,7 @@ function AskUser({ view, active, actions }: { view: ToolView; active: boolean; a
   );
 }
 
-export function Message({ message, latest, actions }: { message: UIMessage; latest: boolean; actions: MessageActions }) {
+export function Message({ message, latest, stale = false, actions }: { message: UIMessage; latest: boolean; stale?: boolean; actions: MessageActions }) {
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
@@ -74,6 +74,7 @@ export function Message({ message, latest, actions }: { message: UIMessage; late
                 <PreviewCard
                   preview={data as unknown as Preview}
                   active={latest && !placedAfter(i)}
+                  stale={stale}
                   onConfirm={() => actions.send("Yes, place the order")}
                   onEdit={() => actions.edit("Change ")}
                 />

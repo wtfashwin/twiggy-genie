@@ -52,5 +52,15 @@ describe("cart panel and preview card (M2 U2, U3)", () => {
     const html = renderToStaticMarkup(<PreviewCard preview={preview} active onConfirm={noop} onEdit={noop} />);
     expect(html).toContain("~27 min");
     expect(html).not.toContain(">d1<");
+    expect(html).toContain("Yes, place order");
+  });
+
+  it("a preview the cart has moved past shows no buttons and says to ask for a new one", () => {
+    const preview = { confirmation_id: "c1", expires_at: "x", expires_in_seconds: 300, restaurant: { restaurant_id: "r1", name: "Dosa Hub" }, items: [line], total_inr: 240, eta, deliver_to: { label: "Home", city: "bengaluru" }, requires_reconfirmation: false, reconfirmation_reasons: [], warnings: [], message_for_user: "", next_step: "" } as unknown as Preview;
+    const html = renderToStaticMarkup(<PreviewCard preview={preview} active stale onConfirm={noop} onEdit={noop} />);
+    expect(html).not.toContain("Yes, place order");
+    expect(html).not.toContain("Change something");
+    expect(html).toContain("Your cart changed. Ask Genie for a new summary.");
+    expect(html).toContain('role="status"');
   });
 });

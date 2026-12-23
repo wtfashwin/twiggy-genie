@@ -4,7 +4,8 @@ import type { Preview } from "@/core/schemas";
 
 import { Badge, Button, Card, inr } from "../ui";
 
-export function PreviewCard({ preview, active, onConfirm, onEdit }: { preview: Preview; active: boolean; onConfirm: () => void; onEdit: () => void }) {
+/** `stale` means the cart changed after this summary, so its buttons and totals no longer match. */
+export function PreviewCard({ preview, active, stale = false, onConfirm, onEdit }: { preview: Preview; active: boolean; stale?: boolean; onConfirm: () => void; onEdit: () => void }) {
   return (
     <Card className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-stone-100 bg-orange-50/60 px-4 py-2.5">
@@ -43,7 +44,12 @@ export function PreviewCard({ preview, active, onConfirm, onEdit }: { preview: P
           </p>
         ))}
       </div>
-      {active && (
+      {stale && (
+        <p role="status" className="border-t border-stone-100 bg-amber-50 px-4 py-3 text-base text-amber-800">
+          Your cart changed. Ask Genie for a new summary.
+        </p>
+      )}
+      {active && !stale && (
         <div className="flex gap-2 border-t border-stone-100 px-4 py-3">
           <Button size="sm" onClick={onConfirm}>
             Yes, place order

@@ -63,6 +63,31 @@ describe("stale messages go away", () => {
     expect(get().problem).toBeUndefined();
   });
 
+  it("cart: a successful poll clears an old problem, and a successful change tells the page the cart was edited", async () => {
+    h.api.mockResolvedValue({ items: [], notes: [], constraints: {} });
+    const edited = vi.fn();
+    const get = () => render(CartPanel, { refreshKey: "k", onEdited: edited } as never).props as { problem?: string; onChange: (d: string, q: number) => Promise<void> };
+    h.api.mockRejectedValueOnce(new Error("Try again."));
+    await get().onChange("d1", 1);
+    expect(get().problem).toBe("Try again.");
+    expect(edited).not.toHaveBeenCalled();
+    const stop = h.effects[0]!() as unknown as () => void; // the poll
+    await flush();
+    stop();
+    expect(get().problem).toBeUndefined();
+    await get().onChange("d1", 1);
+    expect(edited).toHaveBeenCalledTimes(1);
+  });
+
+  it("orders: the load error takes focus when it appears", async () => {
+    h.api.mockRejectedValueOnce(new Error("x"));
+    render(OrdersPage, {});
+    h.effects.forEach((e) => e());
+    await flush();
+    const tree = render(OrdersPage, {});
+    expect(find(tree, (p) => p.role === "alert" && p.tabIndex === -1 && typeof p.ref === "function")).toBe(true);
+  });
+
   it("orders: a cancelled card shows the refund", async () => {
     const order = { order_id: "o1", status: "CANCELLED", refund_inr: 124, total_inr: 124, placed_at: "2026-12-23T10:00:00.000Z", restaurant: { name: "Dosa Hub" }, items: [] };
     h.api.mockResolvedValueOnce({ orders: [order] });

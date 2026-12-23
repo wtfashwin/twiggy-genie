@@ -39,17 +39,26 @@ export function useOrderStream(orderId: string): { view?: OrderView; problem?: s
   return { view, problem };
 }
 
+/** A minute that lasts this many real seconds or more is close enough to real time that no demo note is needed. */
+const REAL_TIME_SECONDS_PER_MINUTE = 55;
+
 /**
- * The quote, the expected arrival and the demo pace, all from fields the order view already has.
- * Real seconds per simulated minute = (expected - placed) / quote. Nothing for a cancelled order,
- * or when the view carries no expected time (nothing is guessed).
+ * The quote, the expected arrival and the pace, from fields the order view carries. `demo` is true when
+ * a simulated minute is clearly shorter than a real one; then the wall-clock arrival is left out, so
+ * only one clock is on screen. Nothing for a cancelled order or a view with no expected time.
  */
-export function etaFacts(view: OrderView): { quoteMinutes: number; expectedAt: string; secondsPerMinute: number } | undefined {
+export function etaFacts(view: OrderView): { quoteMinutes: number; expectedAt: string; secondsPerMinute: number; demo: boolean } | undefined {
   if (view.status === "CANCELLED" || !view.expected_delivery_at || view.eta_minutes <= 0) return undefined;
-  const realSeconds = (Date.parse(view.expected_delivery_at) - Date.parse(view.placed_at)) / 1000;
-  if (!Number.isFinite(realSeconds) || realSeconds <= 0) return undefined;
-  const secondsPerMinute = Math.round((realSeconds / view.eta_minutes) * 100) / 100;
-  return { quoteMinutes: view.eta_minutes, expectedAt: view.expected_delivery_at, secondsPerMinute };
+  return { quoteMinutes: view.eta_minutes, expectedAt: view.expected_delivery_at, secondsPerMinute: view.seconds_per_minute, demo: view.seconds_per_minute < REAL_TIME_SECONDS_PER_MINUTE };
+}
+
+/** The card shown before the first status arrives, or when the connection fails. A problem is announced at once. */
+export function TrackerNotice({ text, problem = false }: { text: string; problem?: boolean }) {
+  return (
+    <Card role={problem ? "alert" : "status"} className={cn("px-4 py-3 text-base", problem ? "text-red-700" : "text-stone-600")}>
+      {text}
+    </Card>
+  );
 }
 
 /** A cancel failure is only true for the status it happened at. */
@@ -60,14 +69,18 @@ const timeOnly = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { ho
 export function OrderTracker({ orderId, compact = false }: { orderId: string; compact?: boolean }) {
   const { view, problem } = useOrderStream(orderId);
   const [cancelling, setCancelling] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [note, setNote] = useState<{ text: string; status: string }>();
-  if (!view) return <Card className="px-4 py-3 text-base text-stone-500">{problem ?? `Connecting to order ${orderId}…`}</Card>;
+  if (!view) return <TrackerNotice text={problem ?? `Connecting to order ${orderId}…`} problem={Boolean(problem)} />;
   return (
     <OrderTrackerView
       view={view}
       compact={compact}
       problem={visibleNote(note, view.status) ?? problem}
       cancelling={cancelling}
+      confirming={confirming}
+      onAskCancel={() => setConfirming(true)}
+      onKeep={() => setConfirming(false)}
       onCancel={async () => {
         setCancelling(true);
         setNote(undefined);
@@ -78,13 +91,26 @@ export function OrderTracker({ orderId, compact = false }: { orderId: string; co
           setNote({ text: error instanceof Error ? error.message : "Could not cancel", status: view.status });
         } finally {
           setCancelling(false);
+          setConfirming(false);
         }
       }}
     />
   );
 }
 
-export function OrderTrackerView({ view, compact = false, problem, cancelling = false, onCancel }: { view: OrderView; compact?: boolean; problem?: string; cancelling?: boolean; onCancel?: () => void }) {
+interface TrackerViewProps {
+  view: OrderView;
+  compact?: boolean;
+  problem?: string;
+  cancelling?: boolean;
+  /** True after the first tap on Cancel: the card asks once before it cancels. */
+  confirming?: boolean;
+  onAskCancel?: () => void;
+  onKeep?: () => void;
+  onCancel?: () => void;
+}
+
+export function OrderTrackerView({ view, compact = false, problem, cancelling = false, confirming = false, onAskCancel, onKeep, onCancel }: TrackerViewProps) {
   const facts = etaFacts(view);
   const reached = new Set(view.timeline.map((t) => t.status));
   const cancelled = view.status === "CANCELLED";
@@ -97,15 +123,18 @@ export function OrderTrackerView({ view, compact = false, problem, cancelling = 
         <Badge tone={cancelled ? "red" : view.status === "DELIVERED" ? "green" : "orange"}>{LABEL[view.status]}</Badge>
       </div>
       {!compact && (
-        <ol className="grid grid-cols-5 gap-1 px-4 py-3">
+        <ol className="grid gap-2 px-4 py-3 sm:grid-cols-5 sm:gap-1">
           {STEPS.map((s) => (
-            <li key={s} className="flex flex-col gap-1.5">
-              <span className={cn("h-1.5 rounded-full transition-colors duration-500", reached.has(s) && !cancelled ? "bg-orange-500" : "bg-stone-200")} />
+            <li key={s} className="flex items-center gap-2 sm:flex-col sm:items-stretch sm:gap-1.5">
+              <span className={cn("size-3 shrink-0 rounded-full transition-colors duration-500 motion-reduce:transition-none sm:h-1.5 sm:w-auto", reached.has(s) && !cancelled ? "bg-orange-500" : "bg-stone-200")} />
               <span className={cn("text-base", reached.has(s) ? "text-stone-800" : "text-stone-600")}>{LABEL[s]}</span>
             </li>
           ))}
         </ol>
       )}
+      <p role="status" className="sr-only">
+        Order is now {LABEL[view.status]}
+      </p>
       <div className="flex items-center justify-between gap-3 border-t border-stone-100 px-4 py-2.5 text-base text-stone-600">
         <span>
           {cancelled
@@ -119,20 +148,32 @@ export function OrderTrackerView({ view, compact = false, problem, cancelling = 
             </span>
           )}
         </span>
-        {view.can_cancel && (
-          <Button
-            size="sm"
-            variant="danger"
-            disabled={cancelling}
-            onClick={onCancel}
-          >
+        {view.can_cancel && !confirming && (
+          <Button size="sm" variant="danger" onClick={onAskCancel}>
             Cancel{view.refund_if_cancelled_now_inr < view.total_inr ? ` (refund ${inr(view.refund_if_cancelled_now_inr)})` : ""}
           </Button>
         )}
       </div>
+      {view.can_cancel && confirming && (
+        <div className="grid gap-2 border-t border-stone-100 px-4 py-3 text-base">
+          <p className="text-stone-800">
+            Cancel this order? {view.refund_if_cancelled_now_inr < view.total_inr ? `You get ${inr(view.refund_if_cancelled_now_inr)} back, not ${inr(view.total_inr)}.` : `You get all ${inr(view.total_inr)} back.`}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" autoFocus disabled={cancelling} onClick={onKeep}>
+              Keep order
+            </Button>
+            <Button size="sm" variant="danger" disabled={cancelling} onClick={onCancel}>
+              {cancelling ? "Cancelling…" : "Yes, cancel"}
+            </Button>
+          </div>
+        </div>
+      )}
       {facts && view.status !== "DELIVERED" && (
         <p className="border-t border-stone-100 px-4 py-2.5 text-base text-stone-600">
-          Quoted {facts.quoteMinutes} min. Arrives about {timeOnly(facts.expectedAt)}. This demo runs faster than real time: 1 minute here lasts {facts.secondsPerMinute} seconds.
+          {facts.demo
+            ? `Demo speed: 1 minute passes in ${facts.secondsPerMinute} seconds. Quoted ${facts.quoteMinutes} min.`
+            : `Quoted ${facts.quoteMinutes} min. Arrives about ${timeOnly(facts.expectedAt)}.`}
         </p>
       )}
     </Card>

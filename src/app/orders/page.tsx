@@ -9,6 +9,9 @@ import { Nav } from "@/components/nav";
 import { Badge, Button, Card, ErrorNote, inr, MeFailed } from "@/components/ui";
 import { useMe } from "@/components/use-me";
 
+/** A stable ref callback: runs once when the element mounts, so the first problem on the page takes focus. */
+const focusOnMount = (el: HTMLElement | null) => el?.focus();
+
 const ACTIVE = new Set(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY"]);
 
 export default function OrdersPage() {
@@ -35,7 +38,7 @@ export default function OrdersPage() {
         {failed ? (
           <MeFailed onRetry={reload} />
         ) : listFailed ? (
-          <div role="alert" className="grid justify-items-start gap-3">
+          <div role="alert" tabIndex={-1} ref={focusOnMount} className="grid justify-items-start gap-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
             <ErrorNote>We could not load your orders. Check your connection and try again.</ErrorNote>
             <Button type="button" variant="secondary" size="lg" onClick={() => setAttempt((n) => n + 1)}>
               Try again

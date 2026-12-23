@@ -61,6 +61,8 @@ function Chat({ me }: { me: Me }) {
   const { messages, sendMessage, status, setMessages, stop, error, regenerate } = useChat<ChatMessage>({ chat });
   const key = outputKey(messages);
   const waiting = waitLine(wait, key, status);
+  // Messages before this index showed a summary of a cart that the cart panel has since changed.
+  const [cartEditedAt, setCartEditedAt] = useState(0);
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -177,7 +179,7 @@ function Chat({ me }: { me: Me }) {
             </div>
           )}
           {messages.map((m, i) => (
-            <Message key={m.id} message={m} latest={i === messages.length - 1 && !busy} actions={actions} />
+            <Message key={m.id} message={m} latest={i === messages.length - 1 && !busy} stale={i < cartEditedAt} actions={actions} />
           ))}
           {status === "submitted" && !waiting && <p className="pl-10 text-base text-stone-600">Genie is thinking…</p>}
           {waiting && (
@@ -337,7 +339,7 @@ function Chat({ me }: { me: Me }) {
       </section>
 
       <aside className="grid content-start gap-4">
-        <CartPanel refreshKey={cartRefreshKey(messages, status)} />
+        <CartPanel refreshKey={cartRefreshKey(messages, status)} onEdited={() => setCartEditedAt(messages.length)} />
         <Card className="px-4 py-3 text-base text-stone-600">
           <div className="flex items-center justify-between">
             <h2 className="font-medium text-stone-900">Your profile</h2>

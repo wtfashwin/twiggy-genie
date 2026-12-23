@@ -16,7 +16,7 @@ const POLL_MS = Math.max(1, Number(process.env.NEXT_PUBLIC_CART_POLL_SECONDS) ||
  * The live cart. Refreshes after every Genie turn and polls while the tab is visible, so changes
  * made from another client (Claude Desktop, Cursor) show up here too.
  */
-export function CartPanel({ refreshKey }: { refreshKey: string }) {
+export function CartPanel({ refreshKey, onEdited }: { refreshKey: string; onEdited?: () => void }) {
   const [cart, setCart] = useState<CartView>();
   const [tick, setTick] = useState(0);
   const [problem, setProblem] = useState<string>();
@@ -28,7 +28,7 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async (first: boolean) => {
       const signal = AbortSignal.any([ac.signal, AbortSignal.timeout(POLL_MS * 3)]);
-      if (first || document.visibilityState === "visible") await api<CartView>("/api/cart", { signal }).then(setCart, () => undefined);
+      if (first || document.visibilityState === "visible") await api<CartView>("/api/cart", { signal }).then((fresh) => (setCart(fresh), setProblem(undefined)), () => undefined);
       if (!ac.signal.aborted) timer = setTimeout(() => void poll(false), POLL_MS);
     };
     void poll(true);
@@ -43,6 +43,7 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
     try {
       setCart(await request());
       setProblem(undefined);
+      onEdited?.();
       setTick((t) => t + 1); // restart the poll so an older in-flight read cannot overwrite this change
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "That did not go through. Check your connection and try again.");
