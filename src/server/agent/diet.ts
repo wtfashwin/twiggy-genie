@@ -127,6 +127,8 @@ const DROP = new Set([
   "next_step", "expires_in_seconds", "item_count", "version", "line_total_inr", "placed_at",
   // Typed by the user and shown in the app; the model has no use for it and it is free text.
   "address_line",
+  // Dataset prose written by restaurants: free text the model has no use for.
+  "description",
 ]);
 /** Kept only where the model answers from it: the status history, the delivery label, and when a closed restaurant opens. */
 const dropped = (key: string, tool: string, node: Record<string, unknown>) =>
