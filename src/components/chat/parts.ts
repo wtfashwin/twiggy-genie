@@ -78,7 +78,6 @@ export function argSummary(view: ToolView): string {
   if (a.veg) bits.push("veg");
   if (a.min_spice != null) bits.push(`spice ≥ ${String(a.min_spice)}`);
   if (a.max_spice != null) bits.push(`spice ≤ ${String(a.max_spice)}`);
-  if (a.confirmation_id) bits.push(String(a.confirmation_id).slice(0, 12) + "…");
   if (a.reconfirmed) bits.push("reconfirmed");
   if (a.question) bits.push(`“${String(a.question)}”`);
   return bits.join(" · ");
@@ -127,7 +126,7 @@ export function outcome(view: ToolView): string {
     case "preview_order":
       return `preview ${inr(Number(data.total_inr ?? 0))}`;
     case "place_order":
-      return `order ${String(data.order_id)} placed`;
+      return "order placed";
     case "track_order":
       return String(data.status ?? "");
     case "cancel_order": // a result that only asks "are you sure?" has no refund yet

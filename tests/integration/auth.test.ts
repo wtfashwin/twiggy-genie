@@ -115,7 +115,7 @@ describe("web auth", () => {
     const cookie = cookieOf(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("csrf@example.com") })));
     const update = { diet: "nonveg", allergens: [], city: "Mumbai" };
     const crossSite = await r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body: update, headers: { origin: "https://evil.example", "sec-fetch-site": "cross-site" } }));
-    expect(crossSite.status).toBe(401);
+    expect(crossSite.status).toBe(403);
     const sameSite = await r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body: update, headers: { origin: BASE, "sec-fetch-site": "same-origin" } }));
     expect(sameSite.status).toBe(200);
     expect(await sameSite.json()).toMatchObject({ diet: "nonveg", city: "Mumbai", deliver_to: { label: "Mumbai city centre" } });
@@ -204,9 +204,9 @@ describe("auth input and abuse limits", () => {
     expect(cross.status).toBe(403);
     expect((await r.me.GET(req("/api/me", { cookie }))).status).toBe(200);
     const bare = await r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body: { diet: "veg", city: "Pune" }, headers: { origin: "" } }));
-    expect(bare.status).toBe(401);
+    expect(bare.status).toBe(403);
     const spoofed = await r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body: { diet: "veg", city: "Pune" }, headers: { origin: "https://evil.example", "x-forwarded-host": "evil.example" } }));
-    expect(spoofed.status).toBe(401);
+    expect(spoofed.status).toBe(403);
   });
 
   it("does not let one client lock out another user's login, and bounds the key", async () => {

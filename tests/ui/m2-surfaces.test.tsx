@@ -27,10 +27,11 @@ const noop = () => undefined;
 const panel = (c?: CartView, problem?: string) => renderToStaticMarkup(<CartPanelView cart={c} problem={problem} onChange={noop} onClear={noop} onRefresh={noop} />);
 
 describe("cart panel and preview card (M2 U2, U3)", () => {
-  it("the cart says a closed restaurant is closed and shows the API's ETA", () => {
+  it("the cart says a closed restaurant is closed, hides the ETA, and shows the API's ETA when it can order", () => {
     const html = panel(cart({ is_open: false, can_order: false }));
     expect(html).toContain("Closed now");
-    expect(html).toContain("~27 min");
+    expect(html).not.toContain("~27 min");
+    expect(panel(cart({ is_open: true, can_order: true }))).toContain("~27 min");
     expect(panel(cart({ is_open: true, can_order: false }))).toContain("Does not deliver to you");
     expect(panel(cart({ is_open: true, can_order: true }))).not.toContain("Closed now");
   });

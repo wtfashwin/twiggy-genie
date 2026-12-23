@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 
 import type { OrderView } from "@/core/schemas";
 
@@ -67,6 +67,24 @@ export function TrackerNotice({ text, problem = false }: { text: string; problem
 /** A cancel failure is only true for the status it happened at. */
 export const visibleNote = (note: { text: string; status: string } | undefined, status: string) => (note?.status === status ? note.text : undefined);
 
+/**
+ * Cancels, then fetches the cancelled card so it shows at once. Returns the failure text, or nothing on success.
+ * A failed refresh is not a failed cancel: the stream delivers the cancelled view at its next check.
+ */
+export async function cancelAndRefresh(orderId: string, show: (next: OrderView) => void, request: typeof api = api): Promise<string | undefined> {
+  try {
+    await request(`/api/orders/${orderId}/cancel`, { method: "POST", body: { reason: "Cancelled from the order card" } });
+  } catch (error) {
+    return error instanceof Error ? error.message : "Could not cancel";
+  }
+  try {
+    show(await request<OrderView>(`/api/orders/${orderId}`));
+  } catch {
+    // The order is cancelled; the live stream will say so.
+  }
+  return undefined;
+}
+
 const timeOnly = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
 export function OrderTracker({ orderId, compact = false }: { orderId: string; compact?: boolean }) {
@@ -74,6 +92,7 @@ export function OrderTracker({ orderId, compact = false }: { orderId: string; co
   const [cancelling, setCancelling] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [note, setNote] = useState<{ text: string; status: string }>();
+  const statusRef = useRef<HTMLSpanElement>(null);
   if (!view) return <TrackerNotice text={problem ?? `Connecting to order ${orderId}…`} problem={Boolean(problem)} />;
   return (
     <OrderTrackerView
@@ -84,19 +103,16 @@ export function OrderTracker({ orderId, compact = false }: { orderId: string; co
       confirming={confirming}
       onAskCancel={() => setConfirming(true)}
       onKeep={() => setConfirming(false)}
+      statusRef={statusRef}
       onCancel={async () => {
         setCancelling(true);
         setNote(undefined);
-        try {
-          await api(`/api/orders/${orderId}/cancel`, { method: "POST", body: { reason: "Cancelled from the order card" } });
-          // Show the cancelled card now; the stream would only say so at its next check.
-          show(await api<OrderView>(`/api/orders/${orderId}`));
-        } catch (error) {
-          setNote({ text: error instanceof Error ? error.message : "Could not cancel", status: view.status });
-        } finally {
-          setCancelling(false);
-          setConfirming(false);
-        }
+        const failure = await cancelAndRefresh(orderId, show);
+        if (failure) setNote({ text: failure, status: view.status });
+        setCancelling(false);
+        setConfirming(false);
+        // The buttons that held focus are gone; the status line is the next place to read.
+        requestAnimationFrame(() => statusRef.current?.focus());
       }}
     />
   );
@@ -112,9 +128,11 @@ interface TrackerViewProps {
   onAskCancel?: () => void;
   onKeep?: () => void;
   onCancel?: () => void;
+  /** Where focus goes when a card action finishes and its buttons disappear. */
+  statusRef?: Ref<HTMLSpanElement>;
 }
 
-export function OrderTrackerView({ view, compact = false, problem, cancelling = false, confirming = false, onAskCancel, onKeep, onCancel }: TrackerViewProps) {
+export function OrderTrackerView({ view, compact = false, problem, cancelling = false, confirming = false, onAskCancel, onKeep, onCancel, statusRef }: TrackerViewProps) {
   const facts = etaFacts(view);
   const reached = new Set(view.timeline.map((t) => t.status));
   const cancelled = view.status === "CANCELLED";
@@ -140,7 +158,7 @@ export function OrderTrackerView({ view, compact = false, problem, cancelling = 
         Order is now {LABEL[view.status]}
       </p>
       <div className="flex items-center justify-between gap-3 border-t border-stone-100 px-4 py-2.5 text-base text-stone-600">
-        <span>
+        <span ref={statusRef} tabIndex={-1} className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
           {cancelled
             ? `Cancelled. Refund ${inr(view.refund_inr ?? 0)}.`
             : view.status === "DELIVERED"

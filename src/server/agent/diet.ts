@@ -88,8 +88,8 @@ function strip(node: unknown): unknown {
   );
 }
 
-/** Parameters that guard outside agents against a wrong id. Genie reads dish ids straight from tool results, so it never needs them. */
-const NOT_FOR_GENIE = new Set(["add_to_cart.restaurant_id"]);
+/** Parameters that only guard outside agents against a wrong id or a wrong name (the refused `q`). Genie reads dish ids straight from tool results, so it never needs them. */
+const NOT_FOR_GENIE = new Set(["add_to_cart.restaurant_id", "search_restaurants.q"]);
 
 function compactSchema(name: string, schema: JSONSchema7): JSONSchema7 {
   const out = strip(schema) as JSONSchema7;

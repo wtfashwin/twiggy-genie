@@ -122,7 +122,7 @@ describe("round 4 fixes", () => {
   it("the chat Edit link is 44px wide and the prompt placeholder is a solid colour", () => {
     const page = readFileSync("src/app/chat/page.tsx", "utf8");
     expect(page).toMatch(/href="\/profile"[^>]*min-w-11/);
-    expect(page).toMatch(/placeholder="e\.g\. biryani"[\s\S]{0,40}className="[^"]*placeholder:text-stone-600/);
+    expect(page).toMatch(/placeholder=\{inputExample\([^)]*\)\}[\s\S]{0,40}className="[^"]*placeholder:text-stone-600/);
   });
 
   it("the login email has the same typing hints as sign-up", () => {

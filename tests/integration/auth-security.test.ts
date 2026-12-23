@@ -105,7 +105,7 @@ describe("change password", () => {
     const body = { current_password: PASSWORD, new_password: "a brand new passphrase" };
     expect((await r.password.POST(req("/api/auth/password", { method: "POST", body }))).status).toBe(401);
     const cross = await r.password.POST(req("/api/auth/password", { method: "POST", cookie, body, headers: { origin: "https://evil.example" } }));
-    expect(cross.status).toBe(401);
+    expect(cross.status).toBe(403);
     const { token } = (await (await r.tokens.POST(req("/api/tokens", { method: "POST", cookie, body: {} }))).json()) as { token: string };
     const viaToken = await r.password.POST(req("/api/auth/password", { method: "POST", headers: { authorization: `Bearer ${token}` }, body }));
     expect(viaToken.status).toBe(403);
@@ -154,7 +154,7 @@ describe("log out everywhere", () => {
     const r = { ...(await routes()), logoutAll: await import("@/app/api/auth/logout-all/route") };
     const cookie = await signup("all2@example.com");
     const cross = await r.logoutAll.POST(req("/api/auth/logout-all", { method: "POST", cookie, headers: { origin: "https://evil.example" } }));
-    expect(cross.status).toBe(401);
+    expect(cross.status).toBe(403);
     expect(await meStatus(cookie)).toBe(200);
     const { token } = (await (await r.tokens.POST(req("/api/tokens", { method: "POST", cookie, body: {} }))).json()) as { token: string };
     expect((await r.logoutAll.POST(req("/api/auth/logout-all", { method: "POST", headers: { authorization: `Bearer ${token}` } }))).status).toBe(403);

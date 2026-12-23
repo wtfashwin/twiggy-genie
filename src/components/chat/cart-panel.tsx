@@ -6,6 +6,7 @@ import type { CartView } from "@/core/schemas";
 
 import { api } from "../api";
 import { Badge, Button, Card, cn, inr } from "../ui";
+import { cartNotes } from "./page-rules";
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700";
 
@@ -74,7 +75,7 @@ export function CartPanelView({ cart, busy = false, problem, onChange, onClear, 
       <div className="flex items-center justify-between border-b border-stone-100 px-4 py-2.5">
         <h2 className="text-base font-medium">Your cart</h2>
         {cart && cart.items.length > 0 && (
-          <button className={cn("inline-flex min-h-11 items-center rounded-md px-2 text-base text-stone-700 hover:text-stone-900", FOCUS)} onClick={onClear}>
+          <button className={cn("inline-flex min-h-11 items-center rounded-md px-2 text-base text-stone-700 hover:text-stone-900 disabled:opacity-50", FOCUS)} disabled={busy} onClick={onClear}>
             Clear
           </button>
         )}
@@ -115,7 +116,7 @@ export function CartPanelView({ cart, busy = false, problem, onChange, onClear, 
               <span>Total</span>
               <span className="tabular">{inr(cart.total_inr)}</span>
             </div>
-            {cart.eta && (
+            {cart.eta && (cart.restaurant?.can_order ?? true) && (
               <div className="flex justify-between">
                 <span>ETA</span>
                 <span className="tabular">~{cart.eta.total_minutes} min</span>
@@ -127,7 +128,7 @@ export function CartPanelView({ cart, busy = false, problem, onChange, onClear, 
               {cart.constraints.max_total_inr !== undefined && <Badge tone="blue">limit {inr(cart.constraints.max_total_inr)}</Badge>}
               {cart.constraints.max_eta_minutes !== undefined && <Badge tone="blue">≤ {cart.constraints.max_eta_minutes} min</Badge>}
             </div>
-            {cart.notes.map((n) => (
+            {cartNotes(cart).map((n) => (
               <p key={n} className="text-base text-amber-800">
                 {n}
               </p>

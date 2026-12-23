@@ -14,6 +14,7 @@ import { autoSendsTranscript, cartRefreshKey, chatRequest, newestOnly, onWaitDat
 import { buildTypeahead, detail, insertText, replaceFragment } from "@/components/chat/typeahead";
 import { textOf } from "@/components/chat/parts";
 import { speak, useVoice, type VoiceLang } from "@/components/chat/use-voice";
+import { inputExample, isStale, pendingPreviewIndex } from "@/components/chat/page-rules";
 import { Nav } from "@/components/nav";
 import { Badge, Button, Card, ErrorNote, inr, MeFailed } from "@/components/ui";
 import { useMe, type Me } from "@/components/use-me";
@@ -60,6 +61,7 @@ function Chat({ me }: { me: Me }) {
   });
   const { messages, sendMessage, status, setMessages, stop, error, regenerate } = useChat<ChatMessage>({ chat });
   const key = outputKey(messages);
+  const pending = pendingPreviewIndex(messages);
   const waiting = waitLine(wait, key, status);
   // Messages before this index showed a summary of a cart that the cart panel has since changed.
   const [cartEditedAt, setCartEditedAt] = useState(0);
@@ -184,7 +186,7 @@ function Chat({ me }: { me: Me }) {
             </div>
           )}
           {messages.map((m, i) => (
-            <Message key={m.id} message={m} latest={i === messages.length - 1 && !busy} stale={i < cartEditedAt} actions={actions} />
+            <Message key={m.id} message={m} latest={i === messages.length - 1 && !busy} stale={isStale(i, cartEditedAt, pending)} actions={actions} />
           ))}
           {status === "submitted" && !waiting && <p className="pl-10 text-base text-stone-600">Genie is thinking…</p>}
           {waiting && (
@@ -285,7 +287,7 @@ function Chat({ me }: { me: Me }) {
                   send(input);
                 }
               }}
-              placeholder="e.g. biryani"
+              placeholder={inputExample(ideas?.dishes[0]?.name)}
               className="max-h-32 min-h-11 w-full resize-none rounded-lg border border-stone-500 px-3 py-2 text-base placeholder:text-stone-600 focus:border-orange-700 focus:ring-2 focus:ring-orange-700/30 focus:outline-none"
             />
           </div>
