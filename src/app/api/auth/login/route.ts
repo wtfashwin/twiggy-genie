@@ -13,6 +13,8 @@ export async function POST(request: Request): Promise<Response> {
     const input = LoginInput.parse(await readJson(request));
     const { loginIp, loginEmail } = getConfig().rateLimits;
     const byIp = await hitRateLimit(`login-ip:${clientIp(request)}`, loginIp);
+    // A refused address stops here, so it does not keep spending the per-email budgets.
+    if (!byIp.allowed) return rateLimited("Too many attempts. Try again in a few minutes.", byIp.retryAfterSeconds);
     // Keyed on email and IP so a stranger cannot burn a victim's budget; the per-email backstop (5x) still caps distributed guessing.
     const email = sha256Hex(input.email.trim().toLowerCase()).slice(0, 16);
     const byEmail = await hitRateLimit(`login-email:${sha256Hex(`${email}|${clientIp(request)}`).slice(0, 16)}`, loginEmail);

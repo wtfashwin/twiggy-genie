@@ -1,10 +1,10 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 
 import { resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
-import { sessions, users } from "@/server/db/schema";
+import { rateLimits, sessions, users } from "@/server/db/schema";
 import { runCleanup } from "@/server/services/cleanup";
 import { apiTokens } from "@/server/db/schema";
 
@@ -297,5 +297,24 @@ describe("address line", () => {
     const put = (address_line: string) => r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body: { address_line } }));
     expect((await put("12 MG Road <b>x</b>")).status).toBe(400);
     expect((await put("Flat 4B, Rose Apartments, MG Road & 2nd Cross")).status).toBe(200);
+  });
+});
+
+describe("login limits", () => {
+  it("does not spend the per-email budgets once the address is already refused", async () => {
+    process.env.RATE_LIMIT_LOGIN_IP = "1/1m";
+    resetConfig();
+    try {
+      const r = await routes();
+      const attempt = () => r.login.POST(req("/api/auth/login", { method: "POST", headers: { "x-forwarded-for": "10.9.9.9" }, body: { email: "lim1@example.com", password: "wrong password here" } }));
+      const spent = async () => (await (await getDb()).select().from(rateLimits).where(like(rateLimits.key, "login-email%"))).reduce((n, row) => n + row.count, 0);
+      const before = await spent();
+      expect((await attempt()).status).toBe(401);
+      for (let i = 0; i < 3; i++) expect((await attempt()).status).toBe(429);
+      expect((await spent()) - before).toBe(2);
+    } finally {
+      delete process.env.RATE_LIMIT_LOGIN_IP;
+      resetConfig();
+    }
   });
 });
