@@ -731,7 +731,7 @@ describe("Genie turn model error", () => {
     const chunks: UIMessageChunk[] = [];
     const reader = stream.getReader();
     for (let r = await reader.read(); !r.done; r = await reader.read()) chunks.push(r.value);
-    expect(chunks).toContainEqual({ type: "error", errorText: "Genie hit a model error. Please try again." });
+    expect(chunks.filter((c) => c.type === "error")).toEqual([{ type: "error", errorText: "Genie hit a model error. Please try again." }]);
     expect(JSON.stringify(chunks)).not.toContain("channel");
     expect(log).toHaveBeenCalledWith("genie model error", { name: "Error", message: raw, statusCode: 400 });
     log.mockRestore();
