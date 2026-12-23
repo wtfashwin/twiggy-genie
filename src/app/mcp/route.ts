@@ -2,6 +2,7 @@ import { connection } from "next/server";
 
 import { getConfig } from "@/server/config";
 import { capBody, json, MAX_BODY_BYTES, payloadTooLarge, rateLimited } from "@/server/http";
+import { sseResponses } from "@/server/mcp/sse";
 import { serveMcp, type McpPrincipal } from "@/server/mcp/handler";
 import { hitRateLimit } from "@/server/services/telemetry";
 import { verifyApiToken } from "@/server/services/tokens";
@@ -47,15 +48,6 @@ function allowsSse(accept: string | null): boolean {
   return /(^|,)\s*text\/(event-stream|\*)\s*(;|,|$)/i.test(accept ?? "");
 }
 
-/** The JSON-RPC responses inside an SSE body, notifications dropped. */
-function sseResponses(text: string): unknown[] {
-  const messages = text
-    .split("\n")
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => JSON.parse(line.slice(5)) as { method?: unknown });
-  return messages.filter((m) => m.method === undefined);
-}
-
 /**
  * The SDK's stateless leg answers 406 unless Accept lists both JSON and SSE. A client that cannot read
  * SSE still gets served: the SDK sees both types, and its one SSE reply becomes one plain JSON body.
@@ -65,13 +57,16 @@ async function serveForAccept(request: Request, principal: McpPrincipal): Promis
   if (request.method !== "POST" || (allowsSse(accept) && /application\/json/i.test(accept ?? ""))) return serveMcp(request, principal);
   const headers = new Headers(request.headers);
   headers.set("accept", SDK_ACCEPT);
+  const parsed = request.clone().json().catch(() => undefined);
   const response = await serveMcp(new Request(request, { headers }), principal);
   if (allowsSse(accept) || !response.headers.get("content-type")?.includes("text/event-stream")) return response;
   const responses = sseResponses(await response.text());
+  // A batch in gives an array out, even a batch of one.
+  const isBatch = Array.isArray(await parsed);
   const out = new Headers(response.headers);
   out.set("content-type", "application/json");
   out.delete("content-length");
-  return new Response(JSON.stringify(responses.length === 1 ? responses[0] : responses), { status: response.status, headers: out });
+  return new Response(JSON.stringify(isBatch ? responses : responses[0]), { status: response.status, headers: out });
 }
 
 async function handle(request: Request): Promise<Response> {

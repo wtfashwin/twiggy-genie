@@ -1,8 +1,6 @@
 # Twiggy Genie
 
-Order food by talking to an AI assistant.
-
-Three parts, one Next.js app:
+Order food by talking to an AI assistant. One Next.js app, three parts:
 
 1. **Commerce API.** Restaurants, menus, carts and orders. A simulator moves each order from PLACED to DELIVERED.
 2. **MCP server** at `/mcp`. MCP is a standard way for AI assistants to use outside tools. Claude Desktop, Cursor or MCP Inspector can order food through it.
@@ -12,7 +10,7 @@ Live at https://twig-brown.vercel.app (chat at `/chat`, MCP at `/mcp`).
 
 ## Safety
 
-The server enforces these rules in code, so a prompt cannot undo them:
+The server enforces these in code, so a prompt cannot undo them:
 
 - It never adds a dish with an allergen the user listed.
 - It never breaks the user's diet.
@@ -23,11 +21,7 @@ The server enforces these rules in code, so a prompt cannot undo them:
 
 ## Run it
 
-1. `pnpm install`
-2. `pnpm db:setup`
-3. `pnpm dev`, then open http://localhost:3000 and sign up.
-
-Genie needs one model key in `.env.local`. [`.env.example`](.env.example) lists every setting. Docker and reverse-proxy setup are in [docs/REFERENCE.md](docs/REFERENCE.md).
+Run `pnpm install`, `pnpm db:setup`, then `pnpm dev`, and open http://localhost:3000. Genie needs one model key in `.env.local`; [`.env.example`](.env.example) lists every setting. Docker setup is in [docs/REFERENCE.md](docs/REFERENCE.md).
 
 ## Run the tests
 
@@ -44,11 +38,11 @@ curl -s -X POST "$TWIGGY_URL/api/eval/token" \
 # {"token":"twg_..."}
 ```
 
-`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. `budget` (rupees) is optional. More in [docs/REFERENCE.md](docs/REFERENCE.md).
+`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. `budget` (rupees) is optional.
 
 ## Connect an MCP client
 
-The endpoint is `$TWIGGY_URL/mcp`. Send `Authorization: Bearer <token>`.
+Send `Authorization: Bearer <token>` to `/mcp`.
 
 Claude Code:
 
@@ -66,7 +60,7 @@ The **Connect an AI** page (`/connect`) has setups for Claude Desktop and Cursor
 
 ## Evals
 
-An eval is an automatic test of the AI agent. Run `pnpm eval --readme` with a model key and `EVAL_RUNNER_KEY` in `.env.local`. Findings are in [docs/EVAL_LOG.md](docs/EVAL_LOG.md).
+An eval is an automatic test of the AI agent. `pnpm eval --readme` fills the blocks below and needs a model key. No run is recorded here yet. Findings are in [docs/EVAL_LOG.md](docs/EVAL_LOG.md).
 
 <!-- EVAL:START -->
 _No eval run recorded yet._
@@ -81,9 +75,8 @@ _No scenario run recorded yet._
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it is built.
 - [docs/RUBRIC.md](docs/RUBRIC.md): which test proves each scored item.
 - [docs/REFERENCE.md](docs/REFERENCE.md): tools, settings, limits, the accounts and profile API, security and privacy.
-- [docs/specs/M1.md](docs/specs/M1.md): what the accounts and profile milestone built, and the test behind each check.
-- [docs/specs/M2.md](docs/specs/M2.md): what the ordering milestone built (search, carts, order steps, closed restaurants), and the test behind each check.
+- [docs/specs/](docs/specs/): what each milestone built, and the test behind each check.
 
 ## For AI agents
 
-Read `/llms.txt` on the running site. Connect to `POST /mcp` with `Authorization: Bearer <token>`.
+Read `/llms.txt` on the running site.

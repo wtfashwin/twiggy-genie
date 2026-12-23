@@ -66,8 +66,13 @@ export async function appFetch(input: string | URL | Request, init?: RequestInit
   const request = new Request(input, init);
   const path = new URL(request.url).pathname;
   if (path === "/api/eval/token") return (await import("@/app/api/eval/token/route")).POST(request);
-  // One handler serves every method on /mcp.
-  if (path === "/mcp") return (await import("@/app/mcp/route")).POST(request);
+  if (path === "/mcp") {
+    const route = await import("@/app/mcp/route");
+    if (request.method === "OPTIONS") return route.OPTIONS();
+    if (request.method === "GET") return route.GET(request);
+    if (request.method === "DELETE") return route.DELETE(request);
+    return route.POST(request);
+  }
   return new Response(null, { status: 404 });
 }
 

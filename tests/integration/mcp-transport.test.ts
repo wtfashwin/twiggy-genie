@@ -50,6 +50,17 @@ describe("POST /mcp Accept negotiation", () => {
     }
   });
 
+  it("answers a batch of one with an array, and a single request with one object", async () => {
+    const batch = await post([LIST], "application/json");
+    expect(batch.status).toBe(200);
+    const body = (await batch.json()) as Array<{ id: number }>;
+    expect(Array.isArray(body)).toBe(true);
+    expect(body).toHaveLength(1);
+    expect(body[0]!.id).toBe(7);
+    const single = (await (await post(LIST, "application/json")).json()) as unknown;
+    expect(Array.isArray(single)).toBe(false);
+  });
+
   it("answers a notification with 202", async () => {
     const res = await post({ jsonrpc: "2.0", method: "notifications/initialized" }, "application/json");
     expect(res.status).toBe(202);
@@ -74,6 +85,24 @@ describe("POST /mcp Accept negotiation", () => {
       body: "{}",
     });
     expect(big.status).toBe(413);
+  });
+});
+
+describe("other methods", () => {
+  it("answers GET and DELETE with 405 and Allow: POST", async () => {
+    for (const method of ["GET", "DELETE"]) {
+      const res = await appFetch("http://twiggy.test/mcp", { method, headers: { authorization: `Bearer ${token}`, accept: "text/event-stream" } });
+      expect(res.status, method).toBe(405);
+      expect(res.headers.get("allow"), method).toBe("POST");
+    }
+  });
+
+  it("answers an OPTIONS preflight with 204 and the CORS headers", async () => {
+    const res = await appFetch("http://twiggy.test/mcp", { method: "OPTIONS" });
+    expect(res.status).toBe(204);
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    expect(res.headers.get("access-control-allow-methods")).toContain("POST");
+    expect(res.headers.get("access-control-allow-headers")).toContain("authorization");
   });
 });
 
