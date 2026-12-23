@@ -60,6 +60,7 @@ describe("pricing", () => {
   it("follows a configured threshold and names it in the reason", () => {
     expect(reconfirmReasons(1200, null, 1000)).toEqual(["high_value"]);
     expect(describeReconfirm(1200, 500, ["high_value", "over_budget"], 1000)).toBe("₹1200 is above ₹1000 and ₹1200 is over the user's ₹500 budget");
+    expect(describeReconfirm(1200, 500, ["high_value", "over_budget"], 1000, "user")).toBe("₹1200 is above ₹1000 and ₹1200 is over your ₹500 budget");
   });
 });
 

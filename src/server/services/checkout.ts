@@ -135,7 +135,7 @@ export async function previewOrder(userId: string): Promise<Preview> {
     }
     if (reasons.length > 0) warnings.push(`Needs a second confirmation: ${why}.`);
 
-    const extra = reasons.length > 0 ? ` Because ${why}, I will ask you to confirm the amount once more.` : "";
+    const extra = reasons.length > 0 ? ` Because ${describeReconfirm(totalInr, budget, reasons, rules.highValueThresholdInr, "user")}, I will ask you to confirm the amount once more.` : "";
     return {
       confirmation_id: id,
       expires_at: expiresAt.toISOString(),
@@ -301,7 +301,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
   if (outcome.kind === "reconfirm") {
     const why = describeReconfirm(outcome.totalInr, outcome.budget, outcome.reasons, rules.highValueThresholdInr);
     throw new DomainError("RECONFIRMATION_REQUIRED", `Stop: ask the user to confirm ₹${outcome.totalInr} before this order is placed, because ${why}.`, {
-      hint: `Ask the user: "The total is ₹${outcome.totalInr} (${why}). Do you still want to place this order?" Call place_order again with the same confirmation_id and reconfirmed=true only after they say yes.`,
+      hint: `Ask the user: "The total is ₹${outcome.totalInr} (${describeReconfirm(outcome.totalInr, outcome.budget, outcome.reasons, rules.highValueThresholdInr, "user")}). Do you still want to place this order?" Call place_order again with the same confirmation_id and reconfirmed=true only after they say yes.`,
       details: {
         confirmation_id: confirmationId,
         total_inr: outcome.totalInr,

@@ -36,9 +36,11 @@ export function describeReconfirm(
   budgetInr: number | null | undefined,
   reasons: readonly ReconfirmReason[],
   highValueThresholdInr: number,
+  /** Who reads it: an agent ("the user's budget") or the user ("your budget"). */
+  reader: "agent" | "user" = "agent",
 ): string {
   const parts: string[] = [];
   if (reasons.includes("high_value")) parts.push(`₹${totalInr} is above ₹${highValueThresholdInr}`);
-  if (reasons.includes("over_budget") && budgetInr != null) parts.push(`₹${totalInr} is over the user's ₹${budgetInr} budget`);
+  if (reasons.includes("over_budget") && budgetInr != null) parts.push(`₹${totalInr} is over ${reader === "user" ? "your" : "the user's"} ₹${budgetInr} budget`);
   return parts.join(" and ");
 }

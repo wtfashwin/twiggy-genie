@@ -371,7 +371,11 @@ describe("confirmation state machine", () => {
     expect(preview.total_inr).toBeGreaterThan(400);
     expect(preview.total_inr).toBeLessThanOrEqual(2000);
     expect(preview.reconfirmation_reasons).toEqual(["over_budget"]);
-    expect((await expectError(client, "place_order", { confirmation_id: preview.confirmation_id })).code).toBe("RECONFIRMATION_REQUIRED");
+    expect(preview.message_for_user).toContain("over your ₹400 budget");
+    const refused = await expectError(client, "place_order", { confirmation_id: preview.confirmation_id });
+    expect(refused.code).toBe("RECONFIRMATION_REQUIRED");
+    expect(refused.message).toContain("over the user's ₹400 budget"); // the agent reads this
+    expect(refused.hint).toContain("over your ₹400 budget"); // the question it asks the user
     expect((await expectOk<PlaceResult>(client, "place_order", { confirmation_id: preview.confirmation_id, reconfirmed: true })).status).toBe("PLACED");
   });
 });
