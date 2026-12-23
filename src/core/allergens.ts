@@ -138,10 +138,6 @@ export function nameMentions(dishName: string, allergen: string): boolean {
   return name.some((_, i) => wanted.every((w, j) => name[i + j] === w));
 }
 
-export function isAllergen(value: string): value is Allergen {
-  return (ALLERGENS as readonly string[]).includes(value);
-}
-
 /** What the form shows for each allergen the menu data tags: a plain name, and what it includes. */
 export const ALLERGEN_INFO: Record<Allergen, { name: string; includes: string }> = {
   peanut: { name: "Peanuts", includes: "peanuts, groundnuts, peanut butter" },
