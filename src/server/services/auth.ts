@@ -128,9 +128,9 @@ export async function logIn(input: z.infer<typeof LoginInput>): Promise<{ userId
   if (!user?.passwordHash || !ok) throw new DomainError("UNAUTHORIZED", "Wrong email or password. Check both and try again, or sign up if you are new.");
   const session = await db.transaction(async (tx) => {
     const created = await createSession(tx, user.id);
-    // Old sessions go first, so repeated logins cannot grow the table without bound.
-    const keep = tx.select({ id: sessions.idHash }).from(sessions).where(eq(sessions.userId, user.id)).orderBy(desc(sessions.createdAt)).limit(getConfig().sessionsMaxPerUser);
-    await tx.delete(sessions).where(and(eq(sessions.userId, user.id), notInArray(sessions.idHash, keep)));
+    // Old sessions go first, so repeated logins cannot grow the table without bound. The new session is kept by id, not by sort position, so a timestamp tie cannot cost the user the login.
+    const keep = tx.select({ id: sessions.idHash }).from(sessions).where(and(eq(sessions.userId, user.id), ne(sessions.idHash, sha256Hex(created)))).orderBy(desc(sessions.createdAt)).limit(getConfig().sessionsMaxPerUser - 1);
+    await tx.delete(sessions).where(and(eq(sessions.userId, user.id), ne(sessions.idHash, sha256Hex(created)), notInArray(sessions.idHash, keep)));
     return created;
   });
   return { userId: user.id, session };

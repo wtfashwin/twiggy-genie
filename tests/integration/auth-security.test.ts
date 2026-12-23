@@ -290,6 +290,27 @@ describe("session cap", () => {
   });
 });
 
+describe("session cap order", () => {
+  it("never prunes the session just created, even when an older one sorts as newer or ties", async () => {
+    process.env.SESSIONS_MAX_PER_USER = "2";
+    resetConfig();
+    try {
+      const email = "cap2@example.com";
+      await signup(email);
+      const db = await getDb();
+      const [u] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+      await db.update(sessions).set({ createdAt: new Date(Date.now() + 3_600_000) }).where(eq(sessions.userId, u!.id));
+      await login(email);
+      const last = await login(email);
+      expect(await sessionCount(email)).toBe(2);
+      expect(await meStatus(last)).toBe(200);
+    } finally {
+      delete process.env.SESSIONS_MAX_PER_USER;
+      resetConfig();
+    }
+  });
+});
+
 describe("address line", () => {
   it("saves an address with angle brackets as plain text and still saves an ordinary one", async () => {
     const cookie = await signup("addr1@example.com");
