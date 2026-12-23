@@ -28,7 +28,7 @@ import { isAffirmation } from "./affirm";
 import { DAILY_LIMIT_FALLBACK_SECONDS, requestsLeft, resolveChain, type ResolvedModel } from "./models";
 import { CONTEXT_TAG, genieInstructions, MAX_CHAT_MESSAGES, turnContext } from "./policy";
 import { compactTools, conversationText, selectModelTools } from "./diet";
-import { awaitsYesFor, reconfirmAsked, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, offeredChoices, pendingCancelFor, showsPreview, swapRequest, type PendingPreview } from "./state";
+import { asksConfirmInText, awaitsYesFor, reconfirmAsked, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, offeredChoices, pendingCancelFor, showsPlacedOrder, showsPreview, swapRequest, type PendingPreview } from "./state";
 
 
 export interface TurnStats {
@@ -378,6 +378,14 @@ async function swapPreviewedDish(writer: UIMessageStreamWriter, mcp: MCPClient, 
   }
 }
 
+/** The preview again, written by code, for a yes that answered a plain-text summary. Nothing is placed. */
+async function restatePreview(writer: UIMessageStreamWriter, mcp: MCPClient, signal: AbortSignal): Promise<void> {
+  writer.write({ type: "start-step" });
+  const preview = await codeToolCall(writer, mcp, "preview_order", {}, signal);
+  writer.write({ type: "finish-step" });
+  writeText(writer, preview.isError ? `I couldn't prepare the order summary: ${errorOf(preview).message ?? "unknown error"}` : `Nothing is placed yet. ${String(preview.structuredContent?.message_for_user ?? "")}`);
+}
+
 /** The swap as a trace entry by the app. It calls the cart service, not MCP: the swap is Genie's own, so it is not a tool any client sees. */
 async function codeSwap(writer: UIMessageStreamWriter, userId: string, dishId: string): Promise<CallResult> {
   const toolCallId = `code-swap_cart_dish-${Date.now().toString(36)}`;
@@ -401,6 +409,7 @@ function turnStats(model: ResolvedModel, steps: number): TurnStats {
   return { modelId, path: "model", steps, modelsUsed: model.chain?.servedModels() ?? [model.id], ...(rejected ? { rejectedRequests: rejected } : {}), ...(left !== undefined ? { requestsLeft: left } : {}) };
 }
 
+const ALREADY_PLACED = "That order is already placed. Ask me for its status, or tell me what you'd like next.";
 const STALE_YES = "Nothing is waiting to be placed. Your cart changed or the summary ran out, so ask Genie for a new summary.";
 const CUT_SHORT = "I stopped before finishing: this request took more steps than I can take in one turn. Tell me what you'd like to change, or ask again with a smaller request.";
 const CUT_SHORT_WITH_SUMMARY = "I stopped before finishing: this request took more steps than I can take in one turn. Check the summary above, then reply yes to place it, or tell me what to change.";
@@ -425,9 +434,12 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
   // "cancel" blocks a plain yes, but is natural when answering "Cancel order X?" ("yes, cancel it").
   const cancelId = !swapping && !gated && isAffirmation(lastUserText(messages).replace(/\bcancel\b/gi, "")) ? pendingCancelFor(messages) : undefined;
   // A yes to a summary that no longer matches the cart must not reach the model: it has no place_order tool and would only claim to have placed the order.
+  const placedYes = !swapping && !gated && !cancelId && !pending && yes && showsPlacedOrder(messages);
   const staleYes = !swapping && !gated && !cancelId && !pending && yes && showsPreview(messages);
+  // A yes to a summary the model wrote as plain text has no confirmation behind it: code shows the real preview, so the model cannot claim an order.
+  const restating = !swapping && !gated && !cancelId && Boolean(pending) && yes && asksConfirmInText(messages);
   // The code gates need no model, so an empty quota must not block them.
-  const quotaWait = swapping || gated || cancelId || staleYes ? undefined : model.chain?.exhaustedFor();
+  const quotaWait = swapping || gated || cancelId || staleYes || placedYes || restating ? undefined : model.chain?.exhaustedFor();
   if (quotaWait !== undefined) {
     throw new DomainError("LLM_QUOTA_EXHAUSTED", "Genie's free model quota is used up for now.", { details: { retry_after_seconds: quotaWait } });
   }
@@ -441,9 +453,11 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
       const stopWaitStatus = model.chain?.onWait((seconds) => writer.write({ type: "data-wait", data: { seconds }, transient: true }));
       try {
         writer.write({ type: "start" });
-        if (swapping || gated || cancelId || staleYes) {
+        if (swapping || gated || cancelId || staleYes || placedYes || restating) {
           if (swapping) await swapPreviewedDish(writer, mcp, opts.userId, messages, swapId!, signal);
+          else if (placedYes) writeText(writer, ALREADY_PLACED);
           else if (staleYes) writeText(writer, STALE_YES);
+          else if (restating) await restatePreview(writer, mcp, signal);
           else if (cancelId) await cancelConfirmedOrder(writer, mcp, cancelId, signal);
           else await placeConfirmedOrder(writer, mcp, pending!, reconfirmAsked(messages, pending!.confirmationId), signal);
           const stats: TurnStats = { modelId: model.id, path: "gate", steps: 0 };

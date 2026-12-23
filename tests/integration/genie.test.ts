@@ -184,8 +184,8 @@ describe("Genie agent", () => {
     const dish = await safeDish(100, 400);
     await expectOk(client, "add_to_cart", { dish_id: dish.id });
     await expectOk(client, "preview_order");
-    // The summary as plain text, with no preview part: no code gate can take this yes.
-    const summaryText: UIMessage = { id: "a-summary-text", role: "assistant", parts: [{ type: "text", text: "Please confirm your order. Reply yes to place it." }] };
+    // The model's own question, with no preview part: no code gate can take this yes.
+    const summaryText: UIMessage = { id: "a-summary-text", role: "assistant", parts: [{ type: "text", text: "Would you like it with extra raita?" }] };
     const { model, calls } = scripted([say("Here is your summary again.")]);
     await turn(userId, [user("paneer"), summaryText, user("yes")], model);
     expect(calls).toHaveLength(1);
@@ -193,6 +193,33 @@ describe("Genie agent", () => {
     expect(prompt).toContain("Nothing has been placed");
     expect(prompt).toContain("a yes you are asked to answer has placed nothing");
     await expectError(client, "track_order");
+  });
+
+  it("answers a yes to a summary written as plain text in code, shows the preview again, and places nothing", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    await expectOk(client, "add_to_cart", { dish_id: dish.id });
+    await expectOk(client, "preview_order");
+    const summaryText: UIMessage = { id: "a-summary-text", role: "assistant", parts: [{ type: "text", text: "Order summary: 1 dish. Please confirm and reply yes to place it." }] };
+    const { model, calls } = scripted([]);
+    const { text, chunks } = await turn(userId, [user("paneer"), summaryText, user("yes")], model);
+    expect(calls).toHaveLength(0);
+    expect(text).toContain("Nothing is placed yet");
+    expect(chunks.some((c) => c.type === "tool-input-available" && (c as { toolName: string }).toolName === "preview_order")).toBe(true);
+    expect(text).not.toMatch(/Order placed/);
+    await expectError(client, "track_order");
+  });
+
+  it("answers a yes right after the placed-order message in code, without the model", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    await expectOk(client, "add_to_cart", { dish_id: dish.id });
+    const preview = await expectOk(client, "preview_order");
+    const { model, calls } = scripted([]);
+    const first = await turn(userId, [user("paneer"), previewMessage(preview), user("yes")], model);
+    const { text } = await turn(userId, [user("paneer"), previewMessage(preview), user("yes"), first.message, user("yes")], model);
+    expect(calls).toHaveLength(0);
+    expect(text).toContain("already placed");
   });
 
   it("answers a plain yes in code when the cart changed after the preview, and never says an order is being placed", async () => {

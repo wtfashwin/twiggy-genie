@@ -102,6 +102,20 @@ export function showsPreview(messages: readonly UIMessage[]): boolean {
   );
 }
 
+/** True when the message on screen is plain text that asks the user to confirm an order, so a "yes" meant that text, which carries no confirmation code can place. */
+export function asksConfirmInText(messages: readonly UIMessage[]): boolean {
+  const last = previewOnScreen(messages);
+  if (!last || toolParts(last).length > 0) return false;
+  const text = (last.parts as Array<{ type: string; text?: string }>).map((p) => (p.type === "text" ? (p.text ?? "") : "")).join(" ");
+  return /\b(confirm|reply yes|say yes|place (it|the order|this order))\b/i.test(text);
+}
+
+/** True when the message on screen is the app's "Order placed" reply, so a "yes" after it has nothing left to answer. */
+export function showsPlacedOrder(messages: readonly UIMessage[]): boolean {
+  const last = previewOnScreen(messages);
+  return last !== undefined && toolParts(last).some((p) => p.toolName === "place_order" && !p.output?.isError && p.output?.structuredContent?.status === "PLACED");
+}
+
 /** The dish the user tapped "Pick this instead" for. It rides in the message metadata, not the text, so typing "swap to X" never counts. */
 export function swapRequest(messages: readonly UIMessage[]): string | undefined {
   const last = messages.findLast((m) => m.role === "user");
