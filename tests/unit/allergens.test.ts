@@ -12,8 +12,8 @@ describe("normalizeAllergens", () => {
   });
 
   it("folds accents so a stored word still matches a dish name", () => {
-    const { unknown } = normalizeAllergens(["Peanüt cheez", "café sesame"]);
-    expect(unknown).toEqual(["cafe sesame", "peanut cheez"]);
+    const { unknown } = normalizeAllergens(["Crème brûlée", "café sesame"]);
+    expect(unknown).toEqual(["cafe sesame", "creme brulee"]);
     expect(nameMentions("Café Sesame Chaat", unknown[0])).toBe(true);
   });
 
@@ -51,6 +51,9 @@ describe("normalizeAllergens", () => {
     ["buttermilk", ["dairy"]],
     ["pine nuts", ["tree_nut"]],
     ["crustaceans", ["shellfish"]],
+    ["peanuts and also dairy", ["dairy", "peanut"]],
+    ["I am very allergic to milk", ["dairy"]],
+    ["allergic to nuts, especially cashews", ["peanut", "tree_nut"]],
   ])("reads %s as the allergens it names", (phrase, allergens) => {
     const r = normalizeAllergens([phrase]);
     expect([...r.known].sort()).toEqual(allergens);
@@ -61,12 +64,16 @@ describe("normalizeAllergens", () => {
     expect(normalizeAllergens(["peanuts and sesame"])).toEqual({ known: ["peanut"], unknown: ["sesame"] });
   });
 
+  it("reads an object property name as a plain word", () => {
+    expect(normalizeAllergens(["constructor", "__proto__"])).toEqual({ known: [], unknown: ["__proto__", "constructor"] });
+  });
+
   it("does not split inside a word", () => {
     expect(normalizeAllergens(["candy"]).unknown).toEqual(["candy"]);
   });
 
   it("keeps a leading free in an untracked name", () => {
-    expect(normalizeAllergens(["free range egg"]).unknown).toEqual(["free range egg"]);
+    expect(normalizeAllergens(["free range chicken"]).unknown).toEqual(["free range chicken"]);
   });
 
   it("still reports a word it cannot map", () => {

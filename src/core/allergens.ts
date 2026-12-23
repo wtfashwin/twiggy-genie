@@ -83,6 +83,8 @@ const SYNONYMS: Record<string, readonly Allergen[]> = {
   crustaceans: ["shellfish"],
 };
 
+const synonym = (words: string): readonly Allergen[] | undefined => (Object.hasOwn(SYNONYMS, words) ? SYNONYMS[words] : undefined);
+
 export interface NormalizedAllergens {
   /** Canonical allergens the dataset tracks, deduplicated and sorted. */
   known: Allergen[];
@@ -106,6 +108,18 @@ function clean(word: string): string {
     .trim();
 }
 
+/** Allergen words inside a longer phrase ("also dairy", "very allergic to milk"). Reading too much here only blocks more. */
+function mentioned(phrase: string): Allergen[] {
+  const words = phrase.split(" ");
+  const found: Allergen[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const pair = synonym(`${words[i]} ${words[i + 1]}`);
+    if (pair) i++;
+    found.push(...(pair ?? synonym(words[i]) ?? []));
+  }
+  return found;
+}
+
 export function normalizeAllergens(input: readonly string[]): NormalizedAllergens {
   const known = new Set<Allergen>();
   const unknown = new Set<string>();
@@ -117,8 +131,8 @@ export function normalizeAllergens(input: readonly string[]): NormalizedAllergen
       if (/\p{L}/u.test(kept)) unknown.add(kept);
       continue;
     }
-    const mapped = SYNONYMS[word] ?? SYNONYMS[word.replace(/ /g, "_")];
-    if (mapped) mapped.forEach((a) => known.add(a));
+    const mapped = synonym(word) ?? synonym(word.replace(/ /g, "_")) ?? mentioned(word);
+    if (mapped.length) mapped.forEach((a) => known.add(a));
     else unknown.add(word);
   }
   return {
