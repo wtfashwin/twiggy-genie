@@ -20,8 +20,8 @@ export interface Schedule {
   deliveredAt: string;
 }
 
-/** Four steps after PLACED, each at least one simulated minute long. */
-export const MIN_DELIVERY_MINUTES = 4;
+/** One simulated minute per step after PLACED. A fact about the lifecycle, so it is not a setting. */
+export const MIN_DELIVERY_MINUTES = LIFECYCLE.length - 1;
 
 /**
  * Acceptance and the kitchen start fall inside the prep time, so the order arrives exactly at the quoted ETA
