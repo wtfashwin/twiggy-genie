@@ -317,6 +317,10 @@ describe("chat access", () => {
       const list = (await (await r.tokens.GET(req("/api/tokens", { cookie }))).json()) as { tokens: { id: string }[] };
       expect(list.tokens).toHaveLength(2);
       expect(list.tokens.map((t) => t.id)).not.toContain(first.id);
+      const db = await getDb();
+      await db.update(apiTokens).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(apiTokens.id, list.tokens[0]!.id));
+      const live = (await (await r.tokens.GET(req("/api/tokens", { cookie }))).json()) as { tokens: { id: string }[] };
+      expect(live.tokens.map((t) => t.id)).toEqual([list.tokens[1]!.id]);
     } finally {
       delete process.env.API_TOKENS_MAX_ACTIVE;
       resetConfig();

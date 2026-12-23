@@ -56,6 +56,11 @@ export async function verifyApiToken(raw: string): Promise<{ userId: string; tok
   return { userId: row.userId, tokenId: row.id };
 }
 
+/** Tokens of this user that still work: not revoked and not expired. */
+function liveTokensOf(userId: string) {
+  return and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt), or(isNull(apiTokens.expiresAt), gt(apiTokens.expiresAt, new Date())));
+}
+
 /**
  * Issues a token unless the user already holds the allowed number of live ones. The count and the insert
  * share one transaction behind a lock on the user row, so requests that arrive together cannot all pass the count.
@@ -64,8 +69,7 @@ export async function issueApiTokenWithinCap(userId: string, label: string): Pro
   const db = await getDb();
   return db.transaction(async (tx) => {
     await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
-    const live = and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt), or(isNull(apiTokens.expiresAt), gt(apiTokens.expiresAt, new Date())));
-    const [{ n } = { n: 0 }] = await tx.select({ n: count() }).from(apiTokens).where(live);
+    const [{ n } = { n: 0 }] = await tx.select({ n: count() }).from(apiTokens).where(liveTokensOf(userId));
     const max = getConfig().apiTokensMaxActive;
     if (n >= max) throw new DomainError("INVALID_INPUT", `You already have ${max} active tokens. Revoke one you no longer use, then try again.`);
     return issueApiToken(tx, userId, label);
@@ -85,7 +89,7 @@ export async function listApiTokens(userId: string) {
       revokedAt: apiTokens.revokedAt,
     })
     .from(apiTokens)
-    .where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)));
+    .where(liveTokensOf(userId));
 }
 
 export async function revokeApiToken(userId: string, tokenId: string): Promise<boolean> {
