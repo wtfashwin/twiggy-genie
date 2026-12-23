@@ -72,6 +72,14 @@ export function closedCopy(restaurantName: string): { message: string; hint: str
   };
 }
 
+/** The one QUANTITY_LIMIT refusal, shared by add and update, with a next step like every other refusal. */
+function quantityLimit(maxQtyPerLine: number, details?: Record<string, unknown>): DomainError {
+  return new DomainError("QUANTITY_LIMIT", `At most ${maxQtyPerLine} of one dish per order.`, {
+    hint: `Use ${maxQtyPerLine} or fewer, or place a second order for the rest.`,
+    details,
+  });
+}
+
 export interface CartProblem {
   code: "ALLERGEN_CONFLICT" | "DIET_CONFLICT" | "RESTAURANT_CLOSED" | "OUT_OF_STOCK" | "OUT_OF_DELIVERY_AREA" | "CONSTRAINT_VIOLATION";
   message: string;
@@ -277,7 +285,7 @@ export async function addToCart(userId: string, input: { dishId: string; quantit
     const qty = (existing?.qty ?? 0) + quantity;
     const { maxQtyPerLine } = getConfig().rules;
     if (qty > maxQtyPerLine) {
-      throw new DomainError("QUANTITY_LIMIT", `At most ${maxQtyPerLine} of one dish per order.`, { details: { dish_id: dish.id, quantity_in_cart: existing?.qty ?? 0 } });
+      throw quantityLimit(maxQtyPerLine, { dish_id: dish.id, quantity_in_cart: existing?.qty ?? 0 });
     }
     const next = [...items.filter((i) => i.dishId !== dish.id), { dishId: dish.id, qty }];
     assertWithinConstraints(cat, ctx, restaurant, next);
@@ -312,7 +320,7 @@ export async function updateCartItem(userId: string, input: { dishId: string; qu
     }
     const { maxQtyPerLine } = getConfig().rules;
     if (input.quantity > maxQtyPerLine) {
-      throw new DomainError("QUANTITY_LIMIT", `At most ${maxQtyPerLine} of one dish per order.`);
+      throw quantityLimit(maxQtyPerLine);
     }
     if (input.quantity === 0) {
       await tx.delete(cartItems).where(sql`${cartItems.userId} = ${userId} and ${cartItems.dishId} = ${id}`);

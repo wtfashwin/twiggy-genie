@@ -248,7 +248,6 @@ describe("every sign-up, login and password error says what to do next", () => {
 
   it("a wrong current password says to type it again", async () => {
     const cookie = await signup("nextstep2@example.com");
-    const r = await routes();
     const res = await (await import("@/app/api/auth/password/route")).POST(req("/api/auth/password", { method: "POST", cookie, body: { current_password: "nope nope nope", new_password: "a brand new passphrase" } }));
     expect(await message(res)).toMatch(/type it again/i);
   });

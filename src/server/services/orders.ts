@@ -1,5 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 
+import { refundInr } from "@/core/pricing";
 import type { CancelResult, OrderView, ProfileView } from "@/core/schemas";
 import { deriveStatus } from "@/core/simulator";
 import { orderableCard } from "@/core/suggest";
@@ -27,7 +28,7 @@ export function orderView(order: OrderRow, now = new Date()): OrderView {
     ...(derived.status === "CANCELLED" ? {} : { expected_delivery_at: order.schedule.deliveredAt }),
     eta_remaining_minutes: derived.etaRemainingMinutes,
     can_cancel: derived.canCancel,
-    refund_if_cancelled_now_inr: Math.round(order.totalInr * derived.refundShareIfCancelled),
+    refund_if_cancelled_now_inr: refundInr(order.totalInr, derived.refundShareIfCancelled),
     restaurant: { restaurant_id: order.restaurantId, name: order.restaurantName },
     items: order.items.map(fromOrderLine),
     total_inr: order.totalInr,
@@ -84,7 +85,7 @@ export async function cancelOrder(userId: string, input: { orderId: string; reas
         details: { status: derived.status },
       });
     }
-    const refund = Math.round(order.totalInr * derived.refundShareIfCancelled);
+    const refund = refundInr(order.totalInr, derived.refundShareIfCancelled);
     await tx
       .update(orders)
       .set({ cancelledAt: now, cancelReason: input.reason?.slice(0, 200) ?? null, refundInr: refund })

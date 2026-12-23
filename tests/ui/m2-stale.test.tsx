@@ -47,7 +47,7 @@ describe("stale messages go away", () => {
     expect(find(render(OrdersPage, {}), (p) => p.role === "alert")).toBe(true);
     h.api.mockResolvedValueOnce({ orders: [] });
     h.slots[h.slots.findIndex((s) => s === 0)] = 1; // attempt counter
-    render(OrdersPage, {}).props;
+    render(OrdersPage, {});
     h.effects.forEach((e) => e());
     await flush();
     expect(find(render(OrdersPage, {}), (p) => p.role === "alert")).toBe(false);

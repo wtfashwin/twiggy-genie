@@ -176,9 +176,11 @@ describe("M2 quantity limit", () => {
     const tooMany = await expectError(mcp, "add_to_cart", { dish_id: dishId, quantity: limit + 1 });
     expect(tooMany.code).toBe("QUANTITY_LIMIT");
     expect(tooMany.message).toContain(String(limit));
+    expect(tooMany.hint).toContain(String(limit));
     const tooManyUpdate = await expectError(mcp, "update_cart_item", { dish_id: dishId, quantity: limit + 1 });
     expect(tooManyUpdate.code).toBe("QUANTITY_LIMIT");
     expect(tooManyUpdate.message).toContain(String(limit));
+    expect(tooManyUpdate.hint).toContain(String(limit));
     // Type and minimum checks stay in the schema.
     expect((await mcp.callTool({ name: "add_to_cart", arguments: { dish_id: dishId, quantity: 0 } })).isError).toBe(true);
 
@@ -192,9 +194,10 @@ describe("M2 quantity limit", () => {
     const { POST: addItem } = await import("@/app/api/cart/items/route");
     const res = await addItem(req("/api/cart/items", "POST", { dish_id: restDish, quantity: limit + 1 }), params({}));
     expect(res.status).toBe(422);
-    const body = (await res.json()) as { error: { code: string; message: string } };
+    const body = (await res.json()) as { error: { code: string; message: string; hint?: string } };
     expect(body.error.code).toBe("QUANTITY_LIMIT");
     expect(body.error.message).toContain(String(limit));
+    expect(body.error.hint).toContain(String(limit));
   });
 });
 
