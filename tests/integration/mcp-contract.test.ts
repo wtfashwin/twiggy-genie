@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 
 import { getConfig, resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
-import { profiles } from "@/server/db/schema";
+import { profiles, restaurants } from "@/server/db/schema";
 import { getCatalogue } from "@/server/services/catalogue";
 import { verifyApiToken } from "@/server/services/tokens";
 
@@ -216,10 +216,13 @@ describe("guardrails hold for any client", () => {
     const preview = await previewed(client, dish);
     const restaurant = cat.restaurants.get(dish.restaurantId) as { isOpen: boolean };
     restaurant.isOpen = false;
+    const db = await getDb();
+    await db.update(restaurants).set({ isOpen: false }).where(eq(restaurants.id, dish.restaurantId));
     try {
       expect((await expectError(client, "place_order", { confirmation_id: preview.confirmation_id })).code).toBe("RESTAURANT_CLOSED");
     } finally {
       restaurant.isOpen = true;
+      await db.update(restaurants).set({ isOpen: true }).where(eq(restaurants.id, dish.restaurantId));
     }
   });
 

@@ -277,7 +277,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
       description:
         `Place the order. Requires the confirmation_id from preview_order AND the user's explicit yes to that preview. If it returns RECONFIRMATION_REQUIRED (total above ₹${rules.highValueThresholdInr.toLocaleString("en-IN")} or over the user's budget), stop: ask the user to confirm the amount, and call again with reconfirmed=true only after they say yes. ${simulated}`,
       input: z.object({
-        confirmation_id: z.string().trim().min(1).max(80).describe("The confirmation_id returned by preview_order"),
+        confirmation_id: z.string().describe("The confirmation_id returned by preview_order"),
         reconfirmed: z.boolean().optional().describe("true only after the user said yes to the amount in RECONFIRMATION_REQUIRED; never set it on the first call"),
       }),
       output: PlaceResultSchema,

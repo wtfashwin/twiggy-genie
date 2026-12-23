@@ -6,7 +6,7 @@ import type { CartLine, PlaceResult, Preview } from "@/core/schemas";
 import { buildSchedule } from "@/core/simulator";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
-import { cartItems, carts, confirmations, orders, type ConfirmationSnapshot, type OrderLine } from "@/server/db/schema";
+import { cartItems, carts, confirmations, orders, restaurants, type ConfirmationSnapshot, type OrderLine } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
 import { randomId } from "@/server/ids";
 
@@ -41,6 +41,18 @@ export function fromOrderLine(l: OrderLine): CartLine {
     allergens: l.allergens,
     prep_minutes: l.prepMinutes,
   };
+}
+
+/** Length of the random part of a confirmation id (24 characters of 5 bits = 120 bits). */
+const CONFIRMATION_ID_LENGTH = 24;
+const CONFIRMATION_ID_PREFIX = "cnf";
+/** Longest id place_order will look up; anything longer cannot be one of ours. */
+const CONFIRMATION_ID_MAX = CONFIRMATION_ID_PREFIX.length + 1 + CONFIRMATION_ID_LENGTH;
+
+/** "10 minutes", "1 minute", "30 seconds": the confirmation time as a person would say it. */
+export function formatDuration(seconds: number): string {
+  const [n, unit] = seconds >= 60 && seconds % 60 === 0 ? [seconds / 60, "minute"] : [seconds, "second"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
 }
 
 function describeItems(lines: readonly CartLine[]): string {
@@ -104,7 +116,7 @@ export async function previewOrder(userId: string): Promise<Preview> {
       .update(confirmations)
       .set({ usedAt: now })
       .where(and(eq(confirmations.userId, userId), isNull(confirmations.usedAt)));
-    const id = randomId("cnf", 24);
+    const id = randomId(CONFIRMATION_ID_PREFIX, CONFIRMATION_ID_LENGTH);
     await tx.insert(confirmations).values({
       id,
       userId,
@@ -161,6 +173,16 @@ export async function placeOrder(userId: string, input: { confirmationId: string
   const cat = await getCatalogue();
   const { rules, simSecondsPerMinute } = getConfig();
   const confirmationId = input.confirmationId.trim();
+  if (confirmationId === "") {
+    throw new DomainError("CONFIRMATION_REQUIRED", "place_order needs the confirmation_id that preview_order returned.", {
+      hint: "Call preview_order, show the summary, get the user's explicit yes, and use the confirmation_id it returns.",
+    });
+  }
+  if (confirmationId.length > CONFIRMATION_ID_MAX) {
+    throw new DomainError("CONFIRMATION_NOT_FOUND", "That confirmation_id does not exist for this user.", {
+      hint: "Call preview_order, show the summary to the user, get their explicit yes, and use the confirmation_id it returns.",
+    });
+  }
   const outcome = await db.transaction(async (tx): Promise<PlaceOutcome> => {
     // Cart lock first, as previewOrder does: the opposite order could deadlock a concurrent preview.
     const cart = await lockCart(tx, userId);
@@ -175,7 +197,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
       });
     }
     if (conf.usedAt && !conf.orderId) {
-      throw new DomainError("CONFIRMATION_EXPIRED", "A newer preview replaced this confirmation, so only the latest one can be used.", {
+      throw new DomainError("CONFIRMATION_EXPIRED", "This confirmation is no longer valid: a newer preview replaced it, or a dish sold out after it was made. Only the latest preview can be used.", {
         hint: "Place the order with the confirmation_id from the latest preview_order, or call preview_order again and get a fresh yes from the user.",
       });
     }
@@ -187,7 +209,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
     }
     const now = new Date();
     if (conf.expiresAt.getTime() <= now.getTime()) {
-      throw new DomainError("CONFIRMATION_EXPIRED", `This confirmation expired (they last ${Math.round(rules.confirmationTtlSeconds / 60)} minutes).`, {
+      throw new DomainError("CONFIRMATION_EXPIRED", `This confirmation expired (they last ${formatDuration(rules.confirmationTtlSeconds)}).`, {
         hint: "Call preview_order again, show the new summary, and get a fresh yes from the user.",
       });
     }
@@ -203,7 +225,9 @@ export async function placeOrder(userId: string, input: { confirmationId: string
         hint: "Call preview_order again and show the user the new summary, including where it will be delivered, before placing the order.",
       });
     }
-    const restaurant = cat.restaurants.get(conf.snapshot.restaurantId)!;
+    // The catalogue may be cached on a warm instance; the open flag is read live so a late closing is refused.
+    const [live] = await tx.select({ isOpen: restaurants.isOpen }).from(restaurants).where(eq(restaurants.id, conf.snapshot.restaurantId));
+    const restaurant = { ...cat.restaurants.get(conf.snapshot.restaurantId)!, isOpen: live?.isOpen ?? false };
     const problems = cartProblems(cat, ctx, restaurant, items, await soldOutAmong(tx, items.map((i) => i.dishId)));
     // Closed is always the first problem, and it is refused before the sold-out branch voids the confirmation.
     if (problems[0]?.code === "RESTAURANT_CLOSED") throw refusal(problems);

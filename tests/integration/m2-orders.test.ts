@@ -6,7 +6,7 @@ import type { Catalogue, Dish } from "@/core/catalogue";
 import type { CartView, CancelResult, OrderView, PlaceResult, Preview } from "@/core/schemas";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
-import { profiles, soldOutDishes } from "@/server/db/schema";
+import { profiles, restaurants, soldOutDishes } from "@/server/db/schema";
 import { getCatalogue } from "@/server/services/catalogue";
 import { setDishStock } from "@/server/services/stock";
 import { verifyApiToken } from "@/server/services/tokens";
@@ -15,6 +15,7 @@ import { connect, expectError, expectOk, mintToken, setupDb } from "./helpers";
 
 let cat: Catalogue;
 const closedNow: { isOpen: boolean }[] = [];
+const reopenInDb: string[] = [];
 
 beforeAll(async () => {
   await setupDb();
@@ -24,6 +25,7 @@ beforeAll(async () => {
 afterEach(async () => {
   vi.useRealTimers();
   for (const r of closedNow.splice(0)) r.isOpen = true;
+  for (const id of reopenInDb.splice(0)) await (await getDb()).update(restaurants).set({ isOpen: true }).where(eq(restaurants.id, id));
   await (await getDb()).delete(soldOutDishes);
 });
 
@@ -43,6 +45,13 @@ function close(dish: Dish): void {
   const restaurant = cat.restaurants.get(dish.restaurantId) as { isOpen: boolean };
   restaurant.isOpen = false;
   closedNow.push(restaurant);
+}
+
+/** Closes in the catalogue and in the database, as a real closing is: place_order reads the database flag. */
+async function closeEverywhere(dish: Dish): Promise<void> {
+  close(dish);
+  await (await getDb()).update(restaurants).set({ isOpen: false }).where(eq(restaurants.id, dish.restaurantId));
+  reopenInDb.push(dish.restaurantId);
 }
 
 async function signedIn(diet: string): Promise<{ client: Client; userId: string }> {
@@ -98,7 +107,7 @@ describe("closed restaurants", () => {
     const dish = dishIn(() => true);
     await expectOk(client, "add_to_cart", { dish_id: dish.id });
     const preview = await expectOk<Preview>(client, "preview_order");
-    close(dish);
+    await closeEverywhere(dish);
     await setDishStock({ dishId: dish.id, soldOut: true });
     expect((await expectError(client, "place_order", { confirmation_id: preview.confirmation_id })).code).toBe("RESTAURANT_CLOSED");
   });
@@ -109,7 +118,7 @@ describe("closed restaurants", () => {
     const name = cat.restaurants.get(dish.restaurantId)!.name;
     await expectOk(client, "add_to_cart", { dish_id: dish.id });
     const { confirmation_id } = await expectOk<Preview>(client, "preview_order");
-    close(dish);
+    await closeEverywhere(dish);
     const add = await expectError(client, "add_to_cart", { dish_id: dish.id });
     const preview = await expectError(client, "preview_order");
     const place = await expectError(client, "place_order", { confirmation_id });
