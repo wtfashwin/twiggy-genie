@@ -43,6 +43,7 @@ export function CartPanel({ refreshKey }: { refreshKey: string }) {
     try {
       setCart(await request());
       setProblem(undefined);
+      setTick((t) => t + 1); // restart the poll so an older in-flight read cannot overwrite this change
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "That did not go through. Check your connection and try again.");
     }

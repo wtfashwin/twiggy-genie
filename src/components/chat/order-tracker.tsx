@@ -52,26 +52,30 @@ export function etaFacts(view: OrderView): { quoteMinutes: number; expectedAt: s
   return { quoteMinutes: view.eta_minutes, expectedAt: view.expected_delivery_at, secondsPerMinute };
 }
 
+/** A cancel failure is only true for the status it happened at. */
+export const visibleNote = (note: { text: string; status: string } | undefined, status: string) => (note?.status === status ? note.text : undefined);
+
 const timeOnly = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
 export function OrderTracker({ orderId, compact = false }: { orderId: string; compact?: boolean }) {
   const { view, problem } = useOrderStream(orderId);
   const [cancelling, setCancelling] = useState(false);
-  const [note, setNote] = useState<string>();
+  const [note, setNote] = useState<{ text: string; status: string }>();
   if (!view) return <Card className="px-4 py-3 text-base text-stone-500">{problem ?? `Connecting to order ${orderId}…`}</Card>;
   return (
     <OrderTrackerView
       view={view}
       compact={compact}
-      problem={note ?? problem}
+      problem={visibleNote(note, view.status) ?? problem}
       cancelling={cancelling}
       onCancel={async () => {
         setCancelling(true);
+        setNote(undefined);
         try {
           await api(`/api/orders/${orderId}/cancel`, { method: "POST", body: { reason: "Cancelled from the order card" } });
           setNote(undefined);
         } catch (error) {
-          setNote(error instanceof Error ? error.message : "Could not cancel");
+          setNote({ text: error instanceof Error ? error.message : "Could not cancel", status: view.status });
         } finally {
           setCancelling(false);
         }

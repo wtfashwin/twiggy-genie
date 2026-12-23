@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import type { OrderView } from "@/core/schemas";
-import { OrderTrackerView, etaFacts } from "@/components/chat/order-tracker";
+import { OrderTrackerView, etaFacts, visibleNote } from "@/components/chat/order-tracker";
 
 const base = {
   order_id: "ord_1",
@@ -44,5 +44,24 @@ describe("order tracker times (M2 U1)", () => {
     const v = { ...base, expected_delivery_at: undefined } as OrderView;
     expect(etaFacts(v)).toBeUndefined();
     expect(show(v)).not.toContain("Arrives about");
+  });
+});
+
+describe("tracker review fixes", () => {
+  it("a delivered order shows no quote line", () => {
+    const v = { ...base, status: "DELIVERED", can_cancel: false } as OrderView;
+    expect(show(v)).not.toContain("Quoted");
+  });
+
+  it("rounds the demo pace to two decimals", () => {
+    const v = { ...base, eta_minutes: 7, expected_delivery_at: "2026-12-23T10:00:01.000Z" } as OrderView;
+    expect(etaFacts(v)?.secondsPerMinute).toBe(0.14);
+  });
+
+  it("a cancel failure is shown only at the status it happened at", () => {
+    const note = { text: "Too late", status: "PREPARING" };
+    expect(visibleNote(note, "PREPARING")).toBe("Too late");
+    expect(visibleNote(note, "OUT_FOR_DELIVERY")).toBeUndefined();
+    expect(visibleNote(undefined, "PREPARING")).toBeUndefined();
   });
 });

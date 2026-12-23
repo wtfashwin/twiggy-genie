@@ -61,6 +61,7 @@ export default function OrdersPage() {
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="tabular">{inr(o.total_inr)}</span>
+                  {o.status === "CANCELLED" && <span className="tabular text-stone-600">Refund {inr(o.refund_inr ?? 0)}</span>}
                   <Badge tone={o.status === "DELIVERED" ? "green" : "red"}>{o.status === "DELIVERED" ? "Delivered" : "Cancelled"}</Badge>
                 </div>
               </Card>
