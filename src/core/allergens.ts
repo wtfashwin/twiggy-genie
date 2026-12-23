@@ -102,7 +102,7 @@ export function normalizeAllergens(input: readonly string[]): NormalizedAllergen
   for (const raw of input) {
     const word = clean(raw);
     if (!word) {
-      // Nothing Latin survived (another script): keep it as given so the user still gets the "not tracked" warning.
+      // Nothing matchable survived (another script, or only a word like "allergy"): keep it as given so the user still gets the "not tracked" warning.
       const kept = raw.normalize("NFKC").trim().toLowerCase();
       if (/\p{L}/u.test(kept)) unknown.add(kept);
       continue;
