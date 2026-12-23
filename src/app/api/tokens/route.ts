@@ -1,10 +1,9 @@
 import * as z from "zod";
 
 import { getConfig } from "@/server/config";
-import { getDb } from "@/server/db/client";
 import { authed } from "@/server/guard";
 import { json, readJson } from "@/server/http";
-import { assertRoomForApiToken, issueApiToken, listApiTokens } from "@/server/services/tokens";
+import { issueApiTokenWithinCap, listApiTokens } from "@/server/services/tokens";
 
 const CreateToken = z.strictObject({ label: z.string().trim().min(1).max(60).default("MCP client") });
 
@@ -14,8 +13,7 @@ export const GET = authed(async ({ userId }) => ({ tokens: await listApiTokens(u
 export const POST = authed(
   async ({ userId }, request) => {
     const { label } = CreateToken.parse(await readJson(request));
-    await assertRoomForApiToken(userId);
-    const created = await issueApiToken(await getDb(), userId, label);
+    const created = await issueApiTokenWithinCap(userId, label);
     return json({ id: created.id, token: created.token, label }, 201);
   },
   { sessionOnly: true },

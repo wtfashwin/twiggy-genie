@@ -287,6 +287,20 @@ describe("chat access", () => {
     expect(wrongKey.status).toBe(403);
   });
 
+  it("holds the token cap when requests arrive together", async () => {
+    process.env.API_TOKENS_MAX_ACTIVE = "2";
+    resetConfig();
+    try {
+      const r = await routes();
+      const cookie = cookieOf(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("tokrace@example.com") })));
+      const results = await Promise.all(Array.from({ length: 6 }, () => r.tokens.POST(req("/api/tokens", { method: "POST", cookie, body: {} }))));
+      expect(results.filter((x) => x.status === 201)).toHaveLength(2);
+    } finally {
+      delete process.env.API_TOKENS_MAX_ACTIVE;
+      resetConfig();
+    }
+  });
+
   it("caps active MCP tokens per user, frees a slot on revoke, and lists only live tokens", async () => {
     process.env.API_TOKENS_MAX_ACTIVE = "2";
     resetConfig();

@@ -3,7 +3,7 @@ import { and, count, eq, gt, isNull, or } from "drizzle-orm";
 import { runAfterResponse } from "@/server/background";
 import { getConfig } from "@/server/config";
 import { getDb, type Executor } from "@/server/db/client";
-import { apiTokens } from "@/server/db/schema";
+import { apiTokens, users } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
 import { newApiToken, randomId, sha256Hex } from "@/server/ids";
 
@@ -56,13 +56,20 @@ export async function verifyApiToken(raw: string): Promise<{ userId: string; tok
   return { userId: row.userId, tokenId: row.id };
 }
 
-/** Refuses a new token when the user already holds the allowed number of live ones. */
-export async function assertRoomForApiToken(userId: string): Promise<void> {
+/**
+ * Issues a token unless the user already holds the allowed number of live ones. The count and the insert
+ * share one transaction behind a lock on the user row, so requests that arrive together cannot all pass the count.
+ */
+export async function issueApiTokenWithinCap(userId: string, label: string): Promise<{ id: string; token: string }> {
   const db = await getDb();
-  const live = and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt), or(isNull(apiTokens.expiresAt), gt(apiTokens.expiresAt, new Date())));
-  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(apiTokens).where(live);
-  const max = getConfig().apiTokensMaxActive;
-  if (n >= max) throw new DomainError("INVALID_INPUT", `You already have ${max} active tokens. Revoke one you no longer use, then try again.`);
+  return db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+    const live = and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt), or(isNull(apiTokens.expiresAt), gt(apiTokens.expiresAt, new Date())));
+    const [{ n } = { n: 0 }] = await tx.select({ n: count() }).from(apiTokens).where(live);
+    const max = getConfig().apiTokensMaxActive;
+    if (n >= max) throw new DomainError("INVALID_INPUT", `You already have ${max} active tokens. Revoke one you no longer use, then try again.`);
+    return issueApiToken(tx, userId, label);
+  });
 }
 
 export async function listApiTokens(userId: string) {
