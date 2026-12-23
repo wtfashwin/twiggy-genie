@@ -1,21 +1,24 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { catalogueFromDataset, type Catalogue } from "@/core/catalogue";
+import { catalogueFromDataset, type Catalogue, type Restaurant } from "@/core/catalogue";
 import type { Allergen, City, Diet } from "@/core/constants";
 import { computeEta } from "@/core/eta";
 import { buildMenu } from "@/core/menu";
 import type { SearchResult } from "@/core/schemas";
 import { DEFAULT_RULES } from "@/core/rules";
 import { parseQuery } from "@/core/query";
-import { dishEta, sampleNote, searchCatalogue, type SearchFilters, type SearchUser } from "@/core/search";
+import { buildPodIndex } from "@/core/pods";
+import { cityReach, dishEta, sampleNote, searchCatalogue, type SearchFilters, type SearchUser } from "@/core/search";
 import { MIN_DELIVERY_MINUTES } from "@/core/simulator";
 import { loadDataset } from "@/server/dataset";
 
 let cat: Catalogue;
+let index: ReturnType<typeof buildPodIndex<Restaurant>>;
 
 beforeAll(async () => {
   const ds = await loadDataset();
   cat = catalogueFromDataset(ds.restaurants, ds.dishes);
+  index = buildPodIndex([...cat.restaurants.values()], { cell: 8, pod: 7 });
 });
 
 function user(city: City, diet: Diet, allergens: Allergen[] = []): SearchUser {
@@ -25,7 +28,7 @@ function user(city: City, diet: Diet, allergens: Allergen[] = []): SearchUser {
 const NONE: ReadonlySet<string> = new Set();
 
 function search(u: SearchUser, f: SearchFilters, soldOut = NONE): SearchResult {
-  return searchCatalogue(cat, u, f, DEFAULT_RULES, soldOut);
+  return searchCatalogue(cat, u, f, DEFAULT_RULES, soldOut, cityReach(index, u.location, u.city, DEFAULT_RULES.deliveryRadiusKm));
 }
 
 const dishesOf = (r: SearchResult) => r.results.flatMap((h) => h.matching_dishes);

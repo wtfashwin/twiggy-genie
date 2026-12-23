@@ -12,6 +12,7 @@ import { DomainError } from "@/server/errors";
 
 import { getCatalogue } from "./catalogue";
 import { loadUserContext, type UserContext } from "./context";
+import { reachInCity } from "./location";
 import { soldOutAmong } from "./stock";
 import { currentWeather } from "./weather";
 
@@ -24,7 +25,8 @@ function cityDishIds(cat: Catalogue, city: City): string[] {
 export async function searchForUser(userId: string, filters: SearchFilters): Promise<SearchResult> {
   const db = await getDb();
   const [cat, ctx] = await Promise.all([getCatalogue(), loadUserContext(db, userId)]);
-  return searchCatalogue(cat, ctx.searchUser, filters, getConfig().rules, await soldOutAmong(db, cityDishIds(cat, ctx.city)));
+  const [soldOut, reach] = await Promise.all([soldOutAmong(db, cityDishIds(cat, ctx.city)), reachInCity(ctx.searchUser.location, ctx.city)]);
+  return searchCatalogue(cat, ctx.searchUser, filters, getConfig().rules, soldOut, reach);
 }
 
 /** Caps from the user's budget and this cart's limits; shared by suggestions and "can order" on usuals. */

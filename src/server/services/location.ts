@@ -7,7 +7,7 @@ import { roundCoord } from "@/core/coords";
 import { haversineKm, type LatLng } from "@/core/eta";
 import { buildPodIndex, cellOf, inReach, podOf, type PodIndex } from "@/core/pods";
 import { cleanLabel } from "@/core/sanitize";
-import { dishEta } from "@/core/search";
+import { cityReach, dishEta, type ReachList } from "@/core/search";
 import type { Catalogue, Restaurant } from "@/core/catalogue";
 import { getConfig } from "@/server/config";
 import { DomainError } from "@/server/errors";
@@ -140,7 +140,7 @@ const tenth = (km: number) => Math.round(km * 10) / 10;
 async function summarise(point: LatLng, city: City): Promise<ReachSummary> {
   const { cat, index } = await podIndex();
   const { rules } = getConfig();
-  const reach = inReach(index, point, rules.deliveryRadiusKm).filter((w) => w.restaurant.city === city);
+  const reach = cityReach(index, point, city, rules.deliveryRadiusKm);
   const etas = reach
     .filter((w) => w.restaurant.isOpen)
     .flatMap((w) => (cat.dishesByRestaurant.get(w.restaurant.id) ?? []).map((d) => dishEta(d.prepMinutes, w.km, rules)));
@@ -150,6 +150,12 @@ async function summarise(point: LatLng, city: City): Promise<ReachSummary> {
     ...(nearest ? { nearest_restaurant: { name: nearest.restaurant.name, distance_km: tenth(nearest.km) } } : {}),
     ...(etas.length > 0 ? { fastest_eta_min: Math.min(...etas) } : {}),
   };
+}
+
+/** Restaurants of `city` within the delivery radius of the point, nearest first: the same list the profile and the location checks use. */
+export async function reachInCity(point: LatLng, city: City): Promise<ReachList> {
+  const { index } = await podIndex();
+  return cityReach(index, point, city, getConfig().rules.deliveryRadiusKm);
 }
 
 /** True when the saved point is the sample address in the middle of the city (the default), not a place the user chose. */

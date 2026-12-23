@@ -1,7 +1,8 @@
 import { normalizeAllergens } from "./allergens";
 import type { Catalogue, Dish, Restaurant } from "./catalogue";
 import type { Allergen, City, Cuisine, Diet } from "./constants";
-import { haversineKm, travelMinutes, type LatLng } from "./eta";
+import { travelMinutes, type LatLng } from "./eta";
+import { inReach, type PodIndex } from "./pods";
 import { MIN_DELIVERY_MINUTES } from "./simulator";
 import { resolveName } from "./fuzzy";
 import { checkDishSafety, type SafetyProfile } from "./guardrails";
@@ -38,6 +39,19 @@ export interface SearchUser {
   sample?: boolean;
 }
 
+/** A restaurant within reach of a point and its exact distance in km. */
+export type ReachList = Array<{ restaurant: Restaurant; km: number }>;
+
+/**
+ * The one definition of "in reach": restaurants of the user's city within the delivery radius, nearest first.
+ * Pods give the candidates, exact haversine decides, then the same-city rule. Search, the profile and the
+ * location checks all call this. Cost: a fixed number of pods (469 at 15 km, res 7) plus their restaurants,
+ * however many restaurants exist.
+ */
+export function cityReach(index: PodIndex<Restaurant>, point: LatLng, city: City, radiusKm: number): ReachList {
+  return inReach(index, point, radiusKm).filter((w) => w.restaurant.city === city);
+}
+
 /** The note that goes with every distance and time measured from a sample address. */
 export const sampleNote = (city: string): string => `Distances and times are from the sample address in the middle of ${city}, not from the user's own place. Ask the user to set their own place for real ones.`;
 
@@ -72,7 +86,7 @@ export function safetyNote(diet: Diet, allergens: readonly Allergen[]): string {
   return `Every dish listed is safe for this user's profile: ${parts.join("; ")}.`;
 }
 
-export function restaurantCard(r: Restaurant, distanceKm: number, rules: Pick<Rules, "deliveryRadiusKm">): RestaurantCard {
+export function restaurantCard(r: Restaurant, distanceKm: number, rules: Pick<Rules, "deliveryRadiusKm" | "travelMinutesPerKm">): RestaurantCard {
   return {
     restaurant_id: r.id,
     name: r.name,
@@ -82,7 +96,9 @@ export function restaurantCard(r: Restaurant, distanceKm: number, rules: Pick<Ru
     is_open: r.isOpen,
     can_order: r.isOpen && distanceKm <= rules.deliveryRadiusKm,
     open_hours: r.openHours,
+    price_band: r.priceBand,
     distance_km: Math.round(distanceKm * 10) / 10,
+    travel_minutes: travelMinutes(distanceKm, rules.travelMinutesPerKm),
     description: r.description,
     ...(r.injectionFlags.length > 0 ? { content_warning: CONTENT_WARNING } : {}),
   };
@@ -110,8 +126,11 @@ export function dishCard(d: Dish, distanceKm: number, rules: Pick<Rules, "travel
 
 type Stage = { name: string; keep: (c: Candidate) => boolean };
 
-/** `soldOut` holds the ids of dishes that ran out; they are never returned, because they cannot be ordered. */
-export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchFilters, rules: Rules, soldOut: ReadonlySet<string>): SearchResult {
+/**
+ * `reach` is the user's `cityReach`. `soldOut` holds the ids of dishes that ran out; they are never returned,
+ * because they cannot be ordered. Cost: one pass over the dishes of the restaurants in reach (about 20 x 25).
+ */
+export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchFilters, rules: Rules, soldOut: ReadonlySet<string>, reach: ReachList): SearchResult {
   const cuisine: Cuisine | undefined = input.cuisine ? parseCuisine(input.cuisine) : undefined;
   // A cuisine Twiggy does not have ("spicy", "something light") is read like query text, so spice,
   // diet and food words in it apply. Taken as dish words, "spicy" matched nothing at all.
@@ -137,9 +156,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
     );
   }
 
-  const pool = (cat.restaurantsByCity.get(user.city) ?? [])
-    .map((r) => ({ r, km: haversineKm(user.location, r) }))
-    .filter((x) => x.km <= rules.deliveryRadiusKm);
+  const pool = reach.map(({ restaurant, km }) => ({ r: restaurant, km }));
 
   const all: Candidate[] = pool.flatMap(({ r, km }) =>
     (cat.dishesByRestaurant.get(r.id) ?? []).map((dish) => {

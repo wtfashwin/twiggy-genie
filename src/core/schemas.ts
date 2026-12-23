@@ -38,8 +38,10 @@ export const RestaurantCardSchema = z.object({
   rating: z.number(),
   is_open: z.boolean(),
   can_order: z.boolean().describe("False when the restaurant is closed or outside the user's delivery area"),
-  open_hours: z.string(),
-  distance_km: z.number(),
+  open_hours: z.string().describe("The usual hours, for information only. is_open decides whether the restaurant takes orders"),
+  price_band: int().min(1).max(4).describe("1 (cheapest) to 4 (dearest)"),
+  distance_km: z.number().describe("Display only, rounded to 0.1 km"),
+  travel_minutes: int().describe("Simulated minutes of travel to the user, from the exact distance. A dish's eta_minutes is its prep_minutes plus this"),
   description: z.string(),
   content_warning: z
     .string()
