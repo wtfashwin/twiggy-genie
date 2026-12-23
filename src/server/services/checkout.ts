@@ -209,7 +209,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
     }
     const now = new Date();
     if (conf.expiresAt.getTime() <= now.getTime()) {
-      throw new DomainError("CONFIRMATION_EXPIRED", `This confirmation expired (they last ${formatDuration(rules.confirmationTtlSeconds)}).`, {
+      throw new DomainError("CONFIRMATION_EXPIRED", `This confirmation expired. Confirmations last ${formatDuration(rules.confirmationTtlSeconds)}.`, {
         hint: "Call preview_order again, show the new summary, and get a fresh yes from the user.",
       });
     }

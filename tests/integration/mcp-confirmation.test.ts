@@ -148,7 +148,7 @@ describe("confirmation concurrency", () => {
     try {
       const err = await expectError(client, "place_order", { confirmation_id });
       expect(err.code).toBe("CONFIRMATION_EXPIRED");
-      expect(err.message).toContain("10 minutes");
+      expect(err.message).toBe("This confirmation expired. Confirmations last 10 minutes.");
     } finally {
       vi.useRealTimers();
     }
