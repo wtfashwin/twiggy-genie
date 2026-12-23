@@ -30,10 +30,7 @@ export const LocationInput = z.discriminatedUnion("source", [
 ]);
 export type LocationInput = z.infer<typeof LocationInput>;
 
-export const AddressLineInput = z
-  .string()
-  .max(ADDRESS_LINE_MAX)
-  .refine((v) => !/[<>]/.test(v), "Leave out the < and > characters.");
+export const AddressLineInput = z.string().max(ADDRESS_LINE_MAX);
 
 export interface ResolvedLocation {
   lat: number;

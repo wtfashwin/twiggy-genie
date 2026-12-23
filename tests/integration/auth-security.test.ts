@@ -291,11 +291,11 @@ describe("session cap", () => {
 });
 
 describe("address line", () => {
-  it("refuses angle brackets and still saves an ordinary address", async () => {
+  it("saves an address with angle brackets as plain text and still saves an ordinary one", async () => {
     const cookie = await signup("addr1@example.com");
     const r = await routes();
     const put = (address_line: string) => r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body: { address_line } }));
-    expect((await put("12 MG Road <b>x</b>")).status).toBe(400);
+    expect((await put("Plot <5>, MG Road")).status).toBe(200);
     expect((await put("Flat 4B, Rose Apartments, MG Road & 2nd Cross")).status).toBe(200);
   });
 });
