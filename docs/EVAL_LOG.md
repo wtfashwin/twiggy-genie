@@ -85,3 +85,12 @@ Production https://twig-brown.vercel.app at `88567ea`. Method: 20 calls each of 
 |---|---|---|
 | `tools/list` | 164 | 225 |
 | `view_cart` | 127 | 177 |
+
+Measured again after the M3 build was deployed (`b4d58de`, same method, with one dish in the cart):
+
+| Call | p50, ms | p95, ms |
+|---|---|---|
+| `tools/list` | 172 | 231 |
+| `view_cart` | 126 | 171 |
+
+The numbers did not move. `tools/list` stays the slowest call because it carries all 13 schemas (about 50 KB), and a client calls it once per session, so it is left as it is.
