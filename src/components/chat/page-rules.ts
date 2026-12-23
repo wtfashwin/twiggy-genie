@@ -26,7 +26,10 @@ export const isStale = (index: number, editedAt: number, pending: number): boole
 const NO_DISH = "What would you like to eat?";
 
 /** The hint inside the message box: a real dish from this user's city without its size note in brackets (the rest of the name still matches), or a plain question when none is known yet. */
-export const inputExample = (dishName: string | undefined): string => (dishName ? `e.g. ${dishName.replace(/\s*\([^)]*\)\s*$/, "")}` : NO_DISH);
+export const inputExample = (dishName: string | undefined): string => {
+  const name = dishName?.replace(/\s*\([^)]*\)\s*$/, "").trim();
+  return name ? `e.g. ${name}` : NO_DISH;
+};
 
 const CART_COPY = {
   closed: (name: string) => `${name} is closed right now and cannot take orders. Pick a dish from an open restaurant instead.`,

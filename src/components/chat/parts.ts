@@ -60,7 +60,7 @@ const TOOL_LABEL: Record<string, string> = {
   get_profile: "Reading your profile",
 };
 /** Wording for a call that finished well, where the running wording would read wrong. */
-const DONE_LABEL: Record<string, string> = { place_order: "Order placed" };
+const DONE_LABEL: Record<string, string> = { place_order: "Order placed", preview_order: "Order preview ready" };
 const TOOL_LABEL_FALLBACK = "Working on it";
 
 /** Plain words for a tool call; the exact tool name stays inside the opened details. */

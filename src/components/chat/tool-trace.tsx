@@ -11,7 +11,7 @@ export function ToolTrace({ view }: { view: ToolView }) {
   const ms = view.result?._meta?.["twiggy/ms"];
   return (
     <details className="group min-w-0 max-w-full rounded-lg border border-stone-200 bg-stone-50/70 text-base open:bg-white">
-      <summary className="flex min-w-0 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 text-stone-600 select-none">
+      <summary className="flex min-h-11 min-w-0 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 text-stone-600 select-none">
         <span className={cn("size-1.5 shrink-0 rounded-full", running ? "animate-pulse bg-amber-500" : error ? "bg-red-500" : "bg-emerald-500")} />
         <span className="shrink-0 text-base text-stone-800">{traceLabel(view.name, !running && !error)}</span>
         {view.byApp && <Badge tone="blue">by Twiggy app</Badge>}

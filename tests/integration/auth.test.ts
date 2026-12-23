@@ -140,6 +140,14 @@ describe("web auth", () => {
     expect(created.status).toBe(400);
   });
 
+  it("the profile body refuses unknown keys with INVALID_INPUT", async () => {
+    const r = await routes();
+    const cookie = cookieOf(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("strict3@example.com"), headers: { "x-forwarded-for": "192.0.2.63" } })));
+    const res = await r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body: { diet: "veg", allergens: [], city: "Mumbai", bogus: 1 } }));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INVALID_INPUT");
+  });
+
   it("creates MCP tokens that work on /mcp until revoked", async () => {
     const r = await routes();
     const cookie = cookieOf(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("tok@example.com") })));
