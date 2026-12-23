@@ -163,6 +163,19 @@ describe("search: filters, cards and notes", () => {
     expect(search(BLR(), { cuisine: "Biryani" }).notes.filter((n) => n.includes("no \"Biryani\" cuisine"))).toEqual([]);
   });
 
+  it("a known cuisine the city has no restaurant for says which cuisines the city has", () => {
+    const here = [...new Set(cat.restaurantsByCity.get("Bengaluru")!.map((x) => x.cuisine))].sort();
+    const missing = (["Biryani", "Seafood"] as const).filter((c) => !here.includes(c));
+    expect(missing.length).toBeGreaterThan(0);
+    for (const cuisine of missing) {
+      const r = search(BLR(), { cuisine });
+      expect(r.results).toEqual([]);
+      expect(r.notes).toContain(`Twiggy has no ${cuisine} restaurant in Bengaluru. Cuisines here: ${here.join(", ")}.`);
+    }
+    const present = search(BLR(), { cuisine: here[0] });
+    expect(present.notes.filter((n) => n.includes("Cuisines here"))).toEqual([]);
+  });
+
   it("more matches than the limit give one note with the count", () => {
     const full = search(BLR(), { limit: 20 }).results.length;
     expect(full).toBeGreaterThan(3);

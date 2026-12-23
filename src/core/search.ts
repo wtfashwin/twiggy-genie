@@ -258,9 +258,11 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
   }
   const more = result.total_restaurants - result.results.length;
   if (more > 0) notes.push(`${more} more restaurant${plural(more, " matches", "s match")}. Raise limit (up to ${SEARCH.maxLimit}) to see them.`);
-  if (input.cuisine && !cuisine && survivors.length === 0) {
+  if (input.cuisine && survivors.length === 0) {
     const here = [...new Set((cat.restaurantsByCity.get(user.city) ?? []).map((r) => r.cuisine))].sort();
-    notes.push(`Twiggy has no "${input.cuisine}" cuisine in ${user.city}. Cuisines here: ${here.join(", ")}.`);
+    const list = `Cuisines here: ${here.join(", ")}.`;
+    if (!cuisine) notes.push(`Twiggy has no "${input.cuisine}" cuisine in ${user.city}. ${list}`);
+    else if (!here.includes(cuisine)) notes.push(`Twiggy has no ${cuisine} restaurant in ${user.city}. ${list}`);
   }
 
   const threshold = survivors.length === 0 ? DID_YOU_MEAN_LOOSE : DID_YOU_MEAN_STRICT;
