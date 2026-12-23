@@ -119,6 +119,7 @@ describe("traps from the sample intents", () => {
     const r = search(user("Pune", "veg"), { query: "paneer biryani" });
     expect(r.match).toBe("partial");
     expect(r.notes.join(" ")).toMatch(/biryani/);
+    expect(r.notes.join(" ")).toMatch(/ask the user before ordering one in its place/);
     expect(dishesOf(r).every((d) => /paneer/i.test(d.name))).toBe(true);
   });
 

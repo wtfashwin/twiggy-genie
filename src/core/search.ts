@@ -245,7 +245,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
     total_restaurants: new Set(survivors.map((c) => c.restaurant.id)).size,
   };
   if (partial && missingWords.length > 0) {
-    notes.push(`Nothing on Twiggy in ${user.city} matches "${missingWords.join(" ")}"; results match the rest of the search.`);
+    notes.push(`Nothing on Twiggy in ${user.city} matches "${missingWords.join(" ")}"; results match the rest of the search, so offer them as alternatives and ask the user before ordering one in its place.`);
   }
 
   const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
