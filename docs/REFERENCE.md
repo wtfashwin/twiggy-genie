@@ -41,14 +41,14 @@ The brief names 8 tools, and they are the graded contract: `search_restaurants`,
 
 | Tool | What it does |
 |---|---|
-| `search_restaurants` | Search the user's city by dish, cuisine or restaurant name, with filters (`cuisine`, `veg`, `max_price`, `min_rating`, `max_eta_minutes`, spice). Every dish returned is safe for the profile. No match returns `no_match_reason` and safe `alternatives`. |
+| `search_restaurants` | Search the user's city by dish, cuisine or restaurant name, with filters (`cuisine`, `veg`, `max_price`, `max_price_band`, `min_rating`, `max_eta_minutes`, spice, `exclude_allergens`). Each restaurant card has `price_band` (1 to 4) and `travel_minutes`. Every dish returned is safe for the profile. No match returns `no_match_reason` and safe `alternatives`. |
 | `get_menu` | A restaurant's safe dishes with ETA, each with a boolean `sold_out`. Sold-out dishes are listed but cannot be ordered. Blocked dishes are listed by name and reason only. |
-| `add_to_cart` | Refuses allergen or diet conflicts, closed restaurants, sold-out dishes (`OUT_OF_STOCK`) and per-order limits, with safe alternatives. `replace_cart: true` empties a cart from another restaurant first, in the same transaction; a refusal rolls that back. |
+| `add_to_cart` | Refuses allergen or diet conflicts, closed restaurants, sold-out dishes (`OUT_OF_STOCK`) and per-order limits, with safe alternatives. `quantity` has no schema maximum. Over `MAX_QTY_PER_LINE` (default 50) the service answers `QUANTITY_LIMIT`. `replace_cart: true` empties a cart from another restaurant first, in the same transaction; a refusal rolls that back. |
 | `update_cart_item`, `clear_cart`, `view_cart` | Edit and read the cart. Quantity 0 removes an item. Raising the quantity of a sold-out dish returns `OUT_OF_STOCK`; lowering it or removing it always works. `view_cart` lists a sold-out item in `notes`. |
 | `set_cart_constraints` | Per-order limits from the conversation ("under ₹300", "within 30 minutes", "no dairy today"). They can only tighten the profile. |
 | `preview_order` | Re-checks everything and returns a `confirmation_id` valid for 10 minutes, bound to this exact cart. |
 | `place_order` | Requires that `confirmation_id`. Totals above ₹2,000 or over the user's budget need a second call with `reconfirmed: true`. The description, the `RECONFIRMATION_REQUIRED` message and hint, and the preview's `next_step` all open with the same instruction: stop, ask the user to confirm the amount, and set `reconfirmed` only after they say yes. |
-| `track_order`, `cancel_order` | PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED. Full refund before PREPARING, 50% while preparing. External MCP clients get a single-call `cancel_order`; Genie's model gets a version that only asks (see "Genie turns"). |
+| `track_order`, `cancel_order` | `track_order` also returns `eta_minutes` (the quote at placement) and `expected_delivery_at` (left out when the order is cancelled). Minutes are simulated minutes. PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED. Full refund before PREPARING, 50% while preparing. External MCP clients get a single-call `cancel_order`; Genie's model gets a version that only asks (see "Genie turns"). |
 | `suggest_dishes` | Read-only, no input. Up to three dishes that are safe for the user, open, within the delivery radius and within the user's budget and this cart's limits, for the India meal and the city's weather (see "Suggestions"). Returns `meal`, `dishes` (each a dish card plus `restaurant_id` and `restaurant_name`) and an optional `reason`. |
 | `get_profile` | Diet, allergens, budget, address, usual orders (see "Usual orders") and recent orders. |
 
@@ -302,7 +302,7 @@ Hinglish (Hindi in Latin letters) gets the English summary after a preview.
 
 ## Stock
 
-A dish can run out. The seeded catalogue has no stock data, so Twiggy keeps it in its own table, `sold_out_dishes` (`dish_id`, `since`, `note`), which `pnpm db:setup` never touches. A row means sold out; with no rows every dish is available. Stock is read from the database on each request and never from the catalogue cache (`soldOutAmong` in `src/server/services/stock.ts`): one query for the dishes involved, whatever their number.
+A dish can run out. The seeded catalogue has no stock data, so Twiggy keeps it in its own table, `sold_out_dishes` (`dish_id`, `since`, `note`), which `pnpm db:setup` never touches. A row means sold out; with no rows every dish is available. Stock is read from the database on each request and never from the catalogue cache (`soldOutAmong` in `src/server/services/stock.ts`): one query for the dishes involved, whatever their number: the ids go in as one array (`= any($1)`).
 
 - `search_restaurants` and `suggest_dishes` leave sold-out dishes out. If that empties a search, `no_match_reason` says every match is sold out, and `alternatives` offer in-stock dishes.
 - `get_menu` still lists them with `sold_out: true`.
@@ -311,9 +311,32 @@ A dish can run out. The seeded catalogue has no stock data, so Twiggy keeps it i
 
 `POST /api/admin/stock` with `{ "dish_id": "D0001", "sold_out": true, "note": "out of paneer" }` (`note` is optional, up to 200 characters) marks a dish sold out; `"sold_out": false` puts it back. The header `x-admin-key` must equal `ADMIN_KEY`. Without `ADMIN_KEY` set the route is 404. A missing or wrong key is 403 (compared in constant time), and each IP is limited by `RATE_LIMIT_ADMIN_IP` before the key is checked. The answer is `{ "dish_id", "sold_out", "since"?, "note"? }`; an unknown dish is `DISH_NOT_FOUND`.
 
+## Commerce API
+
+Both surfaces call the same services. REST paths: `GET /api/restaurants`, `GET /api/restaurants/[id]/menu`, `GET` and `DELETE /api/cart`, `POST /api/cart/items`, `PATCH` and `DELETE /api/cart/items/[dishId]`, `POST /api/checkout/preview`, `GET` and `POST /api/orders`, `GET /api/orders/[id]`, `POST /api/orders/[id]/cancel`, `GET /api/orders/[id]/events` (SSE).
+
+**`GET /api/restaurants` query keys:** `q`, `cuisine`, `veg`, `jain`, `max_price`, `max_price_band` (whole number 1 to 4: that band or cheaper), `min_rating`, `max_eta_minutes`, `min_spice`, `max_spice`, `exclude_allergens` (comma separated, at most 10 items of at most 30 characters, same as MCP; added to the profile's allergens, never instead of them), `sort`, `limit` (1 to 20, default 8). A key not on this list gets `400 INVALID_INPUT`, with the key named in the message and the allowed keys in the hint.
+
+**Cards and orders.** A restaurant card has `price_band` and `travel_minutes`. `get_menu` has `travel_minutes` on the restaurant. The order view (`track_order`, `GET /api/orders/[id]` and each SSE event) has `eta_minutes` and `expected_delivery_at`. `expected_delivery_at` is left out when the order is CANCELLED; `eta_minutes` stays.
+
+**Search notes.** `search_restaurants` can add these notes:
+- `<n> matching closed restaurant was left out because closed restaurants cannot take orders. Search by restaurant name to see it.` (plural: `restaurants were`, `see them`). Shown when closed restaurants pass every other filter.
+- `<n> more restaurant matches. Raise limit (up to 20) to see them.` (plural: `restaurants match`). Shown when more match than `limit`.
+- `Twiggy has no "<cuisine>" cuisine in <city>. Cuisines here: <list>.` Shown only when the cuisine is unknown and nothing was found.
+
+**Errors the build changed.**
+
+| Code | HTTP | Message and hint |
+|---|---|---|
+| `RESTAURANT_CLOSED` | 409 | Same at add, cart view, preview and place. Message: `<name> is closed right now and cannot take orders.` Hint: `Use search_restaurants to find an open restaurant serving something similar.` It is checked before diet, allergen, area and stock, and at place before the sold-out check. |
+| `QUANTITY_LIMIT` | 422 | Message: `At most <N> of one dish per order.` Hint: `Use <N> or fewer, or place a second order for the rest.` Same over MCP and REST. |
+| `INVALID_INPUT` | 400 | Also for an unknown `GET /api/restaurants` query key. |
+
+No new settings or error codes. A cancel refund is `round(total_inr × share)` in whole rupees, halves up (`refundInr`, `src/core/pricing.ts`): 100% in PLACED and ACCEPTED, 50% in PREPARING. It is a recorded number only.
+
 ## Order simulator and ETA
 
-Status is a function of a schedule fixed at placement and the clock (`buildSchedule` in `src/core/simulator.ts`). Times are simulated minutes after placement, and one minute lasts `SIM_SECONDS_PER_MINUTE` real seconds (default 6). Accepted is at minute 1, preparing at 2, out for delivery at `max(prep, 3)` but at least one minute before the end, and delivered at `max(prep + travel, 4)`. So every state lasts at least one simulated minute, and delivery lands on the ETA the preview quoted.
+Status is a function of a schedule fixed at placement and the clock (`buildSchedule` in `src/core/simulator.ts`). Times are simulated minutes after placement, and one minute lasts `SIM_SECONDS_PER_MINUTE` real seconds (default 6). Accepted is at minute 1, preparing at 2, out for delivery at `max(prep, 3)` but at least one minute before the end, and delivered at `max(prep + travel, 4)`. The 4 is `MIN_DELIVERY_MINUTES`, worked out as the lifecycle length minus one (`src/core/simulator.ts`); it is not a setting. So every state lasts at least one simulated minute, and delivery lands on the ETA the preview quoted.
 
 The dataset README says "Delivery ETA = `prep_minutes` + travel time" and "Restaurants with `is_open: false` must not take orders". In code:
 - Travel is `ceil(distance_km × TRAVEL_MINUTES_PER_KM)` (default 3 min per km) and the ETA is never below 4 minutes (`computeEta` in `src/core/eta.ts`).
