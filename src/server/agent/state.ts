@@ -83,6 +83,12 @@ export function awaitsYesFor(messages: readonly UIMessage[], confirmationId: str
   );
 }
 
+/** True when the preview on screen has a summary and a confirmation, so a plain "yes" was meant for it even if the cart has changed since. */
+export function showsPreview(messages: readonly UIMessage[]): boolean {
+  const last = previewOnScreen(messages);
+  return last !== undefined && toolParts(last).some((p) => p.toolName === "preview_order" && !p.output?.isError && typeof p.output?.structuredContent?.confirmation_id === "string");
+}
+
 /** The dish the user tapped "Pick this instead" for. It rides in the message metadata, not the text, so typing "swap to X" never counts. */
 export function swapRequest(messages: readonly UIMessage[]): string | undefined {
   const last = messages.findLast((m) => m.role === "user");

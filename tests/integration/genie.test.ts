@@ -178,6 +178,22 @@ describe("Genie agent", () => {
     await expectError(client, "track_order");
   });
 
+  it("answers a plain yes in code when the cart changed after the preview, and never says an order is being placed", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    await expectOk(client, "add_to_cart", { dish_id: dish.id });
+    const preview = await expectOk(client, "preview_order");
+    await expectOk(client, "update_cart_item", { dish_id: dish.id, quantity: 2 }); // the cart panel does this
+    const { model, calls } = scripted([]);
+    const { text, chunks } = await turn(userId, [user("paneer"), previewMessage(preview), user("yes")], model);
+    expect(calls).toHaveLength(0);
+    expect(chunks.some((c) => c.type === "tool-input-available")).toBe(false);
+    expect(text).toContain("Nothing is waiting to be placed");
+    expect(text).toContain("for a new summary");
+    expect(text).not.toMatch(/being placed|Order placed/);
+    await expectError(client, "track_order");
+  });
+
   it.each([
     { reason: "over the user's budget", budget: 300, quantity: 2, why: "is over your ₹300 budget" },
     { reason: "above ₹2,000", budget: undefined, quantity: 10, why: "is above ₹2,000" },

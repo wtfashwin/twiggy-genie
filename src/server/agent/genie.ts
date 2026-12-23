@@ -28,7 +28,7 @@ import { isAffirmation } from "./affirm";
 import { DAILY_LIMIT_FALLBACK_SECONDS, requestsLeft, resolveChain, type ResolvedModel } from "./models";
 import { CONTEXT_TAG, genieInstructions, MAX_CHAT_MESSAGES, turnContext } from "./policy";
 import { compactTools, selectModelTools } from "./diet";
-import { awaitsYesFor, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, offeredChoices, pendingCancelFor, swapRequest, type PendingPreview } from "./state";
+import { awaitsYesFor, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, offeredChoices, pendingCancelFor, showsPreview, swapRequest, type PendingPreview } from "./state";
 
 
 export interface TurnStats {
@@ -400,6 +400,7 @@ function turnStats(model: ResolvedModel, steps: number): TurnStats {
   return { modelId, path: "model", steps, modelsUsed: model.chain?.servedModels() ?? [model.id], ...(rejected ? { rejectedRequests: rejected } : {}), ...(left !== undefined ? { requestsLeft: left } : {}) };
 }
 
+const STALE_YES = "Nothing is waiting to be placed. Your cart changed or the summary ran out, so ask Genie for a new summary.";
 const TOO_SLOW = "Genie took too long to answer. Check your cart and orders before trying again.";
 
 export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<UIMessageChunk>> {
@@ -418,8 +419,10 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
   const gated = !swapping && Boolean(pending && yes && awaitsYesFor(messages, pending.confirmationId));
   // "cancel" blocks a plain yes, but is natural when answering "Cancel order X?" ("yes, cancel it").
   const cancelId = !swapping && !gated && isAffirmation(lastUserText(messages).replace(/\bcancel\b/gi, "")) ? pendingCancelFor(messages) : undefined;
+  // A yes to a summary that no longer matches the cart must not reach the model: it has no place_order tool and would only claim to have placed the order.
+  const staleYes = !swapping && !gated && !cancelId && !pending && yes && showsPreview(messages);
   // The code gates need no model, so an empty quota must not block them.
-  const quotaWait = swapping || gated || cancelId ? undefined : model.chain?.exhaustedFor();
+  const quotaWait = swapping || gated || cancelId || staleYes ? undefined : model.chain?.exhaustedFor();
   if (quotaWait !== undefined) {
     throw new DomainError("LLM_QUOTA_EXHAUSTED", "Genie's free model quota is used up for now.", { details: { retry_after_seconds: quotaWait } });
   }
@@ -433,8 +436,9 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
       const stopWaitStatus = model.chain?.onWait((seconds) => writer.write({ type: "data-wait", data: { seconds }, transient: true }));
       try {
         writer.write({ type: "start" });
-        if (swapping || gated || cancelId) {
+        if (swapping || gated || cancelId || staleYes) {
           if (swapping) await swapPreviewedDish(writer, mcp, opts.userId, messages, swapId!, signal);
+          else if (staleYes) writeText(writer, STALE_YES);
           else if (cancelId) await cancelConfirmedOrder(writer, mcp, cancelId, signal);
           else await placeConfirmedOrder(writer, mcp, pending!, signal);
           const stats: TurnStats = { modelId: model.id, path: "gate", steps: 0 };
