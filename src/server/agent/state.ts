@@ -72,10 +72,17 @@ function previewOnScreen(messages: readonly UIMessage[]): UIMessage | undefined 
   return messages.findLast((m) => m.role === "assistant" && !refusedSwap(m));
 }
 
+/** True when the message ends on another question of the model's (an ask_user call, or text ending in "?"), so a "yes" answers that, not the summary above it. */
+function endsOnOtherQuestion(message: UIMessage): boolean {
+  const end = message.parts.at(-1) as { type: string; text?: string; toolName?: string } | undefined;
+  if (!end) return false;
+  return end.type === "text" ? Boolean(end.text?.trimEnd().endsWith("?")) : end.type === "tool-ask_user" || (end.type === "dynamic-tool" && end.toolName === "ask_user");
+}
+
 /** True when the latest assistant message showed this preview, or asked to re-confirm it, so a "yes" answers it. */
 export function awaitsYesFor(messages: readonly UIMessage[], confirmationId: string): boolean {
   const last = previewOnScreen(messages);
-  if (!last) return false;
+  if (!last || endsOnOtherQuestion(last)) return false;
   return toolParts(last).some(
     (p) =>
       (p.toolName === "preview_order" && p.output?.structuredContent?.confirmation_id === confirmationId) ||

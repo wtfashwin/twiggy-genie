@@ -549,7 +549,8 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           !preview &&
           !cancelOf(lastStep) &&
           !lastStep.toolCalls.some((c) => c.toolName === "ask_user");
-        if ((finishReason === "stop" || cutShort) && cartChangedAfterPreview(steps) && (await viewCart(opts.userId)).items.length > 0) {
+        // A preview the model made in the same step as a later cart change is void too, whatever the finish reason.
+        if ((finishReason === "stop" || cutShort || preview) && cartChangedAfterPreview(steps) && (await viewCart(opts.userId)).items.length > 0) {
           writer.write({ type: "start-step" });
           const auto = await codeToolCall(writer, mcp, "preview_order", {}, signal);
           writer.write({ type: "finish-step" });
