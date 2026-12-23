@@ -151,7 +151,7 @@ export function buildCartView(cat: Catalogue, ctx: UserContext, cart: CartRow | 
       ? { eta: { prep_minutes: eta.prepMinutes, travel_minutes: eta.travelMinutes, total_minutes: eta.totalMinutes, distance_km: eta.distanceKm } }
       : {}),
     ...(budget !== undefined ? { budget_inr: budget } : {}),
-    within_budget: budget === undefined || totalInr <= budget,
+    within_budget: [budget, ctx.constraints.maxTotalInr].every((limit) => limit === undefined || totalInr <= limit),
     high_value: reasons.includes("high_value"),
     reconfirmation_needed_for: reasons.map((r) => describeReconfirm(totalInr, budget, [r], rules.highValueThresholdInr)),
     constraints: constraintsView(ctx.constraints),
