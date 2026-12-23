@@ -140,6 +140,16 @@ describe("web auth", () => {
     expect(created.status).toBe(400);
   });
 
+  it("the password change body refuses unknown keys with INVALID_INPUT", async () => {
+    const r = await routes();
+    const cookie = cookieOf(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("strict4@example.com"), headers: { "x-forwarded-for": "192.0.2.64" } })));
+    const password = await import("@/app/api/auth/password/route");
+    // A valid change apart from the extra key, so only the strict body can refuse it.
+    const res = await password.POST(req("/api/auth/password", { method: "POST", cookie, body: { current_password: "correct horse battery", new_password: "a brand new passphrase", bogus: 1 } }));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INVALID_INPUT");
+  });
+
   it("the profile body refuses unknown keys with INVALID_INPUT", async () => {
     const r = await routes();
     const cookie = cookieOf(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("strict3@example.com"), headers: { "x-forwarded-for": "192.0.2.63" } })));

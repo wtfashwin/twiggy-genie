@@ -309,6 +309,12 @@ describe("POST /api/location/resolve", () => {
     expect((await resolve(BLR)).status).toBe(401);
   });
 
+  it("refuses an unknown key in the body with INVALID_INPUT", async () => {
+    const res = await resolve({ ...BLR, bogus: 1 }, await session());
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INVALID_INPUT");
+  });
+
   it("tells a signed-in caller what delivers to a point, from memory", async () => {
     const res = await resolve(BLR, await session());
     expect(res.status).toBe(200);
@@ -358,6 +364,13 @@ describe("POST /api/location/search", () => {
 
   it("refuses a caller with no session and makes no provider call", async () => {
     expect((await search({ q: "Indiranagar", city: "Bengaluru" })).status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unknown key in the body with INVALID_INPUT and makes no provider call", async () => {
+    const res = await search({ q: "Indiranagar", city: "Bengaluru", bogus: 1 }, cookie);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INVALID_INPUT");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
