@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge, cn } from "../ui";
-import { argSummary, traceLabel, toolLabel, GUARDRAIL_CODES, outcome, toolError, type ToolView } from "./parts";
+import { argSummary, traceLabel, GUARDRAIL_CODES, outcome, toolError, type ToolView } from "./parts";
 
 /** One readable line per tool call; click to see the exact input and output. */
 export function ToolTrace({ view }: { view: ToolView }) {
