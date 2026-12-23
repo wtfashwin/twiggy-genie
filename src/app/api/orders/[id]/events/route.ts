@@ -20,8 +20,10 @@ const sleep = (ms: number, signal: AbortSignal) =>
 /**
  * Server-sent events with the order's status: one event per change, ending at DELIVERED or CANCELLED.
  * Status is derived from the schedule stored at placement, so the stream sleeps until the next
- * simulated minute instead of polling. It re-reads the row only to notice a cancellation, and only
- * while one is still possible. It closes before the function time limit; EventSource reconnects.
+ * simulated minute instead of polling. It re-reads the row on every recheck tick, and once more
+ * right before it sends DELIVERED, so it never disagrees with track_order after a cancel. Reads per
+ * stream are at most streamMs / recheckMs + 1 (10 + 1 by default), each one indexed. It closes
+ * before the function time limit; EventSource reconnects.
  */
 export const GET = authed<{ params: Promise<{ id: string }> }>(async ({ userId }, request, ctx) => {
   const { id } = await ctx.params;
@@ -35,10 +37,18 @@ export const GET = authed<{ params: Promise<{ id: string }> }>(async ({ userId }
       const until = Date.now() + streamMs;
       let last = "";
       let checkedAt = Date.now();
+      let finalRead = false;
       try {
         while (!request.signal.aborted && Date.now() < until) {
-          const now = new Date();
-          const view = orderView(order, now);
+          let now = new Date();
+          let view = orderView(order, now);
+          if (view.status === "DELIVERED" && !finalRead) {
+            finalRead = true; // one last read: a cancel made since the last tick must win
+            order = await findOrder(userId, id);
+            checkedAt = Date.now();
+            now = new Date();
+            view = orderView(order, now);
+          }
           const key = `${view.status}:${view.eta_remaining_minutes}`;
           if (key !== last) {
             send("status", view);
@@ -50,7 +60,7 @@ export const GET = authed<{ params: Promise<{ id: string }> }>(async ({ userId }
           }
           // +25 ms lands just past the boundary, so the next view has changed.
           await sleep(Math.min(msUntilNextChange(order.schedule, now) + 25, recheckMs, until - Date.now()), request.signal);
-          if (view.can_cancel && Date.now() - checkedAt >= recheckMs) {
+          if (Date.now() - checkedAt >= recheckMs) {
             order = await findOrder(userId, id);
             checkedAt = Date.now();
           }
