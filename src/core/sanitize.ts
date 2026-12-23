@@ -54,10 +54,10 @@ export interface SanitizedText {
   removed: string[];
 }
 
-/** New lines are spaces, so a command cannot be split across lines to slip past the patterns. */
+/** Every run of whitespace, new lines included, becomes one space, so a command cannot be split across lines or padded to slip past the patterns. */
 function splitSentences(text: string): string[] {
   return text
-    .replace(/\n/g, " ")
+    .replace(/\s+/g, " ")
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
