@@ -81,6 +81,14 @@ const SYNONYMS: Record<string, readonly Allergen[]> = {
   "pine nuts": ["tree_nut"],
   crustacean: ["shellfish"],
   crustaceans: ["shellfish"],
+  dahi: ["dairy"],
+  doodh: ["dairy"],
+  malai: ["dairy"],
+  makhan: ["dairy"],
+  mungfali: ["peanut"],
+  "moong phali": ["peanut"],
+  "dry fruit": ["tree_nut"],
+  "dry fruits": ["tree_nut"],
 };
 
 const synonym = (words: string): readonly Allergen[] | undefined => (Object.hasOwn(SYNONYMS, words) ? SYNONYMS[words] : undefined);
@@ -93,61 +101,55 @@ export interface NormalizedAllergens {
 }
 
 /** Folds width and accents like nameMentions does, so a stored word can still match a dish name. */
-function clean(word: string): string {
-  return word
+function clean(entry: string): string {
+  return entry
     .normalize("NFKC")
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
-    .replace(/[-\s]+/g, " ")
-    .replace(/[^a-z_ ]/g, "")
-    .replace(/^(?:i am |im |i have (?:an? )?)?(?:(?:no|non|not|without|avoid|(?:allergic|allergy|allergies) to) )?/, "")
-    .replace(/\b(?:allergy|allergic|intolerant|intolerance)\b/g, "")
-    .replace(/\bfree$/, "")
-    .replace(/\s+/g, " ")
+    .replace(/['’]/g, "")
+    .replace(/[^a-z_]+/g, " ")
+    .replace(/\bfree\s*$/, "")
     .trim();
 }
 
-/** Words around an allergen that name nothing themselves ("also dairy", "very allergic to milk"). */
-const FILLER = new Set(["a", "all", "also", "am", "an", "any", "especially", "have", "i", "im", "mainly", "mostly", "my", "of", "really", "severely", "the", "to", "very"]);
+/** Words around an allergen that name nothing themselves ("I am very allergic to milk", "no nuts"). */
+const FILLER = new Set(
+  "a all allergic allergies allergy also am an any avoid cannot cant dont eat especially have i im intolerance intolerant m mainly mostly my no non not of really severely the to very without".split(" "),
+);
 
-/**
- * Reads a phrase word by word: allergen words map to what they name, and each run of other words
- * stays as one untracked name ("peanuts sesame" is peanut plus "sesame"). Reading too much here only blocks more.
- */
-function readPhrase(phrase: string): { known: Allergen[]; rest: string[] } {
-  const words = phrase.split(" ");
-  const known: Allergen[] = [];
-  const rest: string[] = [];
+/** Allergen words map to what they name; each run of other words is one untracked name ("peanuts sesame" is peanut plus "sesame"). */
+function read(entry: string): { allergens: Allergen[]; names: string[] } {
+  const words = clean(entry).split(" ");
+  const allergens: Allergen[] = [];
+  const names: string[] = [];
   let run: string[] = [];
+  const endRun = () => {
+    if (run.length) names.push(run.join(" "));
+    run = [];
+  };
   for (let i = 0; i < words.length; i++) {
     const pair = synonym(`${words[i]} ${words[i + 1]}`);
     if (pair) i++;
     const hit = pair ?? synonym(words[i]);
-    if (hit) {
-      known.push(...hit);
-      if (run.length) rest.push(run.join(" "));
-      run = [];
-    } else if (!FILLER.has(words[i])) run.push(words[i]);
+    if (hit) allergens.push(...hit);
+    if (hit || FILLER.has(words[i])) endRun();
+    else if (words[i]) run.push(words[i]);
   }
-  if (run.length) rest.push(run.join(" "));
-  return { known, rest };
+  endRun();
+  return { allergens, names };
 }
 
 export function normalizeAllergens(input: readonly string[]): NormalizedAllergens {
   const known = new Set<Allergen>();
   const unknown = new Set<string>();
-  for (const raw of input.flatMap((entry) => entry.split(/[,;/&+]|\b(?:and|or)\b/i))) {
-    const word = clean(raw);
-    if (!word) {
-      // Nothing matchable survived (another script, or only a word like "allergy"): keep it as given so the user still gets the "not tracked" warning.
-      const kept = raw.normalize("NFKC").trim().toLowerCase();
-      if (/\p{L}/u.test(kept)) unknown.add(kept);
-      continue;
-    }
-    const { known: named, rest } = readPhrase(word);
-    named.forEach((a) => known.add(a));
-    (named.length ? rest : [word]).forEach((w) => unknown.add(w));
+  for (const entry of input.flatMap((list) => list.split(/[,;/&+]|\b(?:and|or)\b/i))) {
+    const { allergens, names } = read(entry);
+    allergens.forEach((a) => known.add(a));
+    names.forEach((name) => unknown.add(name));
+    // Nothing readable (another script, or only a word like "allergy"): keep it as given so the user still gets the "not tracked" warning.
+    const kept = entry.normalize("NFKC").trim().toLowerCase();
+    if (!allergens.length && !names.length && /\p{L}/u.test(kept)) unknown.add(kept);
   }
   return {
     known: ALLERGENS.filter((a) => known.has(a)),

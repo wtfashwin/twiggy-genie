@@ -60,8 +60,33 @@ describe("normalizeAllergens", () => {
     expect(r.unknown).toEqual([]);
   });
 
-  it.each(["peanuts and sesame", "peanuts sesame", "sesame milk"])("keeps the untracked sesame in %s", (phrase) => {
-    expect(normalizeAllergens([phrase]).unknown).toEqual(["sesame"]);
+  it.each([
+    "peanuts and sesame",
+    "peanuts sesame",
+    "sesame milk",
+    "very allergic to sesame",
+    "I am very allergic to sesame",
+    "especially sesame",
+    "my sesame allergy",
+    "sesame allergies",
+    "I cannot eat sesame",
+    "i m allergic to sesame",
+    "allergic to nuts and also sesame",
+  ])("stores the untracked sesame in %s as a name a dish can match", (phrase) => {
+    const { unknown } = normalizeAllergens([phrase]);
+    expect(unknown).toEqual(["sesame"]);
+    expect(nameMentions("Sesame Chaat", unknown[0])).toBe(true);
+  });
+
+  it.each([
+    ["dahi", "dairy"],
+    ["doodh", "dairy"],
+    ["malai", "dairy"],
+    ["mungfali", "peanut"],
+    ["moong phali", "peanut"],
+    ["dry fruits", "tree_nut"],
+  ])("maps the Hindi word %s to %s", (word, allergen) => {
+    expect(normalizeAllergens([word])).toEqual({ known: [allergen], unknown: [] });
   });
 
   it("reads an object property name as a plain word", () => {
