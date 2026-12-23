@@ -814,6 +814,40 @@ describe("Genie turn ends and the yes gate", () => {
     expect(previewIn(message)).toBeUndefined();
   });
 
+  it("answers a yes to a re-confirm question whose order is already placed in code, not with the model's claim", async () => {
+    const { userId, client, preview } = await bigCart();
+    const history = [user("ten of these"), previewMessage(preview)];
+    const asked = await turn(userId, [...history, user("yes")], scripted([]).model);
+    const placed = await turn(userId, [...history, user("yes"), asked.message, user("yes")], scripted([]).model);
+    expect(placed.text).toContain("Order placed");
+    const { model, calls } = scripted([]);
+    const { text, chunks } = await turn(userId, [...history, user("yes"), asked.message, user("yes")], model);
+    expect(calls).toHaveLength(0);
+    expect(placeOrderInputs(chunks)).toHaveLength(0);
+    expect(text).toContain("Nothing is waiting to be placed");
+    expect(text).not.toMatch(/on its way|Order placed/);
+    await expectOk(client, "track_order");
+  });
+
+  it("ends a step-capped turn whose summary failed with one reply, not two", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const { model } = scripted([callTool("add_to_cart", { dish_id: dish.id }), ...Array.from({ length: 12 }, () => callTool("set_cart_constraints", { max_total_inr: 1 }))]);
+    const { text } = await turn(userId, [user("add paneer")], model);
+    expect(text).toContain("I couldn't prepare the order summary");
+    expect(text).not.toContain("I stopped before finishing");
+  });
+
+  it("ends a step-capped turn whose last step had text and a tool call with a summary of the changed cart", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const step = [...say("Adding it.").slice(0, 3), ...callTool("add_to_cart", { dish_id: dish.id })];
+    const { model } = scripted(Array.from({ length: 12 }, () => step));
+    const { message, text } = await turn(userId, [user("add paneer, again and again")], model);
+    expect(text).toMatch(/I stopped before finishing/);
+    expect(previewIn(message)?.confirmation_id).toBeTruthy();
+  });
+
   it("does not take a repeated yes for the re-confirm question the user never saw", async () => {
     const { userId, client, preview } = await bigCart();
     const history = [user("ten of these"), previewMessage(preview)];

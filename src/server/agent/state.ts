@@ -89,10 +89,17 @@ export function reconfirmAsked(messages: readonly UIMessage[], confirmationId: s
   return last !== undefined && toolParts(last).some((p) => p.toolName === "place_order" && p.input?.confirmation_id === confirmationId);
 }
 
-/** True when the preview on screen has a summary and a confirmation, so a plain "yes" was meant for it even if the cart has changed since. */
+/** True when the message on screen has a summary and a confirmation, or the question that asked to re-confirm one, so a plain "yes" was meant for it even if the cart has changed or the order was placed since. */
 export function showsPreview(messages: readonly UIMessage[]): boolean {
   const last = previewOnScreen(messages);
-  return last !== undefined && toolParts(last).some((p) => p.toolName === "preview_order" && !p.output?.isError && typeof p.output?.structuredContent?.confirmation_id === "string");
+  return (
+    last !== undefined &&
+    toolParts(last).some(
+      (p) =>
+        (p.toolName === "preview_order" && !p.output?.isError && typeof p.output?.structuredContent?.confirmation_id === "string") ||
+        (p.toolName === "place_order" && p.output?.isError && typeof p.input?.confirmation_id === "string"),
+    )
+  );
 }
 
 /** The dish the user tapped "Pick this instead" for. It rides in the message metadata, not the text, so typing "swap to X" never counts. */

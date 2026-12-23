@@ -520,14 +520,13 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         let preview = appWritesReply ? previewOf(steps.at(-1)!) : undefined;
         let previewFailed = false;
         // The model may end a turn that changed the cart with its own summary and no preview_order, so no confirmation exists for a yes to answer.
-        // A normal end qualifies, and so does the step cap or a cut-off reply with nothing written: the cart may have changed with no preview.
+        // A normal end qualifies, and so does the step cap or a cut-off reply with nothing written (a step that ends in tool calls is cut short whatever text it has): the cart may have changed with no preview.
         const lastStep = steps.at(-1)!;
         const cutShort =
-          (finishReason === "tool-calls" || finishReason === "length") &&
+          (finishReason === "tool-calls" || (finishReason === "length" && !lastStep.text.trim())) &&
           !preview &&
           !cancelOf(lastStep) &&
-          !lastStep.toolCalls.some((c) => c.toolName === "ask_user") &&
-          !lastStep.text.trim();
+          !lastStep.toolCalls.some((c) => c.toolName === "ask_user");
         if ((finishReason === "stop" || cutShort) && cartChangedAfterPreview(steps) && (await viewCart(opts.userId)).items.length > 0) {
           writer.write({ type: "start-step" });
           const auto = await codeToolCall(writer, mcp, "preview_order", {}, signal);
@@ -544,7 +543,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           const alternatives = await choicesFor(opts.userId, preview.structuredContent as unknown as Preview, steps.flatMap((s) => s.toolResults));
           if (alternatives) writer.write({ type: "data-alternatives", data: alternatives });
         }
-        if (cutShort) writeText(writer, preview ? CUT_SHORT_WITH_SUMMARY : CUT_SHORT);
+        if (cutShort && !previewFailed) writeText(writer, preview ? CUT_SHORT_WITH_SUMMARY : CUT_SHORT);
         const cancel = cancelOf(steps.at(-1)!);
         if (cancel) writeText(writer, String(cancel.structuredContent?.message_for_user ?? errorOf(cancel).message ?? "I couldn't find that order."));
         const costs = steps.map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost);
