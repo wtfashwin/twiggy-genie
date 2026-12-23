@@ -60,8 +60,8 @@ describe("normalizeAllergens", () => {
     expect(r.unknown).toEqual([]);
   });
 
-  it("keeps an untracked allergen listed beside a tracked one", () => {
-    expect(normalizeAllergens(["peanuts and sesame"])).toEqual({ known: ["peanut"], unknown: ["sesame"] });
+  it.each(["peanuts and sesame", "peanuts sesame", "sesame milk"])("keeps the untracked sesame in %s", (phrase) => {
+    expect(normalizeAllergens([phrase]).unknown).toEqual(["sesame"]);
   });
 
   it("reads an object property name as a plain word", () => {

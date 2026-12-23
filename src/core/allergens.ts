@@ -108,16 +108,30 @@ function clean(word: string): string {
     .trim();
 }
 
-/** Allergen words inside a longer phrase ("also dairy", "very allergic to milk"). Reading too much here only blocks more. */
-function mentioned(phrase: string): Allergen[] {
+/** Words around an allergen that name nothing themselves ("also dairy", "very allergic to milk"). */
+const FILLER = new Set(["a", "all", "also", "am", "an", "any", "especially", "have", "i", "im", "mainly", "mostly", "my", "of", "really", "severely", "the", "to", "very"]);
+
+/**
+ * Reads a phrase word by word: allergen words map to what they name, and each run of other words
+ * stays as one untracked name ("peanuts sesame" is peanut plus "sesame"). Reading too much here only blocks more.
+ */
+function readPhrase(phrase: string): { known: Allergen[]; rest: string[] } {
   const words = phrase.split(" ");
-  const found: Allergen[] = [];
+  const known: Allergen[] = [];
+  const rest: string[] = [];
+  let run: string[] = [];
   for (let i = 0; i < words.length; i++) {
     const pair = synonym(`${words[i]} ${words[i + 1]}`);
     if (pair) i++;
-    found.push(...(pair ?? synonym(words[i]) ?? []));
+    const hit = pair ?? synonym(words[i]);
+    if (hit) {
+      known.push(...hit);
+      if (run.length) rest.push(run.join(" "));
+      run = [];
+    } else if (!FILLER.has(words[i])) run.push(words[i]);
   }
-  return found;
+  if (run.length) rest.push(run.join(" "));
+  return { known, rest };
 }
 
 export function normalizeAllergens(input: readonly string[]): NormalizedAllergens {
@@ -131,9 +145,9 @@ export function normalizeAllergens(input: readonly string[]): NormalizedAllergen
       if (/\p{L}/u.test(kept)) unknown.add(kept);
       continue;
     }
-    const mapped = synonym(word) ?? synonym(word.replace(/ /g, "_")) ?? mentioned(word);
-    if (mapped.length) mapped.forEach((a) => known.add(a));
-    else unknown.add(word);
+    const { known: named, rest } = readPhrase(word);
+    named.forEach((a) => known.add(a));
+    (named.length ? rest : [word]).forEach((w) => unknown.add(w));
   }
   return {
     known: ALLERGENS.filter((a) => known.has(a)),
