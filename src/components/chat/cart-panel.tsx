@@ -141,11 +141,11 @@ export function CartPanelView({ cart, busy = false, problem, onChange, onClear, 
           {problem}
         </p>
       )}
-      <div className="border-t border-stone-100 px-4 py-2 text-base text-stone-600">
+      <div className="grid justify-items-start border-t border-stone-100 px-4 py-2 text-base text-stone-600">
         <Button variant="ghost" size="sm" className="px-2" onClick={onRefresh}>
           Refresh
         </Button>
-        Updates from other AI clients appear here.
+        <p>Updates from other AI clients appear here.</p>
       </div>
     </Card>
   );

@@ -98,6 +98,7 @@ _No scenario run recorded yet._
 - [docs/RUBRIC.md](docs/RUBRIC.md): which test proves each scored item.
 - [docs/REFERENCE.md](docs/REFERENCE.md): tools, settings, limits, the accounts and profile API, security and privacy.
 - [docs/specs/M1.md](docs/specs/M1.md): what the accounts and profile milestone built, and the test behind each check.
+- [docs/specs/M2.md](docs/specs/M2.md): what the ordering milestone built (search, carts, order steps, closed restaurants), and the test behind each check.
 
 ## For AI agents
 

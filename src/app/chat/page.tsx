@@ -213,13 +213,13 @@ function Chat({ me }: { me: Me }) {
         </div>
         <FoodPrompt foodSet={me.profile.food_set} />
         <form
-          className="flex items-end gap-2 border-t border-stone-200 p-3"
+          className="flex flex-wrap items-end gap-2 border-t border-stone-200 p-3"
           onSubmit={(e) => {
             e.preventDefault();
             send(input);
           }}
         >
-          <div className="relative flex min-w-0 flex-1 flex-col gap-1">
+          <div className="relative flex min-w-full flex-1 flex-col gap-1 sm:min-w-0">
             <label htmlFor="chat-input" className="text-base font-medium text-stone-800">
               Ask Genie
             </label>
@@ -367,7 +367,7 @@ function Chat({ me }: { me: Me }) {
           {sampleTimesNote(p.deliver_to) && <p className="mt-1">{sampleTimesNote(p.deliver_to)}</p>}
           {messages.length > 0 && (
             <button
-              className="mt-3 inline-flex min-h-11 items-center text-base text-stone-600 hover:text-stone-800"
+              className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-stone-500 px-3 text-base text-stone-700 hover:bg-stone-100 hover:text-stone-900"
               onClick={() => {
                 setMessages([]);
                 localStorage.removeItem(storageKey);

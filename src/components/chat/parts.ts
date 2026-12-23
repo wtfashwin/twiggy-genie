@@ -59,10 +59,15 @@ const TOOL_LABEL: Record<string, string> = {
   suggest_dishes: "Picking dishes for you",
   get_profile: "Reading your profile",
 };
+/** Wording for a call that finished well, where the running wording would read wrong. */
+const DONE_LABEL: Record<string, string> = { place_order: "Order placed" };
 const TOOL_LABEL_FALLBACK = "Working on it";
 
 /** Plain words for a tool call; the exact tool name stays inside the opened details. */
 export const toolLabel = (name: string): string => TOOL_LABEL[name] ?? TOOL_LABEL_FALLBACK;
+
+/** The chip title: the running wording while it works or when it failed, the finished wording after a good result. */
+export const traceLabel = (name: string, finishedWell: boolean): string => (finishedWell ? DONE_LABEL[name] : undefined) ?? toolLabel(name);
 
 /** One line of the call's key inputs. Some models send null for unused fields: null means not given. */
 export function argSummary(view: ToolView): string {
@@ -126,7 +131,7 @@ export function outcome(view: ToolView): string {
     case "preview_order":
       return `preview ${inr(Number(data.total_inr ?? 0))}`;
     case "place_order":
-      return "order placed";
+      return "";
     case "track_order":
       return String(data.status ?? "");
     case "cancel_order": // a result that only asks "are you sure?" has no refund yet

@@ -6,7 +6,7 @@ import { json, rateLimited, readJson } from "@/server/http";
 import { describePoint } from "@/server/services/location";
 import { hitRateLimit } from "@/server/services/telemetry";
 
-const Body = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
+const Body = z.strictObject({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
 
 /**
  * What delivers to a point, for the live line under the location picker. POST so the coordinates stay out of

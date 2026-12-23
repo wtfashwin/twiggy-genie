@@ -5,7 +5,7 @@ import { authed } from "@/server/guard";
 import { json, readJson } from "@/server/http";
 import { issueApiToken, listApiTokens } from "@/server/services/tokens";
 
-const CreateToken = z.object({ label: z.string().trim().min(1).max(60).default("MCP client") });
+const CreateToken = z.strictObject({ label: z.string().trim().min(1).max(60).default("MCP client") });
 
 /** MCP bearer tokens for the signed-in user (web session only, so a token cannot mint tokens). The raw token is shown once. */
 export const GET = authed(async ({ userId }) => ({ tokens: await listApiTokens(userId) }), { sessionOnly: true });

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { UIMessage } from "ai";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -5,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CartPanelView } from "@/components/chat/cart-panel";
 import { OrderTrackerView, cancelAndRefresh } from "@/components/chat/order-tracker";
 import { PreviewCard } from "@/components/chat/preview-card";
-import { argSummary, outcome, type ToolView } from "@/components/chat/parts";
+import { argSummary, outcome, traceLabel, type ToolView } from "@/components/chat/parts";
 import { cartNotes, inputExample, isStale, pendingPreviewIndex } from "@/components/chat/page-rules";
 import { ToolTrace } from "@/components/chat/tool-trace";
 import type { CartView, OrderView, Preview } from "@/core/schemas";
@@ -38,6 +39,7 @@ describe("stale summaries (M2 round 3)", () => {
 describe("message box example", () => {
   it("names a dish the city serves, or asks a plain question, never a fixed dish", () => {
     expect(inputExample("Paneer Tikka")).toBe("e.g. Paneer Tikka");
+    expect(inputExample("Chole Bhature (Combo)")).toBe("e.g. Chole Bhature");
     expect(inputExample(undefined)).not.toMatch(/biryani/i);
   });
 });
@@ -110,5 +112,20 @@ describe("cancel", () => {
   it("the status line can take focus once the cancel buttons are gone", () => {
     const view = { order_id: "o", status: "CANCELLED", timeline: [], eta_minutes: 0, eta_remaining_minutes: 0, minutes_are_simulated: true, seconds_per_minute: 6, can_cancel: false, refund_if_cancelled_now_inr: 0, restaurant: { restaurant_id: "r", name: "X" }, items: [], total_inr: 10, refund_inr: 10, placed_at: "2026-12-23T10:00:00.000Z" } as unknown as OrderView;
     expect(renderToStaticMarkup(<OrderTrackerView view={view} />)).toMatch(/<span[^>]*tabindex="-1"[^>]*>Cancelled\. Refund/);
+  });
+});
+
+describe("round 4 polish", () => {
+  it("a placed order reads as one plain phrase, and a failed or running one keeps the working words", () => {
+    expect(traceLabel("place_order", true)).toBe("Order placed");
+    expect(traceLabel("place_order", false)).toBe("Placing your order");
+    expect(traceLabel("view_cart", true)).toBe("Checking your cart");
+  });
+
+  it("the message row wraps so the example fits on one line at 375px, and the refresh note has its own line", () => {
+    const page = readFileSync("src/app/chat/page.tsx", "utf8");
+    expect(page).toMatch(/<form\s+className="flex flex-wrap/);
+    expect(page).toContain("min-w-full");
+    expect(renderToStaticMarkup(<CartPanelView cart={undefined} onChange={() => undefined} onClear={() => undefined} onRefresh={() => undefined} />)).toMatch(/<p>Updates from other AI clients/);
   });
 });

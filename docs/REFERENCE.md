@@ -343,7 +343,7 @@ Status is a function of a schedule fixed at placement and the clock (`buildSched
 The dataset README says "Delivery ETA = `prep_minutes` + travel time" and "Restaurants with `is_open: false` must not take orders". In code:
 - Travel is `ceil(distance_km × TRAVEL_MINUTES_PER_KM)` (default 3 min per km) and the ETA is never below 4 minutes (`computeEta` in `src/core/eta.ts`).
 - Search and menus quote per dish: that dish's prep plus travel (`dishEta` in `src/core/search.ts`). The cart and preview quote the longest prep in the cart plus travel, because the kitchen cooks in parallel. A cart ETA can therefore exceed the quote for one of its dishes.
-- Closed means the dataset's `is_open: false`. `open_hours` is display text and is never used to decide. A closed restaurant is filtered from search, refused at add to cart, preview and place, and left out of suggestions.
+- Closed means the dataset's `is_open: false`. `open_hours` is display text and is never used to decide. A closed restaurant is left out of food and cuisine search (a name search shows it as not orderable), refused at add to cart, preview and place, and left out of suggestions.
 
 ## Operations
 

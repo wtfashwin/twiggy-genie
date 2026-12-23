@@ -61,7 +61,7 @@ export function parseProfileUpdate(body: unknown): z.infer<typeof ProfileUpdateI
   throw new DomainError("INVALID_INPUT", `Unknown field "${first}". ${advice}`);
 }
 
-export const SignupInput = z.object({
+export const SignupInput = z.strictObject({
   // Trim and lower-case first, so " A@B.com " is the same address as "a@b.com".
   email: z
     .string()
@@ -75,12 +75,12 @@ export const SignupInput = z.object({
   profile: ProfileInput.optional(),
 });
 
-export const LoginInput = z.object({
+export const LoginInput = z.strictObject({
   email: z.string().max(200, "Check your email address and try again."),
   password: z.string().max(PASSWORD_MAX_LENGTH, "Check your password and try again."),
 });
 
-export const ChangePasswordInput = z.object({
+export const ChangePasswordInput = z.strictObject({
   current_password: z.string().min(1, "Type your current password.").max(PASSWORD_MAX_LENGTH, `Use at most ${PASSWORD_MAX_LENGTH} characters.`),
   new_password: SignupInput.shape.password,
 });

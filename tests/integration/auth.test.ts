@@ -121,6 +121,25 @@ describe("web auth", () => {
     expect(await sameSite.json()).toMatchObject({ diet: "nonveg", city: "Mumbai", deliver_to: { label: "Mumbai city centre" } });
   });
 
+  it("a cross-site write with a cookie and a bad Bearer token is a 401, not a 403", async () => {
+    const r = await routes();
+    const cookie = cookieOf(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("badbearer@example.com"), headers: { "x-forwarded-for": "192.0.2.60" } })));
+    const res = await r.profile.PUT(req("/api/profile", { method: "PUT", cookie, body: { diet: "veg", allergens: [], city: "Mumbai" }, headers: { origin: "https://evil.example", "sec-fetch-site": "cross-site", authorization: "Bearer twg_not_a_real_token" } }));
+    expect(res.status).toBe(401);
+  });
+
+  it("auth bodies refuse unknown keys with INVALID_INPUT", async () => {
+    const r = await routes();
+    const signup = await r.signup.POST(req("/api/auth/signup", { method: "POST", body: { ...signupBody("strict@example.com"), bogus: 1 }, headers: { "x-forwarded-for": "192.0.2.61" } }));
+    expect(signup.status).toBe(400);
+    expect(((await signup.json()) as { error: { code: string } }).error.code).toBe("INVALID_INPUT");
+    const login = await r.login.POST(req("/api/auth/login", { method: "POST", body: { email: "a@example.com", password: "x", bogus: 1 } }));
+    expect(login.status).toBe(400);
+    const cookie = cookieOf(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("strict2@example.com"), headers: { "x-forwarded-for": "192.0.2.62" } })));
+    const created = await r.tokens.POST(req("/api/tokens", { method: "POST", cookie, body: { label: "x", bogus: 1 } }));
+    expect(created.status).toBe(400);
+  });
+
   it("creates MCP tokens that work on /mcp until revoked", async () => {
     const r = await routes();
     const cookie = cookieOf(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("tok@example.com") })));
