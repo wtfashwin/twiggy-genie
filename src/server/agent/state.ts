@@ -102,10 +102,16 @@ export function showsPreview(messages: readonly UIMessage[]): boolean {
   );
 }
 
-/** True when the message on screen is plain text that asks the user to confirm an order, so a "yes" meant that text, which carries no confirmation code can place. */
+/** Parts whose own gate answers a "yes": the summary, the re-confirm question, the cancel question and the model's question with options. */
+const ANSWERED_BY_PART = ["preview_order", "place_order", "cancel_order", "ask_user"];
+
+/**
+ * True when the message on screen asks the user in plain text to confirm or place an order and holds none of the parts above
+ * (a lookup before the question does not count), so a "yes" meant that text, which carries no confirmation code can place.
+ */
 export function asksConfirmInText(messages: readonly UIMessage[]): boolean {
   const last = previewOnScreen(messages);
-  if (!last || toolParts(last).length > 0) return false;
+  if (!last || toolParts(last).some((p) => ANSWERED_BY_PART.includes(p.toolName))) return false;
   const text = (last.parts as Array<{ type: string; text?: string }>).map((p) => (p.type === "text" ? (p.text ?? "") : "")).join(" ");
   return /\b(confirm|reply yes|say yes|place (it|the order|this order))\b/i.test(text);
 }

@@ -379,11 +379,17 @@ async function swapPreviewedDish(writer: UIMessageStreamWriter, mcp: MCPClient, 
 }
 
 /** The preview again, written by code, for a yes that answered a plain-text summary. Nothing is placed. */
-async function restatePreview(writer: UIMessageStreamWriter, mcp: MCPClient, signal: AbortSignal): Promise<void> {
+async function restatePreview(writer: UIMessageStreamWriter, mcp: MCPClient, userId: string, signal: AbortSignal): Promise<void> {
   writer.write({ type: "start-step" });
   const preview = await codeToolCall(writer, mcp, "preview_order", {}, signal);
   writer.write({ type: "finish-step" });
-  writeText(writer, preview.isError ? `I couldn't prepare the order summary: ${errorOf(preview).message ?? "unknown error"}` : `Nothing is placed yet. ${String(preview.structuredContent?.message_for_user ?? "")}`);
+  if (preview.isError) {
+    writeText(writer, `I couldn't prepare the order summary: ${errorOf(preview).message ?? "unknown error"}`);
+    return;
+  }
+  writeText(writer, `Nothing is placed yet. ${String(preview.structuredContent?.message_for_user ?? "")}`);
+  const { untracked_allergens: untracked } = await getProfileView(userId);
+  if (untracked.length > 0) writeText(writer, untrackedCaution(untracked));
 }
 
 /** The swap as a trace entry by the app. It calls the cart service, not MCP: the swap is Genie's own, so it is not a tool any client sees. */
@@ -457,7 +463,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           if (swapping) await swapPreviewedDish(writer, mcp, opts.userId, messages, swapId!, signal);
           else if (placedYes) writeText(writer, ALREADY_PLACED);
           else if (staleYes) writeText(writer, STALE_YES);
-          else if (restating) await restatePreview(writer, mcp, signal);
+          else if (restating) await restatePreview(writer, mcp, opts.userId, signal);
           else if (cancelId) await cancelConfirmedOrder(writer, mcp, cancelId, signal);
           else await placeConfirmedOrder(writer, mcp, pending!, reconfirmAsked(messages, pending!.confirmationId), signal);
           const stats: TurnStats = { modelId: model.id, path: "gate", steps: 0 };

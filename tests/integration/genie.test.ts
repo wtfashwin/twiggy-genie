@@ -210,6 +210,27 @@ describe("Genie agent", () => {
     await expectError(client, "track_order");
   });
 
+  it("answers in code a yes to a question to place the order that follows a lookup, and repeats the allergen caution", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: ["mushroom"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    await expectOk(client, "add_to_cart", { dish_id: dish.id });
+    const preview = await expectOk(client, "preview_order");
+    const lookup: UIMessage = {
+      id: "a-lookup",
+      role: "assistant",
+      parts: [
+        { type: "dynamic-tool", toolName: "get_menu", toolCallId: "call-get_menu", state: "output-available", input: { restaurant_id: dish.restaurantId }, output: { content: [{ type: "text", text: "{}" }], structuredContent: {}, isError: false } },
+        { type: "text", text: "It is mild. Shall I place the order?" },
+      ],
+    } as UIMessage;
+    const { model, calls } = scripted([]);
+    const { text } = await turn(userId, [user("paneer"), previewMessage(preview), user("is it spicy?"), lookup, user("yes")], model);
+    expect(calls).toHaveLength(0);
+    expect(text).toContain("Nothing is placed yet");
+    expect(text).toContain("does not track mushroom");
+    await expectError(client, "track_order");
+  });
+
   it("answers a yes right after the placed-order message in code, without the model", async () => {
     const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
     const dish = await safeDish(100, 400);
