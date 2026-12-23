@@ -180,6 +180,18 @@ describe("Genie agent", () => {
     expect(chunks.at(-1)?.type).toBe("finish");
   });
 
+  it("places on a plain yes even when the given model's quota is used up", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    await expectOk(client, "add_to_cart", { dish_id: dish.id });
+    const preview = await expectOk(client, "preview_order");
+    const chain = { served: () => "mock:out", servedModels: () => [], rejectedRequests: () => 0, exhaustedFor: () => 600, onWait: () => () => {} };
+    const model = { id: "mock:out", provider: "groq", model: new MockLanguageModelV4(), chain } as ResolvedModel;
+    const reader = (await genieTurn({ userId, messages: [user("something nice"), previewMessage(preview), user("yes")], model })).getReader();
+    for (let r = await reader.read(); !r.done; r = await reader.read());
+    expect((await expectOk<{ status: string }>(client, "track_order")).status).toBe("PLACED");
+  });
+
   it("sends a yes with an edit, or a yes with no preview on screen, to the model", async () => {
     const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
     const dish = await safeDish(100, 400);

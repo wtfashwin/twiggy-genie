@@ -447,7 +447,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
   const codeTurn = swapping || gated || Boolean(cancelId) || staleYes || placedYes || restating;
   // The code gates need no model, so a missing key or an empty quota must not block them.
   const chosen = opts.model ?? (codeTurn ? undefined : await resolveChain(opts.modelId));
-  const quotaWait = chosen?.chain?.exhaustedFor();
+  const quotaWait = codeTurn ? undefined : chosen?.chain?.exhaustedFor();
   if (quotaWait !== undefined) {
     throw new DomainError("LLM_QUOTA_EXHAUSTED", "Genie's free model quota is used up for now.", { details: { retry_after_seconds: quotaWait } });
   }
