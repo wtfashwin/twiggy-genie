@@ -73,6 +73,14 @@ const SYNONYMS: Record<string, readonly Allergen[]> = {
   "milk products": ["dairy"],
   "dairy product": ["dairy"],
   "dairy products": ["dairy"],
+  buttermilk: ["dairy"],
+  lassi: ["dairy"],
+  khoya: ["dairy"],
+  "soy milk": ["soy"],
+  "pine nut": ["tree_nut"],
+  "pine nuts": ["tree_nut"],
+  crustacean: ["shellfish"],
+  crustaceans: ["shellfish"],
 };
 
 export interface NormalizedAllergens {
@@ -91,7 +99,7 @@ function clean(word: string): string {
     .toLowerCase()
     .replace(/[-\s]+/g, " ")
     .replace(/[^a-z_ ]/g, "")
-    .replace(/^(?:no|non|not|without|avoid|(?:allergic|allergy|allergies) to) /, "")
+    .replace(/^(?:i am |im |i have (?:an? )?)?(?:(?:no|non|not|without|avoid|(?:allergic|allergy|allergies) to) )?/, "")
     .replace(/\b(?:allergy|allergic|intolerant|intolerance)\b/g, "")
     .replace(/\bfree$/, "")
     .replace(/\s+/g, " ")
@@ -101,7 +109,7 @@ function clean(word: string): string {
 export function normalizeAllergens(input: readonly string[]): NormalizedAllergens {
   const known = new Set<Allergen>();
   const unknown = new Set<string>();
-  for (const raw of input) {
+  for (const raw of input.flatMap((entry) => entry.split(/[,;/&+]|\b(?:and|or)\b/i))) {
     const word = clean(raw);
     if (!word) {
       // Nothing matchable survived (another script, or only a word like "allergy"): keep it as given so the user still gets the "not tracked" warning.

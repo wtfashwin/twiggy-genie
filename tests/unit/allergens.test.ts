@@ -38,6 +38,33 @@ describe("normalizeAllergens", () => {
     expect(r.unknown).toEqual([]);
   });
 
+  it.each([
+    ["peanuts and dairy", ["dairy", "peanut"]],
+    ["peanut/dairy", ["dairy", "peanut"]],
+    ["peanuts; milk", ["dairy", "peanut"]],
+    ["eggs & prawns", ["egg", "shellfish"]],
+    ["soy or gluten", ["gluten", "soy"]],
+    ["I am allergic to peanuts", ["peanut"]],
+    ["I'm allergic to milk", ["dairy"]],
+    ["I have a nut allergy", ["peanut", "tree_nut"]],
+    ["soy milk", ["soy"]],
+    ["buttermilk", ["dairy"]],
+    ["pine nuts", ["tree_nut"]],
+    ["crustaceans", ["shellfish"]],
+  ])("reads %s as the allergens it names", (phrase, allergens) => {
+    const r = normalizeAllergens([phrase]);
+    expect([...r.known].sort()).toEqual(allergens);
+    expect(r.unknown).toEqual([]);
+  });
+
+  it("keeps an untracked allergen listed beside a tracked one", () => {
+    expect(normalizeAllergens(["peanuts and sesame"])).toEqual({ known: ["peanut"], unknown: ["sesame"] });
+  });
+
+  it("does not split inside a word", () => {
+    expect(normalizeAllergens(["candy"]).unknown).toEqual(["candy"]);
+  });
+
   it("keeps a leading free in an untracked name", () => {
     expect(normalizeAllergens(["free range egg"]).unknown).toEqual(["free range egg"]);
   });
