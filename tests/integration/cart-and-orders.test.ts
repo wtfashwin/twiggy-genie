@@ -281,4 +281,13 @@ describe("cancel and refund", () => {
       vi.useRealTimers();
     }
   });
+
+  it("a padded order id that matches nothing is reported without the padding", async () => {
+    const req = await restUser();
+    const cancel = await import("@/app/api/orders/[id]/cancel/route");
+    const res = await cancel.POST(req("/api/orders/x/cancel", "POST", {}), params({ id: "  ord-nothing  " }));
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as { error: { message: string } };
+    expect(body.error.message).toContain("No order ord-nothing exists");
+  });
 });

@@ -72,13 +72,14 @@ export async function listOrders(userId: string, limit = 20): Promise<OrderView[
 
 export async function cancelOrder(userId: string, input: { orderId: string; reason?: string }): Promise<CancelResult> {
   const db = await getDb();
+  const orderId = input.orderId.trim();
   return db.transaction(async (tx) => {
     const [order] = await tx
       .select()
       .from(orders)
-      .where(and(eq(orders.id, input.orderId.trim()), eq(orders.userId, userId)))
+      .where(and(eq(orders.id, orderId), eq(orders.userId, userId)))
       .for("update");
-    if (!order) throw notFound(input.orderId);
+    if (!order) throw notFound(orderId);
     if (order.cancelledAt) {
       throw new DomainError("ALREADY_CANCELLED", `Order ${order.id} is already cancelled.`, {
         hint: "Nothing more to do. Use track_order to see the refund, or place a new order.",
