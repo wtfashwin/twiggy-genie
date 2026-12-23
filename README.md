@@ -53,7 +53,7 @@ claude mcp add --transport http twiggy https://twig-brown.vercel.app/mcp --heade
 MCP Inspector CLI:
 
 ```bash
-npx @modelcontextprotocol/inspector --cli --transport http --server-url https://twig-brown.vercel.app/mcp --header "Authorization: Bearer $TOKEN" --method tools/list
+npx -y @modelcontextprotocol/inspector --cli --transport http --server-url https://twig-brown.vercel.app/mcp --header "Authorization: Bearer $TOKEN" --method tools/list
 ```
 
 The **Connect an AI** page (`/connect`) has setups for Claude Desktop and Cursor too.

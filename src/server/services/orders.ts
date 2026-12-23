@@ -43,7 +43,9 @@ export function orderView(order: OrderRow, now = new Date()): OrderView {
 function notFound(orderId?: string): DomainError {
   return orderId
     ? new DomainError("ORDER_NOT_FOUND", `No order ${orderId} exists for this user.`, { hint: "Call track_order without an order_id to see the latest order." })
-    : new DomainError("ORDER_NOT_FOUND", "This user has not placed any orders yet.");
+    : new DomainError("ORDER_NOT_FOUND", "This user has not placed any orders yet.", {
+        hint: "Nothing to track yet. Add dishes with add_to_cart, then preview_order and place_order.",
+      });
 }
 
 /** This user's order by id, or their latest order. Another user's order is "not found". */
@@ -77,7 +79,9 @@ export async function cancelOrder(userId: string, input: { orderId: string; reas
       .for("update");
     if (!order) throw notFound(input.orderId);
     if (order.cancelledAt) {
-      throw new DomainError("ALREADY_CANCELLED", `Order ${order.id} is already cancelled.`, { details: { refund_inr: order.refundInr ?? 0 } });
+      throw new DomainError("ALREADY_CANCELLED", `Order ${order.id} is already cancelled.`, {
+        hint: "Nothing more to do. Use track_order to see the refund, or place a new order.",
+        details: { refund_inr: order.refundInr ?? 0 } });
     }
     const now = new Date();
     const derived = deriveStatus(order.schedule, now);

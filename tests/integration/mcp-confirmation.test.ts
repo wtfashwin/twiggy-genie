@@ -129,6 +129,16 @@ describe("confirmation concurrency", () => {
     expect(err.code).toBe("CONFIRMATION_NOT_FOUND");
   });
 
+  it("an id over 28 characters is refused before any database work", async () => {
+    const { client } = await signedIn();
+    lockHook.failNext = true; // the cart lock is the first query inside the transaction
+    const err = await expectError(client, "place_order", { confirmation_id: "cnf_" + "x".repeat(25) });
+    const lockWasReached = !lockHook.failNext;
+    lockHook.failNext = false;
+    expect(err.code).toBe("CONFIRMATION_NOT_FOUND");
+    expect(lockWasReached).toBe(false);
+  });
+
   it("the expiry message states the configured time", async () => {
     const { client } = await signedIn();
     await expectOk(client, "add_to_cart", { dish_id: dish.id });

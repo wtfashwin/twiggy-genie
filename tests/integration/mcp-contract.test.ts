@@ -441,4 +441,18 @@ describe("order lifecycle", () => {
     expect(cancelled.refund_inr).toBe(placed.total_inr);
     expect((await expectError(client, "cancel_order", { order_id: placed.order_id })).code).toBe("ALREADY_CANCELLED");
   });
+
+  it("gives a hint when the order is already cancelled and when there are no orders", async () => {
+    const client = await user({ diet: "nonveg" });
+    const none = await expectError(client, "track_order");
+    expect(none.code).toBe("ORDER_NOT_FOUND");
+    expect(none.hint).toEqual(expect.any(String));
+    await expectOk(client, "add_to_cart", { dish_id: dishIn("Bengaluru", () => true).id });
+    const preview = await expectOk<Preview>(client, "preview_order");
+    const placed = await expectOk<PlaceResult>(client, "place_order", { confirmation_id: preview.confirmation_id });
+    await expectOk(client, "cancel_order", { order_id: placed.order_id });
+    const again = await expectError(client, "cancel_order", { order_id: placed.order_id });
+    expect(again.code).toBe("ALREADY_CANCELLED");
+    expect(again.hint).toEqual(expect.any(String));
+  });
 });

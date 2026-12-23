@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 
 import { MAX_BUDGET_INR } from "@/core/constants";
 
-import { resetConfig } from "@/server/config";
+import { getConfig, resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { apiTokens, users } from "@/server/db/schema";
 import { sha256Hex } from "@/server/ids";
@@ -169,7 +169,8 @@ describe("web auth", () => {
     expect(row!.tokenHash).toBe(sha256Hex(token));
     expect(JSON.stringify(row)).not.toContain(token);
     expect((await r.mcp.POST(listTools(token))).status).toBe(200);
-    const list = (await (await r.tokens.GET(req("/api/tokens", { cookie }))).json()) as { tokens: { id: string; prefix: string }[] };
+    const list = (await (await r.tokens.GET(req("/api/tokens", { cookie }))).json()) as { tokens: { id: string; prefix: string }[]; revoke_takes_effect_within_seconds: number };
+    expect(list.revoke_takes_effect_within_seconds).toBe(getConfig().tokenCache.ttlMs / 1000);
     expect(list.tokens.map((t) => t.id)).toContain(id);
     expect(JSON.stringify(list)).not.toContain(token);
     const del = await r.token.DELETE(req(`/api/tokens/${id}`, { method: "DELETE", cookie }), { params: Promise.resolve({ id }) });

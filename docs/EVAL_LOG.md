@@ -79,7 +79,7 @@ The p95 is back under the `af9f3cf` figure, so the slower p95 at `ec423bd` was n
 
 ## Production speed for M3 (2026-12-23)
 
-Production https://twig-brown.vercel.app at `88567ea`. Method: 20 calls each of `tools/list` and `view_cart` after one warm-up call, one eval token, the TypeScript SDK client, no LLM. Percentiles use the nearest-rank rule.
+Production https://twig-brown.vercel.app at `88567ea`. Method: 20 calls each of `tools/list` and `view_cart` after one warm-up call, one eval token, the TypeScript SDK client, no LLM. Percentiles use the nearest-rank rule: sort the 20 times, p50 is the 10th, p95 is the 19th.
 
 | Call | p50, ms | p95, ms |
 |---|---|---|

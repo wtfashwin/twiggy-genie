@@ -1,7 +1,9 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { resetConfig } from "@/server/config";
+import { eq } from "drizzle-orm";
+import { getConfig, resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
+import { apiTokens } from "@/server/db/schema";
 import { addToCart } from "@/server/services/cart";
 import { getCatalogue } from "@/server/services/catalogue";
 import { placeOrder, previewOrder } from "@/server/services/checkout";
@@ -93,6 +95,20 @@ describe("token cache", () => {
     expect(await verifyApiToken(token)).toBeDefined(); // now cached
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 31_000);
+    expect(await verifyApiToken(token)).toBeUndefined();
+  });
+
+  it("keeps a revoked token working for the cache time, then refuses it", async () => {
+    const { userId } = (await verifyApiToken(await mintToken({ diet: "veg", city: "Pune" })))!;
+    const { id, token } = await issueApiToken(await getDb(), userId, "to revoke");
+    expect(await verifyApiToken(token)).toBeDefined(); // now cached
+    // Another instance revokes it: this instance's cache is not told.
+    await (await getDb()).update(apiTokens).set({ revokedAt: new Date() }).where(eq(apiTokens.id, id));
+    const ttlMs = getConfig().tokenCache.ttlMs;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + ttlMs - 1_000);
+    expect(await verifyApiToken(token)).toBeDefined();
+    vi.setSystemTime(Date.now() + 2_000);
     expect(await verifyApiToken(token)).toBeUndefined();
   });
 });

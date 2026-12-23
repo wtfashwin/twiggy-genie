@@ -65,6 +65,11 @@ async function serveForAccept(request: Request, principal: McpPrincipal): Promis
   const isBatch = Array.isArray(await parsed);
   const out = new Headers(response.headers);
   out.set("content-type", "application/json");
+  if (responses.length === 0) {
+    // The SDK answered a request with nothing we can read: say so, instead of an empty 200.
+    const error = { code: -32603, message: "The server produced no response for this request." };
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error }), { status: 500, headers: out });
+  }
   out.delete("content-length");
   return new Response(JSON.stringify(isBatch ? responses : responses[0]), { status: response.status, headers: out });
 }
