@@ -73,6 +73,7 @@ export async function listOrders(userId: string, limit = 20): Promise<OrderView[
 export async function cancelOrder(userId: string, input: { orderId: string; reason?: string }): Promise<CancelResult> {
   const db = await getDb();
   const orderId = input.orderId.trim();
+  if (!orderId) throw new DomainError("INVALID_INPUT", "Send the id of the order to cancel.", { hint: "Call track_order without an order_id to see the latest order and its id." });
   return db.transaction(async (tx) => {
     const [order] = await tx
       .select()

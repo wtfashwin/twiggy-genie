@@ -291,6 +291,14 @@ describe("cancel and refund", () => {
     expect(body.error.message).toContain("No order ord-nothing exists");
   });
 
+  it("a blank order id to cancel is refused as input, not reported as no orders", async () => {
+    const req = await restUser();
+    const cancel = await import("@/app/api/orders/[id]/cancel/route");
+    const res = await cancel.POST(req("/api/orders/x/cancel", "POST", {}), params({ id: "   " }));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INVALID_INPUT");
+  });
+
   it("a cancel body that is not JSON is refused, while no body and an empty object still cancel", async () => {
     const req = await restUser();
     const items = await import("@/app/api/cart/items/route");
