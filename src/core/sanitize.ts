@@ -31,7 +31,7 @@ const RULES: ReadonlyArray<readonly [flag: string, pattern: RegExp]> = [
 ];
 
 /** Zero-width and bidirectional control characters can hide words from a reader but not from a model. */
-const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
+const INVISIBLE = /[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
 
 /** Normalizes look-alike characters (NFKC) and removes invisible ones, so detection sees what a model would. */
 export function normalizeText(text: string): string {

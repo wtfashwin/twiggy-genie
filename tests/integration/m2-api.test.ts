@@ -80,6 +80,19 @@ describe("M2 search over REST and MCP", () => {
     expect((await restSearch("?q=dosa&veg=true")).status).toBe(200);
   });
 
+  it("REST refuses inherited object keys as unknown", async () => {
+    for (const key of ["constructor", "toString", "__proto__"]) {
+      const res = await restSearch(`?${key}=1`);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: { message: string } }).error.message).toContain(key);
+    }
+  });
+
+  it("REST exclude_allergens keeps the MCP limits", async () => {
+    expect((await restSearch(`?exclude_allergens=${Array(11).fill("soy").join(",")}`)).status).toBe(400);
+    expect((await restSearch(`?exclude_allergens=${"x".repeat(31)}`)).status).toBe(400);
+  });
+
   it("REST exclude_allergens leaves out dishes with that allergen", async () => {
     const all = (await (await restSearch("?limit=20")).json()) as Found;
     const withDairy = all.results.flatMap((h) => h.matching_dishes).filter((d) => d.allergens.includes("dairy"));
