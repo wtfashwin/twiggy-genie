@@ -11,7 +11,6 @@ export interface PendingPreview {
   totalInr: number;
   /** place_order already asked for a second confirmation of this preview. */
   armed: boolean;
-  reasons: string[];
 }
 
 export async function loadPendingPreview(userId: string): Promise<PendingPreview | undefined> {
@@ -26,7 +25,7 @@ export async function loadPendingPreview(userId: string): Promise<PendingPreview
   if (!conf) return undefined;
   const [cart] = await db.select({ version: carts.version }).from(carts).where(eq(carts.userId, userId));
   if (!cart || cart.version !== conf.cartVersion) return undefined;
-  return { confirmationId: conf.id, totalInr: conf.totalInr, armed: Boolean(conf.armedAt), reasons: conf.reconfirmReasons };
+  return { confirmationId: conf.id, totalInr: conf.totalInr, armed: Boolean(conf.armedAt) };
 }
 
 interface ToolPartView {
