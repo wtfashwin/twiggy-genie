@@ -1,10 +1,11 @@
+import { normalizeEmail } from "@/core/email";
 import { getConfig } from "@/server/config";
 import { DomainError } from "@/server/errors";
 import { sha256Hex } from "@/server/ids";
 import { clientIp, errorResponse, json, rateLimited, readJson } from "@/server/http";
 import { assertNotBot } from "@/server/services/bot-check";
 import { checkEmailDomain } from "@/server/services/email-check";
-import { crossSiteBrowserRequest, normalizeEmail, SignupInput, sessionCookie, signUp } from "@/server/services/auth";
+import { crossSiteBrowserRequest, SignupInput, sessionCookie, signUp } from "@/server/services/auth";
 import { hitRateLimit } from "@/server/services/telemetry";
 
 export async function POST(request: Request): Promise<Response> {
