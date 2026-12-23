@@ -15,6 +15,11 @@ export function computeTotals(lines: readonly PricedLine[]): Totals {
   return { subtotalInr: subtotal, deliveryFeeInr: 0, totalInr: subtotal };
 }
 
+/** Refund in whole rupees for a cancel at `share` of the total; halves round up. A recorded number only, no money moves. */
+export function refundInr(totalInr: number, share: number): number {
+  return Math.round(totalInr * share);
+}
+
 export const RECONFIRM_REASONS = ["high_value", "over_budget"] as const;
 export type ReconfirmReason = (typeof RECONFIRM_REASONS)[number];
 
