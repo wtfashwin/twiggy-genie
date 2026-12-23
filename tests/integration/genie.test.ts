@@ -162,6 +162,24 @@ describe("Genie agent", () => {
     expect(order.order_id).toBe(placed.output.structuredContent.order_id);
   });
 
+  it("places on a plain yes when no model key is configured", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    await expectOk(client, "add_to_cart", { dish_id: dish.id });
+    const preview = await expectOk(client, "preview_order");
+    const keys = ["OPENROUTER_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"];
+    const saved = keys.map((k) => [k, process.env[k]] as const);
+    for (const k of keys) delete process.env[k];
+    try {
+      const stream = await genieTurn({ userId, messages: [user("something nice"), previewMessage(preview), user("yes")] });
+      const reader = stream.getReader();
+      for (let r = await reader.read(); !r.done; r = await reader.read());
+    } finally {
+      for (const [k, v] of saved) if (v !== undefined) process.env[k] = v;
+    }
+    expect((await expectOk<{ status: string }>(client, "track_order")).status).toBe("PLACED");
+  });
+
   it("sends a yes with an edit, or a yes with no preview on screen, to the model", async () => {
     const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
     const dish = await safeDish(100, 400);

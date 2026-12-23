@@ -25,7 +25,7 @@ import { getCatalogue } from "@/server/services/catalogue";
 import { getProfileView, listOrders } from "@/server/services/orders";
 
 import { isAffirmation } from "./affirm";
-import { DAILY_LIMIT_FALLBACK_SECONDS, requestsLeft, resolveChain, type ResolvedModel } from "./models";
+import { DAILY_LIMIT_FALLBACK_SECONDS, defaultModelId, requestsLeft, resolveChain, type ResolvedModel } from "./models";
 import { CONTEXT_TAG, genieInstructions, MAX_CHAT_MESSAGES, turnContext } from "./policy";
 import { compactTools, conversationText, selectModelTools } from "./diet";
 import { asksConfirmInText, awaitsYesFor, reconfirmAsked, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, offeredChoices, pendingCancelFor, showsPlacedOrder, showsPreview, swapRequest, type PendingPreview } from "./state";
@@ -430,7 +430,6 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
   const signal = opts.abortSignal ? AbortSignal.any([opts.abortSignal, deadline]) : deadline;
   const history = opts.messages.slice(-MAX_CHAT_MESSAGES);
   const messages = history.slice(-genie.maxHistoryMessages);
-  const model = opts.model ?? (await resolveChain(opts.modelId));
   const pending = await loadPendingPreview(opts.userId);
   const yes = isAffirmation(lastUserText(messages));
   // A tap on "Pick this instead" is not a yes; with no preview on screen it goes to the model like any message.
@@ -444,8 +443,10 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
   const staleYes = !swapping && !gated && !cancelId && !pending && yes && showsPreview(messages);
   // A yes to a summary the model wrote as plain text has no confirmation behind it: code shows the real preview, so the model cannot claim an order.
   const restating = !swapping && !gated && !cancelId && Boolean(pending) && yes && asksConfirmInText(messages);
-  // The code gates need no model, so an empty quota must not block them.
-  const quotaWait = swapping || gated || cancelId || staleYes || placedYes || restating ? undefined : model.chain?.exhaustedFor();
+  const codeTurn = swapping || gated || Boolean(cancelId) || staleYes || placedYes || restating;
+  // The code gates need no model, so a missing key or an empty quota must not block them.
+  const chosen = opts.model ?? (codeTurn ? undefined : await resolveChain(opts.modelId));
+  const quotaWait = chosen?.chain?.exhaustedFor();
   if (quotaWait !== undefined) {
     throw new DomainError("LLM_QUOTA_EXHAUSTED", "Genie's free model quota is used up for now.", { details: { retry_after_seconds: quotaWait } });
   }
@@ -456,23 +457,25 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
     execute: async ({ writer }) => {
       // Closed here, not only in onEnd: onEnd runs once a reader pulls the stream, so a consumer that never reads would leak the client.
       // A transient part reaches the client's onData only, never the message history; it tells the user why nothing is moving.
-      const stopWaitStatus = model.chain?.onWait((seconds) => writer.write({ type: "data-wait", data: { seconds }, transient: true }));
+      const stopWaitStatus = chosen?.chain?.onWait((seconds) => writer.write({ type: "data-wait", data: { seconds }, transient: true }));
       try {
         writer.write({ type: "start" });
-        if (swapping || gated || cancelId || staleYes || placedYes || restating) {
+        if (codeTurn) {
           if (swapping) await swapPreviewedDish(writer, mcp, opts.userId, messages, swapId!, signal);
           else if (placedYes) writeText(writer, ALREADY_PLACED);
           else if (staleYes) writeText(writer, STALE_YES);
           else if (restating) await restatePreview(writer, mcp, opts.userId, signal);
           else if (cancelId) await cancelConfirmedOrder(writer, mcp, cancelId, signal);
           else await placeConfirmedOrder(writer, mcp, pending!, reconfirmAsked(messages, pending!.confirmationId), signal);
-          const stats: TurnStats = { modelId: model.id, path: "gate", steps: 0 };
+          const stats: TurnStats = { modelId: chosen?.id ?? opts.modelId ?? defaultModelId(), path: "gate", steps: 0 };
           opts.onStats?.(stats);
           writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
           writer.write({ type: "finish", finishReason: "stop" });
           return;
         }
 
+        // Only a turn with no code gate gets here, and only such a turn resolved a model.
+        const model = chosen!;
         const [mcpTools, profile, cart, [latest]] = await Promise.all([mcp.tools(), getProfileView(opts.userId), viewCart(opts.userId), listOrders(opts.userId, 1)]);
         const { place_order: _placeOrder, ...modelTools } = mcpTools;
         void _placeOrder;
