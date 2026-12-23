@@ -94,3 +94,24 @@ Measured again after the M3 build was deployed (`b4d58de`, same method, with one
 | `view_cart` | 126 | 171 |
 
 The numbers did not move. `tools/list` stays the slowest call because it carries all 13 schemas (about 50 KB), and a client calls it once per session, so it is left as it is.
+
+## Real MCP client on production for M3 (2026-12-23 07:32 UTC)
+
+Production https://twig-brown.vercel.app at `b4d58de`. Client: the MCP Inspector CLI, run with the README command (`npx -y @modelcontextprotocol/inspector --cli --transport http --server-url https://twig-brown.vercel.app/mcp --header "Authorization: Bearer $TOKEN" ...`). Two fresh eval tokens: user A (non-veg, Bengaluru, budget ₹900) and user B (veg, no peanuts, Pune, budget ₹500). `pnpm smoke` passed 12 of 12 on the same deploy.
+
+| Step | Result |
+|---|---|
+| `tools/list` | 13 tools, each with an input and an output schema |
+| `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart` | ok |
+| `preview_order` | ok, a 28-character confirmation id |
+| `place_order` with a blank id | refused: `CONFIRMATION_REQUIRED` |
+| `place_order` with a made-up id | refused: `CONFIRMATION_NOT_FOUND` |
+| `place_order` by user B with user A's id | refused: `CONFIRMATION_NOT_FOUND`, the same as a made-up id |
+| `place_order` with the id | ok, order placed |
+| `place_order` with the same id again | refused: `CONFIRMATION_USED` |
+| `track_order` | `PLACED` |
+| `track_order` by user B on user A's order | refused: `ORDER_NOT_FOUND`, the same as an unknown id |
+| `cancel_order` | `CANCELLED`, 100% refund |
+| `cancel_order` again | refused: `ALREADY_CANCELLED` |
+
+Every step passed. Two refusals, `ALREADY_CANCELLED` and `ORDER_NOT_FOUND` for a user with no orders, had no hint on this deploy; commit `f3cad8a` adds both hints and is not deployed yet.
