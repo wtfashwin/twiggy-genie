@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/server", () => ({ connection: async () => {} }));
-vi.mock("@/server/services/tokens", () => ({ verifyApiToken: async () => ({ userId: "u", tokenId: "t" }) }));
+const store = vi.hoisted(() => ({ down: false }));
+vi.mock("@/server/services/tokens", () => ({
+  verifyApiToken: async () => {
+    if (store.down) throw new Error("connection refused");
+    return { userId: "u", tokenId: "t" };
+  },
+}));
 vi.mock("@/server/services/telemetry", () => ({ hitRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }) }));
 vi.mock("@/server/mcp/handler", () => ({
   // Stands in for the SDK transport: reads the whole body.
@@ -44,6 +50,16 @@ describe("/mcp route", () => {
     const res = await POST(foreign);
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("2");
+  });
+
+  it("answers 503 with retry-after when the token store is down", async () => {
+    store.down = true;
+    const res = await POST(new Request("http://x/mcp", { method: "POST", headers: { authorization: "Bearer tw_x" }, body: "{}" }));
+    store.down = false;
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBe("1");
+    expect((await res.json()).error.code).toBe("SERVICE_UNAVAILABLE");
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
   });
 
   it("exposes retry-after to browsers", () => {

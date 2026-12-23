@@ -41,6 +41,14 @@ async function authenticate(request: Request): Promise<McpPrincipal | undefined>
   return { userId: verified.userId, client: verified.tokenId, token: match[1]! };
 }
 
+/** The caller, or the 401 / 429 that turns them away. */
+async function admit(request: Request): Promise<McpPrincipal | Response> {
+  const principal = await authenticate(request);
+  if (!principal) return unauthorized();
+  const limit = await hitRateLimit(`mcp:${principal.client}`, getConfig().rateLimits.mcpToken);
+  return limit.allowed ? principal : rateLimited("Too many requests for this token. Slow down and retry.", limit.retryAfterSeconds);
+}
+
 const SDK_ACCEPT = "application/json, text/event-stream";
 
 /** True when the Accept header names server-sent events (text/event-stream or the text wildcard). A bare any-type wildcard does not count. */
@@ -80,12 +88,13 @@ async function handle(request: Request): Promise<Response> {
   if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
     return withCors(json({ error: payloadTooLarge().toJSON() }, 413));
   }
-  const principal = await authenticate(request);
-  if (!principal) return withCors(unauthorized());
-  const limit = await hitRateLimit(`mcp:${principal.client}`, getConfig().rateLimits.mcpToken);
-  if (!limit.allowed) return withCors(rateLimited("Too many requests for this token. Slow down and retry.", limit.retryAfterSeconds));
+  const gate = await admit(request).catch((error) => {
+    console.error(error);
+    return json({ error: { code: "SERVICE_UNAVAILABLE", message: "Twiggy could not check this token just now. Retry shortly." } }, 503, { "retry-after": "1" });
+  });
+  if (gate instanceof Response) return withCors(gate);
   const capped = capBody(request);
-  const response = await serveForAccept(capped.request, principal).catch((error) => {
+  const response = await serveForAccept(capped.request, gate).catch((error) => {
     if (capped.tripped()) return json({ error: payloadTooLarge().toJSON() }, 413);
     throw error;
   });
