@@ -28,7 +28,7 @@ import { isAffirmation } from "./affirm";
 import { DAILY_LIMIT_FALLBACK_SECONDS, requestsLeft, resolveChain, type ResolvedModel } from "./models";
 import { CONTEXT_TAG, genieInstructions, MAX_CHAT_MESSAGES, turnContext } from "./policy";
 import { compactTools, selectModelTools } from "./diet";
-import { awaitsYesFor, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, offeredChoices, pendingCancelFor, showsPreview, swapRequest, type PendingPreview } from "./state";
+import { awaitsYesFor, reconfirmAsked, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, offeredChoices, pendingCancelFor, showsPreview, swapRequest, type PendingPreview } from "./state";
 
 
 export interface TurnStats {
@@ -254,9 +254,10 @@ async function codeToolCall(
  * preview on screen, code places it. If the server asks for a second confirmation, code asks
  * the user, and only the next plain yes sends reconfirmed=true.
  */
-async function placeConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClient, pending: PendingPreview, signal: AbortSignal): Promise<void> {
+async function placeConfirmedOrder(writer: UIMessageStreamWriter, mcp: MCPClient, pending: PendingPreview, reconfirmedByUser: boolean, signal: AbortSignal): Promise<void> {
   writer.write({ type: "start-step" });
-  const input = { confirmation_id: pending.confirmationId, ...(pending.armed ? { reconfirmed: true } : {}) };
+  // Armed is stored in the database; only a yes to the re-confirm question on screen may send reconfirmed. Any other yes gets the question again.
+  const input = { confirmation_id: pending.confirmationId, ...(pending.armed && reconfirmedByUser ? { reconfirmed: true } : {}) };
   const result = await codeToolCall(writer, mcp, "place_order", input, signal);
   if (!result.isError) {
     writer.write({ type: "finish-step" });
@@ -401,6 +402,8 @@ function turnStats(model: ResolvedModel, steps: number): TurnStats {
 }
 
 const STALE_YES = "Nothing is waiting to be placed. Your cart changed or the summary ran out, so ask Genie for a new summary.";
+const CUT_SHORT = "I stopped before finishing: this request took more steps than I can take in one turn. Tell me what you'd like to change, or ask again with a smaller request.";
+const CUT_SHORT_WITH_SUMMARY = "I stopped before finishing: this request took more steps than I can take in one turn. Check the summary above, then reply yes to place it, or tell me what to change.";
 const TOO_SLOW = "Genie took too long to answer. Check your cart and orders before trying again.";
 
 export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<UIMessageChunk>> {
@@ -440,7 +443,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           if (swapping) await swapPreviewedDish(writer, mcp, opts.userId, messages, swapId!, signal);
           else if (staleYes) writeText(writer, STALE_YES);
           else if (cancelId) await cancelConfirmedOrder(writer, mcp, cancelId, signal);
-          else await placeConfirmedOrder(writer, mcp, pending!, signal);
+          else await placeConfirmedOrder(writer, mcp, pending!, reconfirmAsked(messages, pending!.confirmationId), signal);
           const stats: TurnStats = { modelId: model.id, path: "gate", steps: 0 };
           opts.onStats?.(stats);
           writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
@@ -517,8 +520,15 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         let preview = appWritesReply ? previewOf(steps.at(-1)!) : undefined;
         let previewFailed = false;
         // The model may end a turn that changed the cart with its own summary and no preview_order, so no confirmation exists for a yes to answer.
-        // Only a normal end qualifies: "stop" excludes ask_user, the cancel question, the step cap and errors.
-        if (finishReason === "stop" && cartChangedAfterPreview(steps) && (await viewCart(opts.userId)).items.length > 0) {
+        // A normal end qualifies, and so does the step cap or a cut-off reply with nothing written: the cart may have changed with no preview.
+        const lastStep = steps.at(-1)!;
+        const cutShort =
+          (finishReason === "tool-calls" || finishReason === "length") &&
+          !preview &&
+          !cancelOf(lastStep) &&
+          !lastStep.toolCalls.some((c) => c.toolName === "ask_user") &&
+          !lastStep.text.trim();
+        if ((finishReason === "stop" || cutShort) && cartChangedAfterPreview(steps) && (await viewCart(opts.userId)).items.length > 0) {
           writer.write({ type: "start-step" });
           const auto = await codeToolCall(writer, mcp, "preview_order", {}, signal);
           writer.write({ type: "finish-step" });
@@ -534,6 +544,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           const alternatives = await choicesFor(opts.userId, preview.structuredContent as unknown as Preview, steps.flatMap((s) => s.toolResults));
           if (alternatives) writer.write({ type: "data-alternatives", data: alternatives });
         }
+        if (cutShort) writeText(writer, preview ? CUT_SHORT_WITH_SUMMARY : CUT_SHORT);
         const cancel = cancelOf(steps.at(-1)!);
         if (cancel) writeText(writer, String(cancel.structuredContent?.message_for_user ?? errorOf(cancel).message ?? "I couldn't find that order."));
         const costs = steps.map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost);
@@ -546,7 +557,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         };
         opts.onStats?.(stats);
         writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
-        writer.write({ type: "finish", finishReason: preview || cancel || previewFailed ? "stop" : finishReason });
+        writer.write({ type: "finish", finishReason: preview || cancel || previewFailed || cutShort ? "stop" : finishReason });
       } finally {
         stopWaitStatus?.();
         await mcp.close();

@@ -83,6 +83,12 @@ export function awaitsYesFor(messages: readonly UIMessage[], confirmationId: str
   );
 }
 
+/** True when the latest assistant message is the question that asked to re-confirm this preview, so only then does a "yes" answer that question. */
+export function reconfirmAsked(messages: readonly UIMessage[], confirmationId: string): boolean {
+  const last = previewOnScreen(messages);
+  return last !== undefined && toolParts(last).some((p) => p.toolName === "place_order" && p.input?.confirmation_id === confirmationId);
+}
+
 /** True when the preview on screen has a summary and a confirmation, so a plain "yes" was meant for it even if the cart has changed since. */
 export function showsPreview(messages: readonly UIMessage[]): boolean {
   const last = previewOnScreen(messages);

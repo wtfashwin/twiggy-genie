@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Alternatives } from "@/core/alternatives";
 import { GUARDRAIL_CODES, toolError, toolView } from "@/components/chat/parts";
+import { getConfig } from "@/server/config";
 import { genieTurn } from "@/server/agent/genie";
 import { awaitsYesFor, pendingCancelFor } from "@/server/agent/state";
 import type { ResolvedModel } from "@/server/agent/models";
@@ -773,5 +774,102 @@ describe("Genie preview choices", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("Genie turn ends and the yes gate", () => {
+  const placeOrderInputs = (chunks: UIMessageChunk[]) => chunks.filter((c) => c.type === "tool-input-available" && c.toolName === "place_order") as Array<{ input: { reconfirmed?: boolean } }>;
+  const previewIn = (message: UIMessage) => message.parts.flatMap((p) => toolView(p) ?? []).find((v) => v.name === "preview_order")?.result?.structuredContent as { confirmation_id: string; message_for_user: string } | undefined;
+
+  /** A user with a cart above the high-value limit and its preview. */
+  async function bigCart() {
+    const u = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(210, 400);
+    await expectOk(u.client, "add_to_cart", { dish_id: dish.id, quantity: 10 });
+    const preview = await expectOk<{ confirmation_id: string; total_inr: number; requires_reconfirmation: boolean }>(u.client, "preview_order");
+    expect(preview.requires_reconfirmation).toBe(true);
+    return { ...u, dish, preview };
+  }
+
+  it("ends a turn that hit the step cap with a plain sentence and a preview of the changed cart, and places nothing", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const { model, calls } = scripted(Array.from({ length: 12 }, () => callTool("add_to_cart", { dish_id: dish.id })));
+    const { message, text, chunks } = await turn(userId, [user("add paneer, again and again")], model);
+    expect(calls).toHaveLength(getConfig().genie.maxSteps);
+    expect(text).toMatch(/I stopped before finishing/);
+    expect(text).toContain("reply yes to place it");
+    expect(previewIn(message)?.confirmation_id).toBeTruthy();
+    expect(chunks.at(-1)).toMatchObject({ type: "finish", finishReason: "stop" });
+    expect(placeOrderInputs(chunks)).toHaveLength(0);
+    await expectError(client, "track_order");
+  });
+
+  it("ends a step-capped turn that changed nothing with one sentence and no preview", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const { model } = scripted(Array.from({ length: 12 }, () => callTool("search_restaurants", { max_price: 300 })));
+    const { message, text } = await turn(userId, [user("look at everything")], model);
+    expect(text).toMatch(/I stopped before finishing/);
+    expect(text).not.toContain("reply yes");
+    expect(previewIn(message)).toBeUndefined();
+  });
+
+  it("does not take a repeated yes for the re-confirm question the user never saw", async () => {
+    const { userId, client, preview } = await bigCart();
+    const history = [user("ten of these"), previewMessage(preview)];
+    const asked = await turn(userId, [...history, user("yes")], scripted([]).model);
+    expect(asked.text).toContain("One more check");
+    // The same history again, ending at the preview: the confirmation is armed, but this yes answers the summary, not the question.
+    const again = await turn(userId, [...history, user("yes")], scripted([]).model);
+    expect(again.text).toContain("One more check");
+    expect(placeOrderInputs(again.chunks).map((c) => c.input.reconfirmed)).toEqual([undefined]);
+    expect(await expectError(client, "track_order")).toMatchObject({ code: "ORDER_NOT_FOUND" });
+    // The question on screen is the one a yes answers.
+    const placed = await turn(userId, [...history, user("yes"), again.message, user("yes")], scripted([]).model);
+    expect(placeOrderInputs(placed.chunks).map((c) => c.input.reconfirmed)).toEqual([true]);
+    expect(placed.text).toContain("Order placed");
+  });
+
+  it.each([{ shown: "the re-confirm question" }, { shown: "the summary" }])("does not place on a yes to $shown of an old confirmation", async ({ shown }) => {
+    const { userId, client, dish, preview } = await bigCart();
+    const asked = await turn(userId, [user("ten of these"), previewMessage(preview), user("yes")], scripted([]).model);
+    // The cart changes to a small one with its own confirmation: the yes on screen belongs to the old one.
+    await expectOk(client, "update_cart_item", { dish_id: dish.id, quantity: 1 });
+    const fresh = await expectOk<{ confirmation_id: string; requires_reconfirmation: boolean }>(client, "preview_order");
+    expect(fresh.requires_reconfirmation).toBe(false);
+    const onScreen = shown === "the summary" ? previewMessage(preview) : asked.message;
+    const { model, calls } = scripted([say("What would you like to do?")]);
+    const { chunks } = await turn(userId, [user("ten of these"), onScreen, user("yes")], model);
+    expect(placeOrderInputs(chunks)).toHaveLength(0);
+    expect(calls).toHaveLength(1);
+    expect(await expectError(client, "track_order")).toMatchObject({ code: "ORDER_NOT_FOUND" });
+  });
+
+  it("swaps the paneer for a milder dish: one fresh preview, the old confirmation void, the cart still within diet, allergens and budget", async () => {
+    const cat = await getCatalogue();
+    const fits = (d: { vegType: string; allergens: string[]; priceInr: number }) => d.vegType === "veg" && !d.allergens.includes("peanut") && d.priceInr <= 300;
+    const hot = [...cat.dishes.values()].find((d) => {
+      const r = cat.restaurants.get(d.restaurantId)!;
+      return r.city === "Bengaluru" && r.isOpen && fits(d) && d.spiceLevel >= 2 && (cat.dishesByRestaurant.get(r.id) ?? []).some((m) => fits(m) && m.spiceLevel < d.spiceLevel);
+    })!;
+    const mild = (cat.dishesByRestaurant.get(hot.restaurantId) ?? []).find((m) => fits(m) && m.spiceLevel < hot.spiceLevel)!;
+    const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 300 });
+    await expectOk(client, "add_to_cart", { dish_id: hot.id });
+    const old = await expectOk<{ confirmation_id: string }>(client, "preview_order");
+    const { model } = scripted([
+      callTool("get_menu", { restaurant_id: hot.restaurantId }),
+      callTool("update_cart_item", { dish_id: hot.id, quantity: 0 }),
+      callTool("add_to_cart", { dish_id: mild.id }),
+      callTool("preview_order", {}),
+    ]);
+    const { message } = await turn(userId, [user("paneer"), previewMessage(old), user("swap the paneer for something less spicy")], model);
+    const fresh = previewIn(message)!;
+    expect(fresh.confirmation_id).not.toBe(old.confirmation_id);
+    const cart = await expectOk<{ items: Array<{ dish_id: string; spice_level: number }>; total_inr: number }>(client, "view_cart");
+    expect(cart.items.map((i) => i.dish_id)).toEqual([mild.id]);
+    expect(cart.items[0]!.spice_level).toBeLessThan(hot.spiceLevel);
+    expect(cart.total_inr).toBeLessThanOrEqual(300);
+    expect(await expectError(client, "place_order", { confirmation_id: old.confirmation_id })).toMatchObject({ code: expect.stringMatching(/CART_CHANGED|CONFIRMATION_EXPIRED/) });
+    await expectError(client, "track_order");
   });
 });
