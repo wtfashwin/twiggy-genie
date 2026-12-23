@@ -66,3 +66,5 @@ Commit `ec423bd`, production https://twig-brown.vercel.app. Method: 22 `search_r
 | `/api/health` round trip | 107 | 107 (p50 of 5; the first sample, 602 ms, is the cold connection) |
 
 The typical call is as fast as before, and the 20 to 60 ms gap to the health round trip is the server's work. The slower p95 rests on 2 slow calls out of 20, so it is not yet a trend.
+
+After `ec423bd` the build changed no search, menu or cart path in a way that moves these numbers: the later API commits only add a refusal of unknown request keys and two fields on the `place_order` answer, and the rest is UI and docs. The figures above stand as the M2 speed record until a redeploy is measured again.

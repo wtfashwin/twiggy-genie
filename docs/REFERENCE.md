@@ -167,6 +167,8 @@ New error codes since the first version:
 | `WRONG_PASSWORD` | 400 | The current password on `/api/auth/password` is wrong. |
 | `BOT_DETECTED` | 403 | BotID says the caller is not a person (sign-up and login only). |
 
+A cookie write that does not come from the Twiggy site (a foreign `Origin`, or no `Origin` and no `Sec-Fetch-Site`) is `FORBIDDEN` 403 "This request must come from the Twiggy site.", not `UNAUTHORIZED`. A request with no cookie and no token is still `UNAUTHORIZED`. The JSON bodies of `POST /api/cart/items`, `PATCH /api/cart/items/[dishId]`, `POST /api/orders` and `POST /api/orders/[id]/cancel` refuse a key they do not know, by name (`INVALID_INPUT` 400). `place_order` answers with `minutes_are_simulated` and `seconds_per_minute`, like `track_order`. MCP `search_restaurants` refuses `q` and says to use `query`.
+
 Codes these routes also use: `INVALID_INPUT` 400, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `RATE_LIMITED` 429 (with `Retry-After`), `PAYLOAD_TOO_LARGE` 413, `PROFILE_MISSING` 409, `OUT_OF_DELIVERY_AREA` 422.
 
 `POST /api/eval/token` and `/mcp` work as before. `/api/me`, `GET /api/profile` and MCP `get_profile` only gained `food_set`, `address_line`, `is_default` and `pod` (the last only for a place the user set).
@@ -305,7 +307,7 @@ Hinglish (Hindi in Latin letters) gets the English summary after a preview.
 A dish can run out. The seeded catalogue has no stock data, so Twiggy keeps it in its own table, `sold_out_dishes` (`dish_id`, `since`, `note`), which `pnpm db:setup` never touches. A row means sold out; with no rows every dish is available. Stock is read from the database on each request and never from the catalogue cache (`soldOutAmong` in `src/server/services/stock.ts`): one query for the dishes involved, whatever their number: the ids go in as one array (`= any($1)`).
 
 - `search_restaurants` and `suggest_dishes` leave sold-out dishes out. If that empties a search, `no_match_reason` says every match is sold out, and `alternatives` offer in-stock dishes.
-- `get_menu` still lists them with `sold_out: true`.
+- `get_menu` still lists them with `sold_out: true`. No dish is sold out unless an operator marks one, so a fresh production menu shows none; `tests/integration/sold-out.test.ts` proves the listing and the `OUT_OF_STOCK` refusal.
 - `add_to_cart`, and `update_cart_item` when the quantity grows, return `OUT_OF_STOCK` (HTTP 409) with a hint to offer another dish. `view_cart` and `preview_order` treat a sold-out item as a cart problem, like a closed restaurant.
 - `place_order` checks stock again inside its transaction. If a dish sold out after the preview, it returns `OUT_OF_STOCK`, creates no order and voids the confirmation, so the id gives `CONFIRMATION_EXPIRED` even if the dish returns. The agent must change the cart and call `preview_order` again. Genie tells the user nothing was ordered and offers to find another dish.
 
