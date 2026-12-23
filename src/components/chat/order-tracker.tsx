@@ -18,15 +18,18 @@ const LABEL: Record<string, string> = {
   CANCELLED: "Cancelled",
 };
 
+/** A cancelled order is final: an older event that arrives after the cancel never brings the old status back. */
+export const newerView = (current: OrderView | undefined, next: OrderView): OrderView => (current?.status === "CANCELLED" && next.status !== "CANCELLED" ? current : next);
+
 /** Live order status over server-sent events (G3): the server pushes each change. */
-export function useOrderStream(orderId: string): { view?: OrderView; problem?: string } {
+export function useOrderStream(orderId: string): { view?: OrderView; problem?: string; show: (next: OrderView) => void } {
   const [view, setView] = useState<OrderView>();
   const [problem, setProblem] = useState<string>();
   useEffect(() => {
     const source = new EventSource(`/api/orders/${orderId}/events`);
     source.addEventListener("status", (e) => {
       setProblem(undefined);
-      setView(JSON.parse((e as MessageEvent<string>).data) as OrderView);
+      setView((current) => newerView(current, JSON.parse((e as MessageEvent<string>).data) as OrderView));
     });
     source.addEventListener("end", () => source.close());
     // The server's named "error" event is a MessageEvent; a dropped connection is a plain Event and EventSource retries it.
@@ -36,7 +39,7 @@ export function useOrderStream(orderId: string): { view?: OrderView; problem?: s
     });
     return () => source.close();
   }, [orderId]);
-  return { view, problem };
+  return { view, problem, show: (next) => setView((current) => newerView(current, next)) };
 }
 
 /** A minute that lasts this many real seconds or more is close enough to real time that no demo note is needed. */
@@ -67,7 +70,7 @@ export const visibleNote = (note: { text: string; status: string } | undefined, 
 const timeOnly = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
 export function OrderTracker({ orderId, compact = false }: { orderId: string; compact?: boolean }) {
-  const { view, problem } = useOrderStream(orderId);
+  const { view, problem, show } = useOrderStream(orderId);
   const [cancelling, setCancelling] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [note, setNote] = useState<{ text: string; status: string }>();
@@ -86,7 +89,8 @@ export function OrderTracker({ orderId, compact = false }: { orderId: string; co
         setNote(undefined);
         try {
           await api(`/api/orders/${orderId}/cancel`, { method: "POST", body: { reason: "Cancelled from the order card" } });
-          setNote(undefined);
+          // Show the cancelled card now; the stream would only say so at its next check.
+          show(await api<OrderView>(`/api/orders/${orderId}`));
         } catch (error) {
           setNote({ text: error instanceof Error ? error.message : "Could not cancel", status: view.status });
         } finally {

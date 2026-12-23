@@ -61,6 +61,6 @@ describe("cart panel and preview card (M2 U2, U3)", () => {
     expect(html).not.toContain("Yes, place order");
     expect(html).not.toContain("Change something");
     expect(html).toContain("Your cart changed. Ask Genie for a new summary.");
-    expect(html).toContain('role="status"');
+    expect(html).not.toContain('role="status"');
   });
 });

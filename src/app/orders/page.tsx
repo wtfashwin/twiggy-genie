@@ -40,7 +40,7 @@ export default function OrdersPage() {
         ) : listFailed ? (
           <div role="alert" tabIndex={-1} ref={focusOnMount} className="grid justify-items-start gap-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700">
             <ErrorNote>We could not load your orders. Check your connection and try again.</ErrorNote>
-            <Button type="button" variant="secondary" size="lg" onClick={() => setAttempt((n) => n + 1)}>
+            <Button type="button" variant="secondary" size="lg" onClick={() => (setListFailed(false), setAttempt((n) => n + 1))}>
               Try again
             </Button>
           </div>

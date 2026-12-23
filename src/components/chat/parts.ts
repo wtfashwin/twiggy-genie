@@ -44,6 +44,26 @@ export function toolView(part: Part): ToolView | undefined {
   };
 }
 
+const TOOL_LABEL: Record<string, string> = {
+  search_restaurants: "Looking for food",
+  get_menu: "Reading a menu",
+  add_to_cart: "Adding to your cart",
+  update_cart_item: "Changing your cart",
+  view_cart: "Checking your cart",
+  clear_cart: "Emptying your cart",
+  set_cart_constraints: "Setting your limits",
+  preview_order: "Checking your order",
+  place_order: "Placing your order",
+  track_order: "Checking your order",
+  cancel_order: "Cancelling your order",
+  suggest_dishes: "Picking dishes for you",
+  get_profile: "Reading your profile",
+};
+const TOOL_LABEL_FALLBACK = "Working on it";
+
+/** Plain words for a tool call; the exact tool name stays inside the opened details. */
+export const toolLabel = (name: string): string => TOOL_LABEL[name] ?? TOOL_LABEL_FALLBACK;
+
 /** One line of the call's key inputs. Some models send null for unused fields: null means not given. */
 export function argSummary(view: ToolView): string {
   const a = view.input;

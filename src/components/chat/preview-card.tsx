@@ -45,7 +45,7 @@ export function PreviewCard({ preview, active, stale = false, onConfirm, onEdit 
         ))}
       </div>
       {stale && (
-        <p role="status" className="border-t border-stone-100 bg-amber-50 px-4 py-3 text-base text-amber-800">
+        <p className="border-t border-stone-100 bg-amber-50 px-4 py-3 text-base text-amber-800">
           Your cart changed. Ask Genie for a new summary.
         </p>
       )}

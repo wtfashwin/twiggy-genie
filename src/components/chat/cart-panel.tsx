@@ -20,6 +20,7 @@ export function CartPanel({ refreshKey, onEdited }: { refreshKey: string; onEdit
   const [cart, setCart] = useState<CartView>();
   const [tick, setTick] = useState(0);
   const [problem, setProblem] = useState<string>();
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     // One request at a time: the next poll starts after the last one ends, so a slow server
     // never piles up requests, and a request that hangs is cut off after three intervals so the
@@ -40,19 +41,24 @@ export function CartPanel({ refreshKey, onEdited }: { refreshKey: string; onEdit
 
   // A failed change leaves the cart as it was and says what to do; the next success clears the message.
   const run = async (request: () => Promise<CartView>) => {
+    setBusy(true);
     try {
-      setCart(await request());
+      const next = await request();
+      setCart(next);
       setProblem(undefined);
       onEdited?.();
       setTick((t) => t + 1); // restart the poll so an older in-flight read cannot overwrite this change
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "That did not go through. Check your connection and try again.");
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
     <CartPanelView
       cart={cart}
+      busy={busy}
       problem={problem}
       onChange={(dishId, quantity) => run(() => api<CartView>(`/api/cart/items/${dishId}`, { method: "PATCH", body: { quantity } }))}
       onClear={() => run(() => api<CartView>("/api/cart", { method: "DELETE" }))}
@@ -62,7 +68,7 @@ export function CartPanel({ refreshKey, onEdited }: { refreshKey: string; onEdit
 }
 
 /** What the cart looks like for one cart value. Pure, so it can be checked without a browser. */
-export function CartPanelView({ cart, problem, onChange, onClear, onRefresh }: { cart?: CartView; problem?: string; onChange: (dishId: string, quantity: number) => void; onClear: () => void; onRefresh: () => void }) {
+export function CartPanelView({ cart, busy = false, problem, onChange, onClear, onRefresh }: { cart?: CartView; busy?: boolean; problem?: string; onChange: (dishId: string, quantity: number) => void; onClear: () => void; onRefresh: () => void }) {
   return (
     <Card className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-stone-100 px-4 py-2.5">
@@ -93,11 +99,11 @@ export function CartPanelView({ cart, problem, onChange, onClear, onRefresh }: {
                   </span>
                 </span>
                 <span className="flex items-center rounded-md border border-stone-500">
-                  <button aria-label={`One less ${item.name}`} className={cn("size-11 rounded-md text-stone-700 hover:bg-stone-50", FOCUS)} onClick={() => onChange(item.dish_id, item.qty - 1)}>
+                  <button disabled={busy} aria-label={`One less ${item.name}`} className={cn("size-11 rounded-md text-stone-700 hover:bg-stone-50 disabled:opacity-50", FOCUS)} onClick={() => onChange(item.dish_id, item.qty - 1)}>
                     −
                   </button>
                   <span aria-label={`${item.qty} in cart`} className="tabular w-8 text-center text-base">{item.qty}</span>
-                  <button aria-label={`One more ${item.name}`} className={cn("size-11 rounded-md text-stone-700 hover:bg-stone-50", FOCUS)} onClick={() => onChange(item.dish_id, item.qty + 1)}>
+                  <button disabled={busy} aria-label={`One more ${item.name}`} className={cn("size-11 rounded-md text-stone-700 hover:bg-stone-50 disabled:opacity-50", FOCUS)} onClick={() => onChange(item.dish_id, item.qty + 1)}>
                     +
                   </button>
                 </span>

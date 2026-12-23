@@ -63,6 +63,11 @@ function Chat({ me }: { me: Me }) {
   const waiting = waitLine(wait, key, status);
   // Messages before this index showed a summary of a cart that the cart panel has since changed.
   const [cartEditedAt, setCartEditedAt] = useState(0);
+  // The newest count, read when an edit finishes, so a Genie message that arrived meanwhile is marked too.
+  const messageCount = useRef(0);
+  useEffect(() => {
+    messageCount.current = messages.length;
+  }, [messages.length]);
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -280,7 +285,7 @@ function Chat({ me }: { me: Me }) {
                   send(input);
                 }
               }}
-              placeholder="e.g. paneer biryani"
+              placeholder="e.g. biryani"
               className="max-h-32 min-h-11 w-full resize-none rounded-lg border border-stone-500 px-3 py-2 text-base placeholder:text-stone-600 focus:border-orange-700 focus:ring-2 focus:ring-orange-700/30 focus:outline-none"
             />
           </div>
@@ -339,7 +344,7 @@ function Chat({ me }: { me: Me }) {
       </section>
 
       <aside className="grid content-start gap-4">
-        <CartPanel refreshKey={cartRefreshKey(messages, status)} onEdited={() => setCartEditedAt(messages.length)} />
+        <CartPanel refreshKey={cartRefreshKey(messages, status)} onEdited={() => setCartEditedAt(messageCount.current)} />
         <Card className="px-4 py-3 text-base text-stone-600">
           <div className="flex items-center justify-between">
             <h2 className="font-medium text-stone-900">Your profile</h2>
