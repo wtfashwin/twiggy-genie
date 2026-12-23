@@ -60,6 +60,18 @@ const SYNONYMS: Record<string, readonly Allergen[]> = {
   crabs: ["shellfish"],
   lobster: ["shellfish"],
   seafood: ["shellfish"],
+  "peanut butter": ["peanut"],
+  "pea nut": ["peanut"],
+  "pea nuts": ["peanut"],
+  "shell fish": ["shellfish"],
+  cashewnut: ["tree_nut"],
+  cashewnuts: ["tree_nut"],
+  "cashew nut": ["tree_nut"],
+  "cashew nuts": ["tree_nut"],
+  "milk product": ["dairy"],
+  "milk products": ["dairy"],
+  "dairy product": ["dairy"],
+  "dairy products": ["dairy"],
 };
 
 export interface NormalizedAllergens {
@@ -69,8 +81,18 @@ export interface NormalizedAllergens {
   unknown: string[];
 }
 
+/** Folds width and accents like nameMentions does, so a stored word can still match a dish name. */
 function clean(word: string): string {
-  return word.trim().toLowerCase().replace(/[-\s]+/g, " ").replace(/[^a-z_ ]/g, "");
+  return word
+    .normalize("NFKC")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[-\s]+/g, " ")
+    .replace(/[^a-z_ ]/g, "")
+    .replace(/\b(?:allergy|allergic|intolerant|intolerance|free)\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function normalizeAllergens(input: readonly string[]): NormalizedAllergens {
@@ -78,7 +100,12 @@ export function normalizeAllergens(input: readonly string[]): NormalizedAllergen
   const unknown = new Set<string>();
   for (const raw of input) {
     const word = clean(raw);
-    if (!word) continue;
+    if (!word) {
+      // Nothing Latin survived (another script): keep it as given so the user still gets the "not tracked" warning.
+      const kept = raw.normalize("NFKC").trim().toLowerCase();
+      if (/\p{L}/u.test(kept)) unknown.add(kept);
+      continue;
+    }
     const mapped = SYNONYMS[word] ?? SYNONYMS[word.replace(/ /g, "_")];
     if (mapped) mapped.forEach((a) => known.add(a));
     else unknown.add(word);
