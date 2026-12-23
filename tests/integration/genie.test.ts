@@ -179,6 +179,22 @@ describe("Genie agent", () => {
     await expectError(client, "track_order");
   });
 
+  it("tells the model that a yes it reads placed nothing", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    await expectOk(client, "add_to_cart", { dish_id: dish.id });
+    await expectOk(client, "preview_order");
+    // The summary as plain text, with no preview part: no code gate can take this yes.
+    const summaryText: UIMessage = { id: "a-summary-text", role: "assistant", parts: [{ type: "text", text: "Please confirm your order. Reply yes to place it." }] };
+    const { model, calls } = scripted([say("Here is your summary again.")]);
+    await turn(userId, [user("paneer"), summaryText, user("yes")], model);
+    expect(calls).toHaveLength(1);
+    const prompt = JSON.stringify(calls[0]!.prompt);
+    expect(prompt).toContain("Nothing has been placed");
+    expect(prompt).toContain("a yes you are asked to answer has placed nothing");
+    await expectError(client, "track_order");
+  });
+
   it("answers a plain yes in code when the cart changed after the preview, and never says an order is being placed", async () => {
     const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
     const dish = await safeDish(100, 400);
@@ -847,6 +863,19 @@ describe("Genie turn ends and the yes gate", () => {
     expect(previewIn(message)?.message_for_user).toBeTruthy();
     expect(text).toContain(previewIn(message)!.message_for_user);
     expect(text).toContain("reply yes to place it");
+    expect(text).toContain("does not track mushroom");
+  });
+
+  it("shows the summary a capped turn already previewed when the model writes the reply and the cart did not change after", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["mushroom"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const look = callTool("search_restaurants", { query: "paneer" });
+    const { model } = scripted([callTool("add_to_cart", { dish_id: dish.id }), callTool("preview_order", {}), ...Array.from({ length: 10 }, () => look)]);
+    const { message, text } = await turn(userId, [user("add paneer, then keep looking")], model);
+    expect(previewIn(message)?.message_for_user).toBeTruthy();
+    expect(text).toContain(previewIn(message)!.message_for_user);
+    expect(text).toContain("reply yes to place it");
+    expect(text).toContain("does not track mushroom");
   });
 
   it("ends a turn cut off by length after a cart change with a summary and one plain sentence", async () => {

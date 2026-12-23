@@ -405,6 +405,8 @@ const STALE_YES = "Nothing is waiting to be placed. Your cart changed or the sum
 const CUT_SHORT = "I stopped before finishing: this request took more steps than I can take in one turn. Tell me what you'd like to change, or ask again with a smaller request.";
 const CUT_SHORT_WITH_SUMMARY = "I stopped before finishing: this request took more steps than I can take in one turn. Check the summary above, then reply yes to place it, or tell me what to change.";
 const TOO_SLOW = "Genie took too long to answer. Check your cart and orders before trying again.";
+const untrackedCaution = (names: readonly string[]) =>
+  `Twiggy's data does not track ${names.join(", ")}: check each dish for ${names.length > 1 ? "them" : "it"} before you reply yes.`;
 
 export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<UIMessageChunk>> {
   const { genie, rules } = getConfig();
@@ -537,8 +539,12 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
             // A model-written reply is the summary only when the model wrote one after its last tool call; a cut-off turn never has one.
           } else if (appWritesReply || cutShort || !lastStep.text.trim()) preview = auto;
         }
+        // A cut-off turn that previewed and then kept calling tools still owes the user that summary: its confirmation is live.
+        if (cutShort && !preview && !previewFailed && !cartChangedAfterPreview(steps)) preview = steps.map((s) => previewOf(s)).findLast((p) => p !== undefined);
         if (preview) {
           writeText(writer, String(preview.structuredContent?.message_for_user ?? ""));
+          // The model warns about allergens Twiggy's data does not track; a summary that code writes must say it instead.
+          if (profile.untracked_allergens.length > 0) writeText(writer, untrackedCaution(profile.untracked_allergens));
           // A part for the screen only: convertToModelMessages drops data parts, so the model never reads it.
           const alternatives = await choicesFor(opts.userId, preview.structuredContent as unknown as Preview, steps.flatMap((s) => s.toolResults));
           if (alternatives) writer.write({ type: "data-alternatives", data: alternatives });
