@@ -25,8 +25,8 @@ export async function POST(request: Request): Promise<Response> {
     if (!limit.allowed) return rateLimited("Too many messages. Try again in a few minutes.", limit.retryAfterSeconds);
     const global = await hitRateLimit("chat:global", chatGlobal);
     if (!global.allowed) return rateLimited("Genie is busy right now. Try again in a few minutes.", global.retryAfterSeconds);
-    const body = (await readJson(request)) as { messages?: UIMessage[]; model?: string };
-    if (!Array.isArray(body.messages) || body.messages.length === 0) {
+    const body = (await readJson(request)) as { messages?: UIMessage[]; model?: string } | null;
+    if (!Array.isArray(body?.messages) || body.messages.length === 0) {
       return json({ error: { code: "INVALID_INPUT", message: "messages must be a non-empty array" } }, 400);
     }
     const messages = body.messages.slice(-MAX_CHAT_MESSAGES);

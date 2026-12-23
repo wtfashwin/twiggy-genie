@@ -35,6 +35,12 @@ describe("POST /api/chat input limits", () => {
     expect((await post([message("user", "x".repeat(4000))])).status).toBe(200);
   });
 
+  it.each(["null", "42", '"text"'])("answers 400, not 500, when the body is %s", async (raw) => {
+    const res = await POST(new Request("http://twiggy.test/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: raw }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "INVALID_INPUT" } });
+  });
+
   it("answers 400 when a message has no parts array", async () => {
     const res = await post([{ id: "m", role: "user", parts: "x" }]);
     expect(res.status).toBe(400);
