@@ -54,8 +54,9 @@ describe("/mcp route", () => {
 
   it("answers 503 with retry-after when the token store is down", async () => {
     store.down = true;
-    const res = await POST(new Request("http://x/mcp", { method: "POST", headers: { authorization: "Bearer tw_x" }, body: "{}" }));
-    store.down = false;
+    const res = await POST(new Request("http://x/mcp", { method: "POST", headers: { authorization: "Bearer tw_x" }, body: "{}" })).finally(() => {
+      store.down = false;
+    });
     expect(res.status).toBe(503);
     expect(res.headers.get("retry-after")).toBe("1");
     expect((await res.json()).error.code).toBe("SERVICE_UNAVAILABLE");
