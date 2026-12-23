@@ -27,7 +27,7 @@ import { getProfileView, listOrders } from "@/server/services/orders";
 import { isAffirmation } from "./affirm";
 import { DAILY_LIMIT_FALLBACK_SECONDS, requestsLeft, resolveChain, type ResolvedModel } from "./models";
 import { CONTEXT_TAG, genieInstructions, MAX_CHAT_MESSAGES, turnContext } from "./policy";
-import { compactTools, selectModelTools } from "./diet";
+import { compactTools, conversationText, selectModelTools } from "./diet";
 import { awaitsYesFor, reconfirmAsked, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, offeredChoices, pendingCancelFor, showsPreview, swapRequest, type PendingPreview } from "./state";
 
 
@@ -458,7 +458,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         // Every tool is compacted, so old tool results in the history shrink too; the model is offered only this turn's subset.
         const tools = { ...compactTools(modelTools), cancel_order: cancelRequest(mcp, signal), ask_user: askUser };
         const hasActiveOrder = latest !== undefined && latest.status !== "DELIVERED" && latest.status !== "CANCELLED";
-        const offered = selectModelTools(Object.keys(tools), { hasActiveOrder, text: lastUserText(messages) });
+        const offered = selectModelTools(Object.keys(tools), { hasActiveOrder, text: conversationText(messages) });
         const context = turnContext({ profile, cart, pending, clarificationsUsed: asked, now: new Date(), highValueThresholdInr: rules.highValueThresholdInr });
         const modelMessages = await convertToModelMessages(historyForModel(messages), { tools, ignoreIncompleteToolCalls: true });
         // Only the newest user message carries the context; older turns stay byte-identical so the provider can cache them.

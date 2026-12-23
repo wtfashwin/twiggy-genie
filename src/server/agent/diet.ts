@@ -1,4 +1,4 @@
-import { asSchema, jsonSchema, type JSONSchema7, type Tool, type ToolSet } from "ai";
+import { asSchema, jsonSchema, type JSONSchema7, type Tool, type ToolSet, type UIMessage } from "ai";
 
 import { ALLERGENS, CUISINES } from "@/core/constants";
 
@@ -25,8 +25,19 @@ const SUGGEST_TEXT =
 export interface TurnSignals {
   /** The user has an order that is not delivered or cancelled yet. */
   hasActiveOrder: boolean;
-  /** The user's newest message. */
+  /** What the user has said so far (see conversationText). */
   text: string;
+}
+
+/**
+ * Everything the user has said in this conversation. Selecting tools from it, not from the newest message alone, only ever adds
+ * tools as the chat goes on, so the tool definitions at the head of each request stay the same and the provider can cache them.
+ */
+export function conversationText(messages: readonly UIMessage[]): string {
+  return messages
+    .filter((m) => m.role === "user")
+    .flatMap((m) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])))
+    .join("\n");
 }
 
 /** The tool names the model gets this turn. Names this file does not know pass through, so new MCP tools are never silently hidden. */

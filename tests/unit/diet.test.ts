@@ -1,7 +1,7 @@
 import { asSchema, dynamicTool, jsonSchema } from "ai";
 import { describe, expect, it } from "vitest";
 
-import { compactTool, modelView, selectModelTools } from "@/server/agent/diet";
+import { compactTool, conversationText, modelView, selectModelTools } from "@/server/agent/diet";
 import { deliverTo } from "@/server/services/context";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -10,6 +10,18 @@ type Json = any;
 const ALL = ["search_restaurants", "get_menu", "add_to_cart", "update_cart_item", "view_cart", "clear_cart", "set_cart_constraints", "preview_order", "place_order", "track_order", "cancel_order", "get_profile"];
 const pick = (text: string, hasActiveOrder = false) => selectModelTools([...ALL, "suggest_dishes"], { text, hasActiveOrder });
 const CORE = ["search_restaurants", "get_menu", "add_to_cart", "update_cart_item", "clear_cart", "set_cart_constraints", "preview_order"];
+
+const said = (...texts: string[]) => texts.map((text, i) => ({ id: `m${i}`, role: i % 2 ? ("assistant" as const) : ("user" as const), parts: [{ type: "text" as const, text }] }));
+
+describe("tools across a conversation", () => {
+  it("keeps a tool once the user's words called for it, so later turns send the same tool definitions", () => {
+    const offered = (messages: ReturnType<typeof said>) => selectModelTools([...ALL, "suggest_dishes"], { text: conversationText(messages), hasActiveOrder: false });
+    const first = offered(said("I am hungry"));
+    const next = offered(said("I am hungry", "Try the paneer", "make it two"));
+    expect(first).toContain("suggest_dishes");
+    expect(next).toEqual(first);
+  });
+});
 
 describe("selectModelTools", () => {
   it("gives the core tools, never get_profile, view_cart or place_order", () => {
