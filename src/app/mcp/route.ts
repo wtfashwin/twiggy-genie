@@ -40,6 +40,40 @@ async function authenticate(request: Request): Promise<McpPrincipal | undefined>
   return { userId: verified.userId, client: verified.tokenId, token: match[1]! };
 }
 
+const SDK_ACCEPT = "application/json, text/event-stream";
+
+/** True when the Accept header names server-sent events (text/event-stream or the text wildcard). A bare any-type wildcard does not count. */
+function allowsSse(accept: string | null): boolean {
+  return /(^|,)\s*text\/(event-stream|\*)\s*(;|,|$)/i.test(accept ?? "");
+}
+
+/** The JSON-RPC responses inside an SSE body, notifications dropped. */
+function sseResponses(text: string): unknown[] {
+  const messages = text
+    .split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => JSON.parse(line.slice(5)) as { method?: unknown });
+  return messages.filter((m) => m.method === undefined);
+}
+
+/**
+ * The SDK's stateless leg answers 406 unless Accept lists both JSON and SSE. A client that cannot read
+ * SSE still gets served: the SDK sees both types, and its one SSE reply becomes one plain JSON body.
+ */
+async function serveForAccept(request: Request, principal: McpPrincipal): Promise<Response> {
+  const accept = request.headers.get("accept");
+  if (request.method !== "POST" || (allowsSse(accept) && /application\/json/i.test(accept ?? ""))) return serveMcp(request, principal);
+  const headers = new Headers(request.headers);
+  headers.set("accept", SDK_ACCEPT);
+  const response = await serveMcp(new Request(request, { headers }), principal);
+  if (allowsSse(accept) || !response.headers.get("content-type")?.includes("text/event-stream")) return response;
+  const responses = sseResponses(await response.text());
+  const out = new Headers(response.headers);
+  out.set("content-type", "application/json");
+  out.delete("content-length");
+  return new Response(JSON.stringify(responses.length === 1 ? responses[0] : responses), { status: response.status, headers: out });
+}
+
 async function handle(request: Request): Promise<Response> {
   await connection(); // request time only, never prerendered at build
   // The SDK transport reads the whole body itself: refuse a declared oversize one here, and count chunked ones below.
@@ -51,7 +85,7 @@ async function handle(request: Request): Promise<Response> {
   const limit = await hitRateLimit(`mcp:${principal.client}`, getConfig().rateLimits.mcpToken);
   if (!limit.allowed) return withCors(rateLimited("Too many requests for this token. Slow down and retry.", limit.retryAfterSeconds));
   const capped = capBody(request);
-  const response = await serveMcp(capped.request, principal).catch((error) => {
+  const response = await serveForAccept(capped.request, principal).catch((error) => {
     if (capped.tripped()) return json({ error: payloadTooLarge().toJSON() }, 413);
     throw error;
   });

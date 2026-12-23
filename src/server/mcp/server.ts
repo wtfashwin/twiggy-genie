@@ -96,7 +96,7 @@ function errorResult(error: DomainError, started: number) {
 export function buildMcpServer(caller: McpCaller): McpServer {
   const { rules, simSecondsPerMinute } = getConfig();
   const simulated = `All minutes are simulated: one minute lasts ${simSecondsPerMinute} real seconds.`;
-  const server = new McpServer({ name: "twiggy", title: "Twiggy", version: "1.0.0" }, { instructions: serverInstructions(rules) });
+  const server = new McpServer({ name: "twiggy", title: "Twiggy", version: "1.0.0" }, { instructions: serverInstructions(rules), capabilities: { tools: { listChanged: false } } });
 
   /** Registers a tool whose result always matches its output schema, and whose failures are structured errors. */
   function tool<I extends z.ZodObject, O extends z.ZodObject>(
