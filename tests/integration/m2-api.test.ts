@@ -200,3 +200,21 @@ describe("M2 stock lookup", () => {
     expect((values[0] as unknown[]).length).toBeGreaterThan(100);
   });
 });
+
+describe("M2 tool descriptions", () => {
+  it("say is_open decides, open_hours is information, and the cart quote is the longest prep plus travel", async () => {
+    const tools = (await mcp.listTools()).tools;
+    const text = (name: string) => tools.find((t) => t.name === name)!.description!;
+    for (const name of ["search_restaurants", "get_menu"]) {
+      expect(text(name), name).toContain("is_open decides");
+      expect(text(name), name).toContain("open_hours is for information only");
+    }
+    for (const name of ["view_cart", "preview_order"]) {
+      expect(text(name), name).toContain("longest prep time in the cart plus travel");
+    }
+    expect(text("search_restaurants")).toContain("one dish");
+    const search = tools.find((t) => t.name === "search_restaurants")!;
+    const card = JSON.stringify(search.outputSchema);
+    expect(card).toContain("for information only");
+  });
+});

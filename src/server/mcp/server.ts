@@ -140,7 +140,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
     "search_restaurants",
     {
       description:
-        `Find restaurants and dishes that deliver to the user. The user's profile diet and allergens are always applied, so every dish returned is safe for them. Each result lists up to ${SEARCH.dishesPerResult} matching dishes with dish_id, price, spice level, allergens and delivery ETA (prep + travel). If nothing matches, no_match_reason says why and alternatives lists safe options; diet and allergens are never relaxed. Closed restaurants only appear when searched by name, with can_order=false.`,
+        `Find restaurants and dishes that deliver to the user. The user's profile diet and allergens are always applied, so every dish returned is safe for them. Each result lists up to ${SEARCH.dishesPerResult} matching dishes with dish_id, price, spice level, allergens and delivery ETA (prep + travel). If nothing matches, no_match_reason says why and alternatives lists safe options; diet and allergens are never relaxed. Closed restaurants only appear when searched by name, with can_order=false. is_open decides whether a restaurant takes orders; open_hours is for information only. eta_minutes on a dish is its prep plus travel to the user for that one dish; a cart's quote is the longest prep time in the cart plus travel.`,
       input: z.object({
         query: z.string().max(200).optional().describe("Free text: a dish, cuisine or restaurant name, e.g. 'paneer biryani', 'something spicy', 'Spice Kitchen 79'. Price and time caps written here ('under ₹300', 'in 30 minutes', '250 ke andar') apply when max_price or max_eta_minutes is not set"),
         cuisine: z.string().max(40).optional().describe(`One of: ${CUISINE_LIST}`),
@@ -166,7 +166,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
     "get_menu",
     {
       description:
-        "List a restaurant's dishes that are safe for this user, with dish_id, price, spice level, allergens and ETA. Dishes that conflict with the user's diet or allergens are listed by name and reason only and cannot be ordered. Check can_order: closed restaurants cannot take orders. Dishes with sold_out=true are listed but cannot be ordered. Several dishes can share a name with different prices; use the exact dish_id.",
+        "List a restaurant's dishes that are safe for this user, with dish_id, price, spice level, allergens and ETA. Dishes that conflict with the user's diet or allergens are listed by name and reason only and cannot be ordered. Check can_order: closed restaurants cannot take orders. is_open decides; open_hours is for information only. Dishes with sold_out=true are listed but cannot be ordered. Several dishes can share a name with different prices; use the exact dish_id.",
       input: z.object({
         restaurant_id: z.string().min(1).max(80).describe("Restaurant id such as R001, from search_restaurants. An exact restaurant name also works"),
       }),
@@ -208,7 +208,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
   tool(
     "view_cart",
     {
-      description: "Show the cart: items, total in ₹, ETA, budget status, the user's limits for this order, and whether place_order will need a second confirmation.",
+      description: "Show the cart: items, total in ₹, ETA (the longest prep time in the cart plus travel), budget status, the user's limits for this order, and whether place_order will need a second confirmation.",
       input: NoInput,
       output: CartViewSchema,
       readOnly: true,
@@ -263,7 +263,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
     "preview_order",
     {
       description:
-        `Check the cart and create a confirmation_id (valid ${Math.round(rules.confirmationTtlSeconds / 60)} minutes, single use, tied to this exact cart and profile). Show message_for_user to the user and wait for their explicit yes before calling place_order. Any cart change voids the confirmation. A dish can sell out after the preview: place_order then returns OUT_OF_STOCK and the confirmation_id is dead, so remove the dish, offer another, and preview again. The delivery address is the profile address and cannot be changed here.`,
+        `Check the cart and create a confirmation_id (valid ${Math.round(rules.confirmationTtlSeconds / 60)} minutes, single use, tied to this exact cart and profile). The ETA is the longest prep time in the cart plus travel. Show message_for_user to the user and wait for their explicit yes before calling place_order. Any cart change voids the confirmation. A dish can sell out after the preview: place_order then returns OUT_OF_STOCK and the confirmation_id is dead, so remove the dish, offer another, and preview again. The delivery address is the profile address and cannot be changed here.`,
       input: NoInput,
       output: PreviewSchema,
     },
