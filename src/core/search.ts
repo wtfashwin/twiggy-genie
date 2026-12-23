@@ -19,6 +19,7 @@ export interface SearchFilters {
   veg?: boolean;
   jain?: boolean;
   max_price?: number;
+  max_price_band?: number;
   min_rating?: number;
   max_eta_minutes?: number;
   min_spice?: number;
@@ -177,6 +178,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
     { name: "profile", keep: (c) => checkDishSafety(safety, c.dish).safe },
     { name: "veg", keep: (c) => (!vegOnly || c.dish.vegType === "veg") && (!jainOnly || (c.dish.jainFriendly && c.dish.vegType === "veg")) },
     { name: "max_price", keep: (c) => f.max_price === undefined || c.dish.priceInr <= f.max_price },
+    { name: "max_price_band", keep: (c) => f.max_price_band === undefined || c.restaurant.priceBand <= f.max_price_band },
     { name: "max_eta_minutes", keep: (c) => f.max_eta_minutes === undefined || c.eta <= f.max_eta_minutes },
     { name: "min_spice", keep: (c) => f.min_spice === undefined || c.dish.spiceLevel >= f.min_spice },
     { name: "max_spice", keep: (c) => f.max_spice === undefined || c.dish.spiceLevel <= f.max_spice },
@@ -244,6 +246,21 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
   };
   if (partial && missingWords.length > 0) {
     notes.push(`Nothing on Twiggy in ${user.city} matches "${missingWords.join(" ")}"; results match the rest of the search.`);
+  }
+
+  const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+  // Closed restaurants that pass every other filter: left out of the list, so the agent is told how many. O(candidates).
+  const closedLeftOut = new Set(anchor.filter((c) => !c.restaurant.isOpen && passesAll(c, "open")).map((c) => c.restaurant.id)).size;
+  if (closedLeftOut > 0) {
+    notes.push(
+      `${closedLeftOut} matching closed restaurant${plural(closedLeftOut, " was", "s were")} left out because closed restaurants cannot take orders. Search by restaurant name to see ${plural(closedLeftOut, "it", "them")}.`,
+    );
+  }
+  const more = result.total_restaurants - result.results.length;
+  if (more > 0) notes.push(`${more} more restaurant${plural(more, " matches", "s match")}. Raise limit (up to ${SEARCH.maxLimit}) to see them.`);
+  if (input.cuisine && !cuisine && survivors.length === 0) {
+    const here = [...new Set((cat.restaurantsByCity.get(user.city) ?? []).map((r) => r.cuisine))].sort();
+    notes.push(`Twiggy has no "${input.cuisine}" cuisine in ${user.city}. Cuisines here: ${here.join(", ")}.`);
   }
 
   const threshold = survivors.length === 0 ? DID_YOU_MEAN_LOOSE : DID_YOU_MEAN_STRICT;
@@ -353,6 +370,8 @@ function explain(x: ExplainInput): string {
       return `No ${x.f.jain ? "Jain-friendly" : "vegetarian"} dish matches ${what} in ${x.user.city}.`;
     case "max_price":
       return `Safe matches for ${what} exist, but none costs ₹${x.f.max_price} or less (cheapest is ₹${Math.min(...before.map((c) => c.dish.priceInr))}).`;
+    case "max_price_band":
+      return `Safe matches for ${what} exist, but none is at price band ${x.f.max_price_band} or cheaper (cheapest is band ${Math.min(...before.map((c) => c.restaurant.priceBand))}).`;
     case "max_eta_minutes":
       return `Safe matches for ${what} exist, but none arrives within ${x.f.max_eta_minutes} minutes (fastest is ${Math.min(...before.map((c) => c.eta))} minutes).`;
     case "min_spice":
@@ -382,7 +401,7 @@ function alternatives(x: AlternativesInput): SearchResult["alternatives"] {
     if (cands.length > 0 && out.length < 2) out.push({ relaxed, note, results: x.hits(cands, 3, 3) });
   };
   const stage = x.emptiedAt?.stage;
-  const relaxable = ["max_price", "max_eta_minutes", "min_spice", "max_spice", "min_rating"];
+  const relaxable = ["max_price", "max_price_band", "max_eta_minutes", "min_spice", "max_spice", "min_rating"];
   if (stage && relaxable.includes(stage)) {
     add(stage, `Closest safe options without the ${stage.replaceAll("_", " ")} limit`, x.anchor.filter((c) => x.passesAll(c, stage)));
   }

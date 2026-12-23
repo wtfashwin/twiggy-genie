@@ -146,6 +146,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
         veg: z.boolean().optional().describe("true: only vegetarian dishes (no egg, meat or fish)"),
         jain: z.boolean().optional().describe("true: only Jain-friendly dishes"),
         max_price: z.number().positive().optional().describe("Maximum price per dish, in ₹"),
+        max_price_band: z.number().int().min(1).max(4).optional().describe("Restaurant price band, 1 (cheapest) to 4 (dearest). Keeps restaurants at this band or cheaper"),
         min_rating: z.number().min(0).max(5).optional().describe("Minimum restaurant rating, 0 to 5"),
         max_eta_minutes: z.number().int().positive().optional().describe("Maximum delivery time in minutes, prep plus travel"),
         min_spice: z.number().int().min(0).max(5).optional().describe(`Minimum spice level, 0 (none) to 5 (very hot). 'Spicy' usually means ${SEARCH.spicyMin} or more`),

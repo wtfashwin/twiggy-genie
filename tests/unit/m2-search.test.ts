@@ -77,3 +77,121 @@ describe("M2 search: reach and ETA", () => {
     expect([r013.distance_km, r013.travel_minutes]).toEqual([8.3, 26]);
   });
 });
+
+describe("M2 search: filters, cards and notes", () => {
+  const BLR = () => at("Bengaluru");
+  const cards = (r: SearchResult) => r.results;
+
+  it("every filter alone and in pairs keeps only matching dishes", () => {
+    const filters: SearchFilters[] = [
+      { cuisine: "South Indian" },
+      { veg: true },
+      { max_price: 200 },
+      { min_rating: 4 },
+      { max_eta_minutes: 35 },
+      { max_price_band: 2 },
+      { min_spice: 3 },
+      { max_spice: 1 },
+    ];
+    const holds = (f: SearchFilters, r: SearchResult) => {
+      for (const h of cards(r)) {
+        if (f.cuisine) expect(h.cuisine).toBe(f.cuisine);
+        if (f.min_rating !== undefined) expect(h.rating).toBeGreaterThanOrEqual(f.min_rating);
+        if (f.max_price_band !== undefined) expect(h.price_band).toBeLessThanOrEqual(f.max_price_band);
+        for (const d of h.matching_dishes) {
+          if (f.veg) expect(d.veg_type).toBe("veg");
+          if (f.max_price !== undefined) expect(d.price_inr).toBeLessThanOrEqual(f.max_price);
+          if (f.max_eta_minutes !== undefined) expect(d.eta_minutes).toBeLessThanOrEqual(f.max_eta_minutes);
+          if (f.min_spice !== undefined) expect(d.spice_level).toBeGreaterThanOrEqual(f.min_spice);
+          if (f.max_spice !== undefined) expect(d.spice_level).toBeLessThanOrEqual(f.max_spice);
+        }
+      }
+    };
+    let nonEmpty = 0;
+    for (let i = 0; i < filters.length; i++) {
+      const a = search(BLR(), { ...filters[i], limit: 20 });
+      holds(filters[i]!, a);
+      nonEmpty += a.results.length > 0 ? 1 : 0;
+      for (let j = i + 1; j < filters.length; j++) {
+        const f = { ...filters[i], ...filters[j], limit: 20 };
+        const r = search(BLR(), f);
+        holds(f, r);
+        nonEmpty += r.results.length > 0 ? 1 : 0;
+      }
+    }
+    expect(nonEmpty).toBeGreaterThan(20);
+  });
+
+  it("veg=false equals no veg filter, and veg=true never lists an egg dish", () => {
+    const u = BLR();
+    expect(search(u, { veg: false, limit: 20 })).toEqual(search(u, { limit: 20 }));
+    const veg = search(u, { veg: true, limit: 20 });
+    const dishes = dishesOf(veg);
+    expect(dishes.length).toBeGreaterThan(0);
+    expect(dishes.every((d) => d.veg_type === "veg")).toBe(true);
+    expect(dishesOf(search(u, { limit: 20 })).some((d) => d.veg_type === "egg")).toBe(true);
+  });
+
+  it("max_price_band keeps restaurants at or under the band and every card has price_band", () => {
+    const all = search(BLR(), { limit: 20 });
+    expect(all.results.every((h) => [1, 2, 3, 4].includes(h.price_band))).toBe(true);
+    const bands = new Set(all.results.map((h) => h.price_band));
+    expect(bands.size).toBeGreaterThan(1);
+    for (const band of [1, 2, 3]) {
+      const r = search(BLR(), { max_price_band: band, limit: 20 });
+      expect(r.results.length).toBeGreaterThan(0);
+      expect(r.results.every((h) => h.price_band <= band)).toBe(true);
+      expect(r.results.length).toBe(all.results.filter((h) => h.price_band <= band).length);
+    }
+  });
+
+  it("an unknown cuisine note lists the cuisines of the user's city", () => {
+    const r = search(BLR(), { cuisine: "Italian" });
+    const cuisines = [...new Set(cat.restaurantsByCity.get("Bengaluru")!.map((x) => x.cuisine))].sort();
+    expect(r.notes).toContain(`Twiggy has no "Italian" cuisine in Bengaluru. Cuisines here: ${cuisines.join(", ")}.`);
+    expect(search(BLR(), { cuisine: "Biryani" }).notes.filter((n) => n.includes("no \"Biryani\" cuisine"))).toEqual([]);
+  });
+
+  it("more matches than the limit give one note with the count", () => {
+    const full = search(BLR(), { limit: 20 }).results.length;
+    expect(full).toBeGreaterThan(3);
+    const r = search(BLR(), { limit: 3 });
+    expect(r.results.length).toBe(3);
+    expect(r.notes.filter((n) => n.includes("more restaurant"))).toEqual([`${full - 3} more restaurants match. Raise limit (up to 20) to see them.`]);
+    expect(search(BLR(), { limit: 20 }).notes.some((n) => n.includes("more restaurant"))).toBe(false);
+  });
+
+  it("equal results keep restaurant id order", () => {
+    for (const sort of ["relevance", "rating", "price", "eta"] as const) {
+      const u = BLR();
+      const reach = cityReach(index, u.location, u.city, DEFAULT_RULES.deliveryRadiusKm);
+      const a = searchCatalogue(cat, u, { sort, limit: 20 }, DEFAULT_RULES, NONE, reach);
+      const b = searchCatalogue(cat, u, { sort, limit: 20 }, DEFAULT_RULES, NONE, [...reach].reverse());
+      expect(b.results.map((h) => h.restaurant_id)).toEqual(a.results.map((h) => h.restaurant_id));
+      expect(b.results.map((h) => h.matching_dishes.map((d) => d.dish_id))).toEqual(a.results.map((h) => h.matching_dishes.map((d) => d.dish_id)));
+    }
+  });
+
+  it("a closed restaurant in a cuisine search adds a count note and is not listed", () => {
+    const closed = [...cat.restaurantsByCity.get("Bengaluru")!].filter((r) => !r.isOpen);
+    expect(closed.length).toBeGreaterThan(0);
+    const c = closed[0]!;
+    const r = search(BLR(), { cuisine: c.cuisine, limit: 20 });
+    expect(r.results.some((h) => h.restaurant_id === c.id)).toBe(false);
+    const inReachClosed = closed.filter((x) => x.cuisine === c.cuisine).length;
+    const n = inReachClosed;
+    expect(r.notes).toContain(`${n} matching closed restaurant${n === 1 ? " was" : "s were"} left out because closed restaurants cannot take orders. Search by restaurant name to see ${n === 1 ? "it" : "them"}.`);
+    // A filter the closed restaurant fails is not counted: nothing is that cheap.
+    expect(search(BLR(), { cuisine: c.cuisine, max_price: 1 }).notes.some((n) => n.includes("closed restaurant"))).toBe(false);
+  });
+
+  it("is_open true with open_hours outside the current hour still has can_order true", () => {
+    const odd = [...cat.restaurants.values()].filter((r) => r.isOpen && r.openHours === "18:00-02:00");
+    expect(odd.length).toBeGreaterThan(0);
+    for (const r of odd) {
+      const card = buildMenu(cat, at(r.city), r, DEFAULT_RULES, NONE).restaurant;
+      expect(card.is_open).toBe(true);
+      expect(card.can_order).toBe(true);
+    }
+  });
+});

@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 import { SEARCH } from "@/core/search";
+import { DomainError } from "@/server/errors";
 import { authed } from "@/server/guard";
 import { searchForUser } from "@/server/services/browse";
 
@@ -14,6 +15,8 @@ const Query = z.object({
   veg: flag,
   jain: flag,
   max_price: opt(z.coerce.number().positive()),
+  max_price_band: opt(z.coerce.number().int().min(1).max(4)),
+  exclude_allergens: opt(z.string().max(200)),
   min_rating: opt(z.coerce.number().min(0).max(5)),
   max_eta_minutes: opt(z.coerce.number().int().positive()),
   min_spice: spice,
@@ -22,8 +25,18 @@ const Query = z.object({
   limit: opt(z.coerce.number().int().min(1).max(SEARCH.maxLimit)),
 });
 
-/** GET /api/restaurants?q=&cuisine=&veg=&max_price=&min_rating=&max_eta_minutes=&sort=&limit= */
+/**
+ * GET /api/restaurants?q=&cuisine=&veg=&jain=&max_price=&max_price_band=&min_rating=&max_eta_minutes=&min_spice=&max_spice=&exclude_allergens=&sort=&limit=
+ * A key that is not a filter is refused by name, so a typo never silently searches without the filter.
+ */
 export const GET = authed(async ({ userId }, request) => {
-  const { q, ...filters } = Query.parse(Object.fromEntries(new URL(request.url).searchParams));
-  return searchForUser(userId, { query: q, ...filters });
+  const params = new URL(request.url).searchParams;
+  const unknown = [...new Set(params.keys())].find((k) => !(k in Query.shape));
+  if (unknown !== undefined) {
+    throw new DomainError("INVALID_INPUT", `Unknown query key "${unknown.slice(0, 40)}".`, { hint: `Use only: ${Object.keys(Query.shape).join(", ")}.` });
+  }
+  const { q, exclude_allergens, ...filters } = Query.parse(Object.fromEntries(params));
+  const excluded = exclude_allergens?.split(",").map((a) => a.trim()).filter(Boolean);
+  // Added to the profile's allergens inside the search, never instead of them.
+  return searchForUser(userId, { query: q, ...filters, ...(excluded?.length ? { exclude_allergens: excluded } : {}) });
 });
