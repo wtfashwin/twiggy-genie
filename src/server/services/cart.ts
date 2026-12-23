@@ -2,7 +2,7 @@ import { asc, eq, sql } from "drizzle-orm";
 
 import type { Catalogue, Dish, Restaurant } from "@/core/catalogue";
 import type { Allergen, Diet } from "@/core/constants";
-import { isAtLeastAsStrict } from "@/core/diet";
+import { isAtLeastAsStrict, stricterDiet } from "@/core/diet";
 import { computeEta, deliversTo } from "@/core/eta";
 import { checkDishSafety, describeBlocks } from "@/core/guardrails";
 import { computeTotals, describeReconfirm, reconfirmReasons } from "@/core/pricing";
@@ -379,7 +379,7 @@ export async function setCartConstraints(userId: string, input: ConstraintsInput
     const merged: CartConstraints = input.reset ? {} : { ...cart.constraints };
     if (input.maxTotalInr !== undefined) merged.maxTotalInr = input.maxTotalInr;
     if (input.maxEtaMinutes !== undefined) merged.maxEtaMinutes = input.maxEtaMinutes;
-    if (input.diet !== undefined) merged.diet = input.diet;
+    if (input.diet !== undefined) merged.diet = merged.diet ? stricterDiet(merged.diet, input.diet) : input.diet;
     if (input.excludeAllergens?.length) merged.excludeAllergens = [...new Set([...(merged.excludeAllergens ?? []), ...input.excludeAllergens])];
     await bump(tx, userId, { constraints: merged });
 
