@@ -5,7 +5,7 @@ import { readJson } from "@/server/http";
 import { updateCartItem } from "@/server/services/cart";
 
 type Ctx = { params: Promise<{ dishId: string }> };
-const SetQuantity = z.object({ quantity: z.number().int().min(0) });
+const SetQuantity = z.strictObject({ quantity: z.number().int().min(0) });
 
 export const PATCH = authed<Ctx>(async ({ userId }, request, ctx) => {
   const { quantity } = SetQuantity.parse(await readJson(request));

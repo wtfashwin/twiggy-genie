@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { getConfig } from "./config";
 import { DomainError } from "./errors";
 import { errorResponse, json } from "./http";
-import { authenticateRequest, type Principal } from "./services/auth";
+import { authenticateRequest, crossSiteWrite, type Principal } from "./services/auth";
 
 export function unauthorized(message = "Sign in first."): Response {
   return json({ error: { code: "UNAUTHORIZED", message } }, 401);
@@ -39,7 +39,10 @@ export function authed<C = unknown>(fn: (principal: Principal, request: Request,
     await connection(); // request time only: with Cache Components a GET handler would otherwise be prerendered at build
     try {
       const principal = await authenticateRequest(request);
-      if (!principal) return unauthorized();
+      if (!principal) {
+        if (crossSiteWrite(request)) throw new DomainError("FORBIDDEN", "This request must come from the Twiggy site.", { hint: "Use the Twiggy web app, or send an Authorization: Bearer token." });
+        return unauthorized();
+      }
       if (opts.sessionOnly && principal.via !== "session") {
         throw new DomainError("FORBIDDEN", "API tokens cannot do this. Sign in to the Twiggy web app.");
       }

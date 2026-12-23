@@ -4,7 +4,7 @@ import { authed } from "@/server/guard";
 import { readJson } from "@/server/http";
 import { cancelOrder } from "@/server/services/orders";
 
-const CancelInput = z.object({ reason: z.string().max(200).optional() });
+const CancelInput = z.strictObject({ reason: z.string().max(200).optional() });
 
 export const POST = authed<{ params: Promise<{ id: string }> }>(async ({ userId }, request, ctx) => {
   const { reason } = CancelInput.parse(request.headers.get("content-length") === "0" ? {} : await readJson(request).catch(() => ({})));

@@ -264,9 +264,11 @@ export async function placeOrder(userId: string, input: { confirmationId: string
         items: lines,
         total_inr: snap.totalInr,
         eta_minutes: snap.eta.totalMinutes,
+        minutes_are_simulated: true,
+        seconds_per_minute: simSecondsPerMinute,
         deliver_to: deliverTo(snap.address),
         placed_at: now.toISOString(),
-        message_for_user: `Order placed: ${describeItems(lines)} from ${snap.restaurantName}, ₹${snap.totalInr}. Arriving in about ${snap.eta.totalMinutes} minutes. Order id ${orderId}.`,
+        message_for_user: `Order placed: ${describeItems(lines)} from ${snap.restaurantName}, ₹${snap.totalInr}. Arriving in about ${snap.eta.totalMinutes} simulated minutes (one minute lasts ${simSecondsPerMinute} real seconds). Order id ${orderId}.`,
       },
     };
   });

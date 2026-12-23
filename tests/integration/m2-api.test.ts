@@ -287,3 +287,122 @@ describe("M2 tool descriptions", () => {
     expect(card).toContain("for information only");
   });
 });
+
+interface MenuDish {
+  dish_id: string;
+  name: string;
+  price_inr: number;
+  veg_type: string;
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  rating: number;
+  prep_minutes: number;
+  eta_minutes: number;
+  sold_out: boolean;
+}
+interface Menu {
+  restaurant: { restaurant_id: string; is_open: boolean; can_order: boolean; travel_minutes: number };
+  dishes: MenuDish[];
+  notes: string[];
+}
+
+describe("M2 ETA and menus", () => {
+  it("one dish gets one ETA in search, menu, cart, preview, place and track", async () => {
+    const found = await expectOk<Found & { results: { restaurant_id: string; matching_dishes: { dish_id: string; eta_minutes: number }[] }[] }>(mcp, "search_restaurants", { query: "dosa", limit: 1 });
+    const hit = found.results[0]!;
+    const dish = hit.matching_dishes[0]!;
+    const menu = await expectOk<Menu>(mcp, "get_menu", { restaurant_id: hit.restaurant_id });
+    expect(menu.dishes.find((d) => d.dish_id === dish.dish_id)!.eta_minutes).toBe(dish.eta_minutes);
+    const cart = await expectOk<{ eta: { total_minutes: number } }>(mcp, "add_to_cart", { dish_id: dish.dish_id, replace_cart: true });
+    expect(cart.eta.total_minutes).toBe(dish.eta_minutes);
+    const preview = await expectOk<{ confirmation_id: string; eta: { total_minutes: number } }>(mcp, "preview_order");
+    expect(preview.eta.total_minutes).toBe(dish.eta_minutes);
+    const placed = await expectOk<Placed>(mcp, "place_order", { confirmation_id: preview.confirmation_id });
+    expect(placed.eta_minutes).toBe(dish.eta_minutes);
+    expect((await expectOk<Tracked>(mcp, "track_order", { order_id: placed.order_id })).eta_minutes).toBe(dish.eta_minutes);
+  });
+
+  it("get_menu returns every dataset dish field", async () => {
+    const { getCatalogue } = await import("@/server/services/catalogue");
+    const cat = await getCatalogue();
+    const menu = await expectOk<Menu>(mcp, "get_menu", { restaurant_id: "R001" });
+    expect(menu.dishes.length).toBeGreaterThan(0);
+    for (const d of menu.dishes) {
+      const row = cat.dishes.get(d.dish_id)!;
+      expect(row.restaurantId).toBe("R001");
+      expect(d).toMatchObject({
+        name: row.name,
+        veg_type: row.vegType,
+        jain_friendly: row.jainFriendly,
+        spice_level: row.spiceLevel,
+        allergens: row.allergens,
+        price_inr: row.priceInr,
+        prep_minutes: row.prepMinutes,
+        rating: row.rating,
+        sold_out: false,
+      });
+      expect(d.eta_minutes).toBeGreaterThanOrEqual(d.prep_minutes + menu.restaurant.travel_minutes);
+    }
+  });
+
+  it("get_menu of a closed restaurant works with is_open false, can_order false and a note", async () => {
+    const { getCatalogue } = await import("@/server/services/catalogue");
+    const cat = await getCatalogue();
+    const closed = (cat.restaurantsByCity.get("Bengaluru") ?? []).find((r) => !r.isOpen)!;
+    const menu = await expectOk<Menu>(mcp, "get_menu", { restaurant_id: closed.id });
+    expect(menu.restaurant.is_open).toBe(false);
+    expect(menu.restaurant.can_order).toBe(false);
+    expect(menu.dishes.length).toBeGreaterThan(0);
+    expect(menu.notes.join(" ")).toMatch(/closed/i);
+  });
+});
+
+describe("M2 round-3 rules", () => {
+  it("place_order says the minutes are simulated and how long one lasts", async () => {
+    const placed = await placeViaMcp();
+    const out = placed as Placed & { minutes_are_simulated?: boolean; seconds_per_minute?: number; message_for_user: string };
+    expect(out.minutes_are_simulated).toBe(true);
+    expect(out.seconds_per_minute).toBe(getConfig().simSecondsPerMinute);
+    expect(out.message_for_user).toContain("simulated");
+  });
+
+  it("MCP search refuses q and says to use query; query still works", async () => {
+    const err = await expectError(mcp, "search_restaurants", { q: "biryani" });
+    expect(err.code).toBe("INVALID_INPUT");
+    expect(String(err.hint)).toContain("query");
+    await expectOk(mcp, "search_restaurants", { query: "biryani" });
+  });
+
+  it("REST bodies refuse an unknown key by name and still work without it", async () => {
+    const { POST: addItem } = await import("@/app/api/cart/items/route");
+    const { PATCH: patch } = await import("@/app/api/cart/items/[dishId]/route");
+    const { POST: place } = await import("@/app/api/orders/route");
+    const { POST: cancel } = await import("@/app/api/orders/[id]/cancel/route");
+    const found = (await (await restSearch("?q=dosa&limit=1")).json()) as Found;
+    const dish_id = found.results[0]!.matching_dishes[0]!.dish_id;
+    const refused = [
+      await addItem(req("/api/cart/items", "POST", { dish_id, quantty: 2 }), params({})),
+      await patch(req(`/api/cart/items/${dish_id}`, "PATCH", { quantity: 1, x: 1 }), params({ dishId: dish_id })),
+      await place(req("/api/orders", "POST", { confirmation_id: "cnf_x", reconfirm: true }), params({})),
+      await cancel(req("/api/orders/ord_x/cancel", "POST", { reson: "late" }), params({ id: "ord_x" })),
+    ];
+    for (const res of refused) {
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("INVALID_INPUT");
+    }
+    expect((await addItem(req("/api/cart/items", "POST", { dish_id, replace_cart: true }), params({}))).status).toBe(200);
+  });
+
+  it("a cookie write with no Origin is refused as FORBIDDEN, not as signed out", async () => {
+    const { PUT } = await import("@/app/api/profile/route");
+    const bare = new Request(`${BASE}/api/profile`, { method: "PUT", headers: { "content-type": "application/json", host: "twiggy.test", cookie }, body: "{}" });
+    const res = await PUT(bare, params({}));
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("FORBIDDEN");
+    expect(body.error.message).toContain("Twiggy site");
+    const signedOut = new Request(`${BASE}/api/profile`, { method: "PUT", headers: { "content-type": "application/json", host: "twiggy.test" }, body: "{}" });
+    expect((await PUT(signedOut, params({}))).status).toBe(401);
+  });
+});

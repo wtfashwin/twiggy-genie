@@ -4,7 +4,7 @@ import { authed } from "@/server/guard";
 import { readJson } from "@/server/http";
 import { addToCart } from "@/server/services/cart";
 
-const AddItem = z.object({
+const AddItem = z.strictObject({
   dish_id: z.string().min(1).max(20),
   restaurant_id: z.string().min(1).max(80).optional(),
   quantity: z.number().int().min(1).default(1),

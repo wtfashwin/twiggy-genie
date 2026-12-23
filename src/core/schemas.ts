@@ -173,6 +173,8 @@ export const PlaceResultSchema = z.object({
   items: z.array(CartLineSchema),
   total_inr: int(),
   eta_minutes: int(),
+  minutes_are_simulated: z.literal(true).describe("Every minute in this order is a simulated minute, not a real one"),
+  seconds_per_minute: z.number().describe("Real seconds that one simulated minute lasts"),
   deliver_to: DeliverToSchema,
   placed_at: z.string(),
   message_for_user: z.string(),

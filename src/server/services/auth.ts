@@ -246,6 +246,11 @@ export function sameOrigin(request: Request): boolean {
   }
 }
 
+/** True when a session cookie came with a write that is not from our own pages, so the caller is not signed out; the request is refused. */
+export function crossSiteWrite(request: Request): boolean {
+  return !request.headers.get("authorization") && readCookie(request, SESSION_COOKIE) !== undefined && !sameOrigin(request);
+}
+
 /** Resolves the caller from a bearer token (scripts, evals) or the session cookie (web app). */
 export async function authenticateRequest(request: Request): Promise<Principal | undefined> {
   const db = await getDb();

@@ -5,7 +5,7 @@ import { json, readJson } from "@/server/http";
 import { placeOrder } from "@/server/services/checkout";
 import { listOrders } from "@/server/services/orders";
 
-const PlaceInput = z.object({ confirmation_id: z.string().min(1).max(80), reconfirmed: z.boolean().optional() });
+const PlaceInput = z.strictObject({ confirmation_id: z.string().min(1).max(80), reconfirmed: z.boolean().optional() });
 
 export const GET = authed(async ({ userId }) => ({ orders: await listOrders(userId) }));
 

@@ -64,6 +64,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
           "M2 search over REST and MCP",
           "M2 search: filters, cards and notes",
           "M2 quantity limit",
+          "M2 round-3 rules",
           "M2 add_to_cart restaurant_id",
           "M2 stock lookup",
           "cart totals",
@@ -72,7 +73,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
       {
         id: "M2.2",
         claim: "Delivery ETA = longest prep time + distance-based travel",
-        tests: ["eta", "M2 search: reach and ETA", "M2 search: same-city reach", "lifecycle floor", "M2 tool descriptions"],
+        tests: ["eta", "M2 search: reach and ETA", "M2 search: same-city reach", "lifecycle floor", "M2 tool descriptions", "M2 ETA and menus"],
       },
       {
         id: "M2.3",
