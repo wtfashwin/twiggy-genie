@@ -167,7 +167,7 @@ New error codes since the first version:
 | `WRONG_PASSWORD` | 400 | The current password on `/api/auth/password` is wrong. |
 | `BOT_DETECTED` | 403 | BotID says the caller is not a person (sign-up and login only). |
 
-A cookie write that does not come from the Twiggy site (a foreign `Origin`, or no `Origin` and no `Sec-Fetch-Site`) is `FORBIDDEN` 403 "This request must come from the Twiggy site.", not `UNAUTHORIZED`. A request with no cookie and no token is still `UNAUTHORIZED`. The JSON bodies of `POST /api/cart/items`, `PATCH /api/cart/items/[dishId]`, `POST /api/orders` and `POST /api/orders/[id]/cancel` refuse a key they do not know, by name (`INVALID_INPUT` 400). `place_order` answers with `minutes_are_simulated` and `seconds_per_minute`, like `track_order`. MCP `search_restaurants` refuses `q` and says to use `query`.
+A cookie write that does not come from the Twiggy site (a foreign `Origin`, or no `Origin` and no `Sec-Fetch-Site`) is `FORBIDDEN` 403 "This request must come from the Twiggy site.", not `UNAUTHORIZED`. A request with no cookie and no token is still `UNAUTHORIZED`. The JSON bodies of `POST /api/cart/items`, `PATCH /api/cart/items/[dishId]`, `POST /api/orders` and `POST /api/orders/[id]/cancel` refuse a key they do not know, by name (`INVALID_INPUT` 400). `place_order` answers with `minutes_are_simulated` and `seconds_per_minute`, like `track_order`. MCP tools ignore a key they do not list, so an agent's extra field never breaks a call; the search text goes in `query`.
 
 Codes these routes also use: `INVALID_INPUT` 400, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `RATE_LIMITED` 429 (with `Retry-After`), `PAYLOAD_TOO_LARGE` 413, `PROFILE_MISSING` 409, `OUT_OF_DELIVERY_AREA` 422.
 

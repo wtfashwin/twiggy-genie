@@ -143,7 +143,6 @@ export function buildMcpServer(caller: McpCaller): McpServer {
         `Find restaurants and dishes that deliver to the user. The user's profile diet and allergens are always applied, so every dish returned is safe for them. Each result lists up to ${SEARCH.dishesPerResult} matching dishes with dish_id, price, spice level, allergens and delivery ETA (prep + travel). If nothing matches, no_match_reason says why and alternatives lists safe options; diet and allergens are never relaxed. Closed restaurants only appear when searched by name, with can_order=false. is_open decides whether a restaurant takes orders; open_hours is for information only. eta_minutes on a dish is its prep plus travel to the user for that one dish; a cart's quote is the longest prep time in the cart plus travel.`,
       input: z.object({
         query: z.string().max(200).optional().describe("Free text: a dish, cuisine or restaurant name, e.g. 'paneer biryani', 'something spicy', 'Spice Kitchen 79'. Price and time caps written here ('under ₹300', 'in 30 minutes', '250 ke andar') apply when max_price or max_eta_minutes is not set"),
-        q: z.string().max(200).optional().describe("Not a filter: the free text goes in query. A call with q is refused"),
         cuisine: z.string().max(40).optional().describe(`One of: ${CUISINE_LIST}`),
         veg: z.boolean().optional().describe("true: only vegetarian dishes (no egg, meat or fish)"),
         jain: z.boolean().optional().describe("true: only Jain-friendly dishes"),
@@ -160,10 +159,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
       output: McpSearchSchema,
       readOnly: true,
     },
-    async ({ q, ...filters }) => {
-      if (q !== undefined) throw new DomainError("INVALID_INPUT", 'Unknown field "q".', { hint: "Send the free text as query, for example { query: \"biryani\" }." });
-      return searchForUser(caller.userId, filters);
-    },
+    async (args) => searchForUser(caller.userId, args),
   );
 
   tool(

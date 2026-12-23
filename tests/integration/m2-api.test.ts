@@ -367,11 +367,12 @@ describe("M2 round-3 rules", () => {
     expect(out.message_for_user).toContain("simulated");
   });
 
-  it("MCP search refuses q and says to use query; query still works", async () => {
-    const err = await expectError(mcp, "search_restaurants", { q: "biryani" });
-    expect(err.code).toBe("INVALID_INPUT");
-    expect(String(err.hint)).toContain("query");
-    await expectOk(mcp, "search_restaurants", { query: "biryani" });
+  it("MCP search lists only real filters and ignores an extra key such as q", async () => {
+    // Every agent reads tools/list, so a field that exists only to be refused would cost them all.
+    const search = (await mcp.listTools()).tools.find((t) => t.name === "search_restaurants")!;
+    expect(Object.keys(search.inputSchema.properties ?? {})).not.toContain("q");
+    const found = await expectOk<Found>(mcp, "search_restaurants", { q: "x", query: "dosa", limit: 1 });
+    expect(found.results.length).toBe(1);
   });
 
   it("REST bodies refuse an unknown key by name and still work without it", async () => {
