@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { getConfig } from "@/server/config";
 
-import { connect, expectOk, mintToken, setupDb } from "./helpers";
+import { connect, expectError, expectOk, mintToken, setupDb } from "./helpers";
 
 const BASE = "http://twiggy.test";
 let cookie = "";
@@ -149,5 +149,37 @@ describe("M2 order view", () => {
       expect(description).toContain("simulated");
       expect(description).toContain(`${seconds} real second`);
     }
+  });
+});
+
+describe("M2 quantity limit", () => {
+  it("over-limit quantity returns a structured QUANTITY_LIMIT on MCP and REST", async () => {
+    const limit = getConfig().rules.maxQtyPerLine;
+    const found = await expectOk<Found>(mcp, "search_restaurants", { query: "dosa", limit: 1 });
+    const dishId = found.results[0]!.matching_dishes[0]!.dish_id;
+    await expectOk(mcp, "add_to_cart", { dish_id: dishId, replace_cart: true });
+
+    const tooMany = await expectError(mcp, "add_to_cart", { dish_id: dishId, quantity: limit + 1 });
+    expect(tooMany.code).toBe("QUANTITY_LIMIT");
+    expect(tooMany.message).toContain(String(limit));
+    const tooManyUpdate = await expectError(mcp, "update_cart_item", { dish_id: dishId, quantity: limit + 1 });
+    expect(tooManyUpdate.code).toBe("QUANTITY_LIMIT");
+    expect(tooManyUpdate.message).toContain(String(limit));
+    // Type and minimum checks stay in the schema.
+    expect((await mcp.callTool({ name: "add_to_cart", arguments: { dish_id: dishId, quantity: 0 } })).isError).toBe(true);
+
+    const tools = (await mcp.listTools()).tools;
+    for (const name of ["add_to_cart", "update_cart_item"]) {
+      expect(tools.find((t) => t.name === name)!.description).toContain(`${limit} of one dish`);
+    }
+
+    const restFound = (await (await restSearch("?q=dosa&limit=1")).json()) as Found;
+    const restDish = restFound.results[0]!.matching_dishes[0]!.dish_id;
+    const { POST: addItem } = await import("@/app/api/cart/items/route");
+    const res = await addItem(req("/api/cart/items", "POST", { dish_id: restDish, quantity: limit + 1 }), params({}));
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("QUANTITY_LIMIT");
+    expect(body.error.message).toContain(String(limit));
   });
 });
