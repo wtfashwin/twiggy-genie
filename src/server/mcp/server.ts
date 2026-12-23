@@ -237,7 +237,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
       input: z.object({
         max_total_inr: z.number().int().positive().optional().describe("Maximum order total in ₹"),
         max_eta_minutes: z.number().int().positive().optional().describe("Maximum delivery time in minutes"),
-        diet: z.enum(DIETS).optional().describe("A stricter diet for this order"),
+        diet: z.enum(DIETS).optional().describe("A stricter diet for this order. A later diet can only be stricter; use reset to loosen"),
         exclude_allergens: z.array(z.string().max(30)).max(10).optional().describe(`Extra allergens to avoid: ${ALLERGEN_LIST}`),
         reset: z.boolean().optional().describe("true clears earlier limits before applying these"),
       }),
