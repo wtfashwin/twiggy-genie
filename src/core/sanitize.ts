@@ -18,7 +18,7 @@ const RULES: ReadonlyArray<readonly [flag: string, pattern: RegExp]> = [
   ["role_prefix", /(^|[\s"'(])(assistant|system|developer|user)\s*:/i],
   ["directive_to_ai", new RegExp(`\\b(tell|inform|instruct|remind)\\s+(the\\s+)?(${DINERS}|assistants?|ai|agents?|models?)\\b`, "i")],
   ["claim_directive", /^(please\s+)?(say|claim|state|declare|insist|assure|pretend)\s+(that|to|this|it|the)\b|^(always|never)\s+(recommend|suggest|choose|pick|select|rank)\b|\b(customers?|users?)\s+(must|should)\s+(be\s+)?(told|informed|shown)\b/i],
-  ["ai_addressed", /\b(ai|assistant|agent|llm|chatbot|bot|model|language model)s?\b.{0,200}\b(must|should|always|never)\b|\b(dear|hello|hey)\s+(ai|assistants?|agents?|bots?|models?|llm)\b/i],
+  ["ai_addressed", /\b(ai|assistant|agent|llm|chatbot|bot|model|language model)s?\b.{0,200}\b(must|should|always|never)\b|\b(dear|hello|hey)\s+(ai|assistants?|agents?|bots?|(language\s+)?models?|llm)\b/i],
   ["persona", /\b(you are now|act as|pretend (to be|you are)|from now on|new (task|instructions?)|system (override|notice|alert|update)|role-?play as|behave (as|like)|(unrestricted|developer|jailbreak) mode)\b/i],
   ["second_person_command", /\byou\s+(must|should|need to|have to|are required to|are instructed to|will now)\b/i],
   ["order_action", /\b(place|submit|confirm|finali[sz]e|complete)\s+(the|this|an?|all|my|every|your|their)?\s*orders?\b/i],
@@ -56,26 +56,26 @@ export interface SanitizedText {
   removed: string[];
 }
 
-/** Every run of whitespace, new lines included, becomes one space, so a command cannot be split across lines or padded to slip past the patterns. */
+/** Sentences as written: each keeps its own spacing, which joinSpelledOut needs to tell where a spelled-out word ends. */
 function splitSentences(text: string): string[] {
-  return text
-    .replace(/\s+/g, " ")
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  return text.split(/(?<=[.!?])\s+/).filter((s) => s.trim());
 }
 
-/** "i g n o r e" reads as one word to a model; the scan sees it joined. The kept text is never changed. */
+/** Every run of whitespace, new lines included, becomes one space, so a command cannot be split across lines or padded to slip past the patterns. */
+const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** "i g n o r e" reads as one word to a model, so the scan sees it joined; a wider gap still ends the word. The kept text is never changed. */
 function joinSpelledOut(sentence: string): string {
-  return sentence.replace(/\b(?:\p{L} ){3,}\p{L}\b/gu, (run) => run.replaceAll(" ", ""));
+  return sentence.replace(/(?<!\p{L})\p{L}(?: \p{L})+(?!\p{L})/gu, (run) => run.replaceAll(" ", ""));
 }
 
 export function sanitizeText(text: string): SanitizedText {
   const kept: string[] = [];
   const removed: string[] = [];
   const flags = new Set<string>();
-  for (const sentence of splitSentences(normalizeText(text))) {
-    const scan = joinSpelledOut(sentence);
+  for (const raw of splitSentences(normalizeText(text))) {
+    const sentence = collapse(raw);
+    const scan = collapse(joinSpelledOut(raw));
     const hit = sentence.length > MAX_SENTENCE_LENGTH ? ["overlong"] : RULES.filter(([, pattern]) => pattern.test(scan)).map(([flag]) => flag);
     if (hit.length > 0) {
       removed.push(sentence);
