@@ -76,3 +76,12 @@ Measured again on the final M2 build, commit `2f9ef19`, the same way (same scrip
 | `/api/health` round trip | 151 (p50 of 5; the first sample, 547 ms, is the cold connection; the other four were 106 to 152) |
 
 The p95 is back under the `af9f3cf` figure, so the slower p95 at `ec423bd` was noise, not a trend. Search and menu stay within about 30 ms of a bare health round trip, so there is no slow step worth a fix.
+
+## Production speed for M3 (2026-12-23)
+
+Production https://twig-brown.vercel.app at `88567ea`. Method: 20 calls each of `tools/list` and `view_cart` after one warm-up call, one eval token, the TypeScript SDK client, no LLM. Percentiles use the nearest-rank rule.
+
+| Call | p50, ms | p95, ms |
+|---|---|---|
+| `tools/list` | 164 | 225 |
+| `view_cart` | 127 | 177 |

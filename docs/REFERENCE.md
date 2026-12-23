@@ -52,7 +52,13 @@ The brief names 8 tools, and they are the graded contract: `search_restaurants`,
 | `suggest_dishes` | Read-only, no input. Up to three dishes that are safe for the user, open, within the delivery radius and within the user's budget and this cart's limits, for the India meal and the city's weather (see "Suggestions"). Returns `meal`, `dishes` (each a dish card plus `restaurant_id` and `restaurant_name`) and an optional `reason`. |
 | `get_profile` | Diet, allergens, budget, address, usual orders (see "Usual orders") and recent orders. |
 
-Every tool has typed input and output schemas. A failure inside a tool comes back as an `isError` result whose text is JSON `{"error": {code, message, hint}}`. `INVALID_INPUT` is used for input the schema accepts but the domain refuses, such as an allergen Twiggy does not track in `set_cart_constraints`. Input that fails the schema itself (wrong type, missing field, a `confirmation_id` that is empty after trimming, over 80 characters) is rejected by the MCP SDK before our code runs. It also returns `isError: true`, but the text is plain: `Input validation error: Invalid arguments for tool <name>: ...`, with no `code` or `hint`. We could not change that shape without overriding a private SDK method, so clients should treat any `isError` result as a refusal and read its text. The advertised input schemas have plain optional fields and no `null` (some clients, such as Gemini function declarations, accept one `type` only). The server still treats `null` for an optional argument as "not given": `serveMcp` (`src/server/mcp/handler.ts`) drops null-valued top-level arguments of `tools/call` messages before the SDK validates them, because gpt-oss sends `null` for fields it does not use. A required field set to `null` is therefore missing and is rejected.
+Every tool has typed input and output schemas. A failure inside a tool comes back as an `isError` result whose text is JSON `{"error": {code, message, hint}}`. `INVALID_INPUT` is used for input the schema accepts but the domain refuses, such as an allergen Twiggy does not track in `set_cart_constraints`. Input that fails the schema itself (wrong type, a missing field) is rejected by the MCP SDK before our code runs. It also returns `isError: true`, but the text is plain: `Input validation error: Invalid arguments for tool <name>: ...`, with no `code` or `hint`. We could not change that shape without overriding a private SDK method, so clients should treat any `isError` result as a refusal and read its text. The advertised input schemas have plain optional fields and no `null` (some clients, such as Gemini function declarations, accept one `type` only). The server still treats `null` for an optional argument as "not given": `serveMcp` (`src/server/mcp/handler.ts`) drops null-valued top-level arguments of `tools/call` messages before the SDK validates them, because gpt-oss sends `null` for fields it does not use. A required field set to `null` is therefore missing and is rejected.
+
+`place_order` advertises `confirmation_id` as a required string with no `minLength` or `maxLength`. A missing field is the SDK's plain text. The code trims the id. An id that is empty after trimming gets `CONFIRMATION_REQUIRED` (HTTP-style status 422). Message: "place_order needs the confirmation_id that preview_order returned." Hint: call `preview_order`, show the summary, get the user's explicit yes, and use the id it returns. An id longer than `cnf_` plus 24 characters gets `CONFIRMATION_NOT_FOUND` with no database lookup.
+
+An unknown tool name is a JSON-RPC protocol error, not an `isError` result, so SDK clients throw. A bad argument to a known tool is the plain-text `isError` result above.
+
+**Transport details.** `POST /mcp` answers JSON or SSE by the `Accept` header. A client that sends `text/event-stream` (alone or with `application/json`) gets SSE, as before. A client whose `Accept` does not name `text/event-stream` (only `application/json`, `*/*`, or no header) gets 200 with one plain `application/json` JSON-RPC body instead of 406. Notifications are dropped from that body, and a batch becomes an array. A 202 and error statuses pass through unchanged, and the CORS and MCP headers stay (`serveForAccept` in `src/app/mcp/route.ts`). `GET` and `DELETE` on a stateless server answer 405 with `Allow: POST` and a JSON-RPC error body. `OPTIONS` answers 204 with the CORS headers (no test covers this). `initialize` reports `tools.listChanged: false`: the server never sends `tools/list_changed`, so clients should list the tools again instead of waiting for it.
 
 ### What tool output never contains
 
@@ -68,6 +74,19 @@ Sign up on the web app, open **Connect an AI** (`/connect`), and create a token.
 - **Cursor**: `url` plus `headers`.
 - **Claude Code**: `claude mcp add --transport http`.
 - **MCP Inspector**.
+
+Cursor (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "https://twig-brown.vercel.app/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
 
 ## Safety, in code
 
@@ -85,7 +104,8 @@ Sign up on the web app, open **Connect an AI** (`/connect`), and create a token.
 
   It is then consumed atomically, so a double submit cannot create two orders.
 - **Genie never sees `place_order`.** Code places the order only when you plainly say yes to the preview on screen.
-- **A newer preview voids older confirmations.** `preview_order` marks every unused confirmation of the user as used, in the same transaction that creates the new one. Placing with an older id returns `CONFIRMATION_EXPIRED` ("A newer preview replaced this confirmation..."). Only the summary the user last saw can place an order. A preview that fails (for example `CART_EMPTY`) voids nothing.
+- **A newer preview voids older confirmations.** `preview_order` marks every unused confirmation of the user as used, in the same transaction that creates the new one. Placing with an older id returns `CONFIRMATION_EXPIRED` ("This confirmation is no longer valid: a newer preview replaced it, or a dish sold out after it was made..."). The same code and message cover a confirmation a sold-out dish voided at place time; both leave `used_at` set with no order. Only the summary the user last saw can place an order. A preview that fails (for example `CART_EMPTY`) voids nothing.
+- **Expiry and closing are checked at place time.** The expiry message names the configured time (`formatDuration` in `checkout.ts`: "10 minutes", "1 minute", "30 seconds"). `place_order` also reads `restaurants.is_open` inside its transaction, so a restaurant closed in the database after the preview gets `RESTAURANT_CLOSED` even on a warm instance whose cached catalogue says open. The confirmation stays unused.
 - **Concurrent `place_order` calls create one order.** `place_order` takes the cart row lock first, then locks the confirmation row (`SELECT ... FOR UPDATE`), the same order as `preview_order`, so two requests cannot deadlock. The final update only succeeds while `used_at IS NULL`. In a test, five parallel calls with one confirmation make exactly one order; the others get `CONFIRMATION_USED` or `CART_CHANGED`.
 - **Cancelling goes through code too.** Genie's model cannot cancel an order: see "Genie turns".
 
@@ -125,7 +145,7 @@ Settings go in `.env.local`. [`.env.example`](../.env.example) lists every one w
 - **Login.** `POST /api/auth/login` checks three counters before it looks at the password: per IP (`RATE_LIMIT_LOGIN_IP`), per email and IP together (`RATE_LIMIT_LOGIN_EMAIL`), and per email across all IPs at five times that limit. The email is hashed in the key. A stranger therefore cannot use up a victim's budget from another address, and distributed guessing is still capped. A refusal is HTTP 429 `RATE_LIMITED` with `Retry-After`.
 - **Counter type.** Every limit is a sliding-window counter: the previous window's count, weighted by how much of it still overlaps, plus the current count. `Retry-After` is the time until the count would fit again (`hitRateLimit` in `src/server/services/telemetry.ts`).
 - **Cookie writes.** A session-cookie request that changes data must come from our own origin: `sec-fetch-site` must be same-origin (or none), and a present `Origin` must match the host (`sameOrigin` in `src/server/services/auth.ts`). Bearer-token calls do not use cookies, so they skip this check.
-- **Body size.** `readJson` rejects a body over 1 MiB (`MAX_BODY_BYTES`): first by `content-length`, then by counting bytes as they stream in. The answer is HTTP 413 `PAYLOAD_TOO_LARGE`. `/mcp` refuses a declared oversize body before authentication, and wraps a body without `content-length` in a counting stream, so a chunked upload is cut off too.
+- **Body size.** `readJson` rejects a body over 1 MiB (`MAX_BODY_BYTES`): first by `content-length`, then by counting bytes as they stream in. The answer is HTTP 413 `PAYLOAD_TOO_LARGE`. `/mcp` refuses a declared `Content-Length` over 1 MiB with 413 before the token check. A chunked body is counted after the token check (so with no token it gets 401, and with one it is cut off with 413). This order is deliberate: the server never reads a body for a caller without a token.
 - **HSTS.** Every path sends `Strict-Transport-Security: max-age=63072000; includeSubDomains` (`next.config.ts`). There is no Content-Security-Policy: Next.js injects inline scripts, so a safe policy needs per-request nonces, which are not built.
 - **CORS.** Only `/mcp` sends CORS headers: any origin (`*`), methods `GET, POST, DELETE, OPTIONS`, and exposed headers `mcp-session-id`, `mcp-protocol-version`, `www-authenticate` and `retry-after`. That is safe because `/mcp` takes a bearer token, never cookies. The REST routes send no CORS headers, so browsers keep them same-origin.
 - **Logging.** `tool_calls.args` stores raw tool arguments. No current tool takes a token, password, email or address as input, and the bearer token is never logged (the row holds the user id and the token's id). A future tool with such an argument would need redaction first.

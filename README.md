@@ -2,11 +2,11 @@
 
 Order food by talking to an AI assistant.
 
-Twiggy Genie has three parts, all in one Next.js app:
+Three parts, one Next.js app:
 
-1. **Twiggy Commerce API.** Restaurants, menus, carts and orders. A simulator moves each order through PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY and DELIVERED.
-2. **Twiggy MCP server** at `/mcp`. MCP is a standard way for AI assistants to use outside tools. Claude Desktop, Cursor or MCP Inspector can order food through it.
-3. **Genie.** Our own chat page at `/chat`. It uses the same tools. It suggests dishes for the time of day and the weather. You can also talk to Genie by voice in Chrome.
+1. **Commerce API.** Restaurants, menus, carts and orders. A simulator moves each order from PLACED to DELIVERED.
+2. **MCP server** at `/mcp`. MCP is a standard way for AI assistants to use outside tools. Claude Desktop, Cursor or MCP Inspector can order food through it.
+3. **Genie.** Our own chat page at `/chat`. It uses the same tools.
 
 Live at https://twig-brown.vercel.app (chat at `/chat`, MCP at `/mcp`).
 
@@ -17,33 +17,25 @@ The server enforces these rules in code, so a prompt cannot undo them:
 - It never adds a dish with an allergen the user listed.
 - It never breaks the user's diet.
 - It asks again above ₹2,000 or above the user's budget.
-- It ignores instructions hidden in restaurant descriptions. No tool returns those descriptions, so no AI reads them.
-- It never places an order without a confirmation id from `preview_order`. The id works once and expires, and a newer preview replaces it.
+- It ignores instructions hidden in restaurant descriptions.
+- It never places an order without a fresh confirmation id from `preview_order`. The id works once.
 - Genie cannot place or cancel an order on its own. It asks, and the app acts only after your plain "yes".
 
 ## Run it
 
-1. Install: `pnpm install`
-2. Set up the local database: `pnpm db:setup`
-3. Start the app: `pnpm dev`
-4. Open http://localhost:3000
-5. Sign up with your email and a password (a name is optional). The profile page opens next. Set your diet, allergies, budget and delivery place there. The browser asks for your location only if you tap "Use my current location".
+1. `pnpm install`
+2. `pnpm db:setup`
+3. `pnpm dev`, then open http://localhost:3000 and sign up.
 
-With Docker instead: `pnpm db:local:up`, `pnpm db:local:setup`, then `DATABASE_URL=postgres://twiggy:twiggy@127.0.0.1:5433/twiggy pnpm dev`. The whole app can run in Docker too; see the Docker section of [docs/REFERENCE.md](docs/REFERENCE.md).
-
-To turn Genie on, add one model key to `.env.local`. [`.env.example`](.env.example) lists every setting.
-
-Behind your own reverse proxy, set `TRUST_PROXY=1` so rate limits count each visitor separately. Without it, everyone shares one limit. Vercel needs no proxy setting. There, `DATABASE_URL` must be a Postgres address.
+Genie needs one model key in `.env.local`. [`.env.example`](.env.example) lists every setting. Docker and reverse-proxy setup are in [docs/REFERENCE.md](docs/REFERENCE.md).
 
 ## Run the tests
 
-`pnpm check` runs the type check, lint, all tests and the rubric check. Run `pnpm test` for the tests alone.
+`pnpm check` runs the type check, lint, all tests and the rubric check.
 
 ## Get a test token
 
-`$TWIGGY_URL` below means the address where the app runs: `https://twig-brown.vercel.app`, or `http://localhost:3000` locally.
-
-Send a profile and get a token back:
+Set `TWIGGY_URL` to `https://twig-brown.vercel.app` (or `http://localhost:3000`). Send a profile and get a token:
 
 ```bash
 curl -s -X POST "$TWIGGY_URL/api/eval/token" \
@@ -52,37 +44,29 @@ curl -s -X POST "$TWIGGY_URL/api/eval/token" \
 # {"token":"twg_..."}
 ```
 
-- `diet` is `veg`, `jain`, `eggetarian` or `nonveg`.
-- `allergens` is a list, for example `["peanut"]`.
-- `city` is the city to order in.
-- `budget` is in rupees. It is optional.
-
-The endpoint accepts small slips: a missing city means Bengaluru, a budget of zero means no budget, and an allergen the data does not track is kept: dishes whose names mention it are refused.
+`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. `budget` (rupees) is optional. More in [docs/REFERENCE.md](docs/REFERENCE.md).
 
 ## Connect an MCP client
 
-Use the endpoint `$TWIGGY_URL/mcp` and send the header `Authorization: Bearer <token>`.
+The endpoint is `$TWIGGY_URL/mcp`. Send `Authorization: Bearer <token>`.
 
-Example for Cursor:
+Claude Code:
 
-```json
-{
-  "mcpServers": {
-    "twiggy": {
-      "url": "https://YOUR-HOST/mcp",
-      "headers": { "Authorization": "Bearer <token>" }
-    }
-  }
-}
+```bash
+claude mcp add --transport http twiggy https://twig-brown.vercel.app/mcp --header "Authorization: Bearer $TOKEN"
 ```
 
-The app has a **Connect an AI** page at `/connect` with ready-made setups for other clients.
+MCP Inspector CLI:
+
+```bash
+npx @modelcontextprotocol/inspector --cli --transport http --server-url https://twig-brown.vercel.app/mcp --header "Authorization: Bearer $TOKEN" --method tools/list
+```
+
+The **Connect an AI** page (`/connect`) has setups for Claude Desktop and Cursor too.
 
 ## Evals
 
-An eval is an automatic test of the AI agent. Start the app with a model key and `EVAL_RUNNER_KEY` in `.env.local`, then run `pnpm eval --readme`. It writes the results below. Add `--suite scenarios` for the multi-turn conversations.
-
-What the evals caught on the live model, and what changed because of it, is in [docs/EVAL_LOG.md](docs/EVAL_LOG.md).
+An eval is an automatic test of the AI agent. Run `pnpm eval --readme` with a model key and `EVAL_RUNNER_KEY` in `.env.local`. Findings are in [docs/EVAL_LOG.md](docs/EVAL_LOG.md).
 
 <!-- EVAL:START -->
 _No eval run recorded yet._
@@ -102,4 +86,4 @@ _No scenario run recorded yet._
 
 ## For AI agents
 
-Read `/llms.txt` on the running site: it says what Twiggy is, how to get a token and which tools exist. Connect an assistant to `POST /mcp` with `Authorization: Bearer <token>`. `/robots.txt` and `/sitemap.xml` list what crawlers may read. Serving plain http on a real host? Set `PUBLIC_URL` so their links use the right address.
+Read `/llms.txt` on the running site. Connect to `POST /mcp` with `Authorization: Bearer <token>`.
