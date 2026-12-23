@@ -60,6 +60,10 @@ describe("turn context", () => {
   it("presents the profile budget as a default the user's own request can exceed", () => {
     expect(context()).toContain("Default budget per order: ₹500. A default, not a limit");
   });
+
+  it("tells the model to keep the quantity the user named, even above the default budget", () => {
+    expect(genieInstructions(2000)).toContain("in the quantity the user named");
+  });
 });
 
 describe("token diet", () => {
