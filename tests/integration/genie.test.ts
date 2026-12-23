@@ -167,17 +167,17 @@ describe("Genie agent", () => {
     const dish = await safeDish(100, 400);
     await expectOk(client, "add_to_cart", { dish_id: dish.id });
     const preview = await expectOk(client, "preview_order");
-    const keys = ["OPENROUTER_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"];
-    const saved = keys.map((k) => [k, process.env[k]] as const);
-    for (const k of keys) delete process.env[k];
+    for (const k of ["MODEL_ID", "OPENROUTER_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"]) vi.stubEnv(k, undefined);
+    const chunks: UIMessageChunk[] = [];
     try {
-      const stream = await genieTurn({ userId, messages: [user("something nice"), previewMessage(preview), user("yes")] });
-      const reader = stream.getReader();
-      for (let r = await reader.read(); !r.done; r = await reader.read());
+      const reader = (await genieTurn({ userId, messages: [user("something nice"), previewMessage(preview), user("yes")] })).getReader();
+      for (let r = await reader.read(); !r.done; r = await reader.read()) chunks.push(r.value);
     } finally {
-      for (const [k, v] of saved) if (v !== undefined) process.env[k] = v;
+      vi.unstubAllEnvs();
     }
     expect((await expectOk<{ status: string }>(client, "track_order")).status).toBe("PLACED");
+    expect(chunks.filter((c) => c.type === "error")).toEqual([]);
+    expect(chunks.at(-1)?.type).toBe("finish");
   });
 
   it("sends a yes with an edit, or a yes with no preview on screen, to the model", async () => {

@@ -25,14 +25,15 @@ import { getCatalogue } from "@/server/services/catalogue";
 import { getProfileView, listOrders } from "@/server/services/orders";
 
 import { isAffirmation } from "./affirm";
-import { DAILY_LIMIT_FALLBACK_SECONDS, defaultModelId, requestsLeft, resolveChain, type ResolvedModel } from "./models";
+import { DAILY_LIMIT_FALLBACK_SECONDS, requestsLeft, resolveChain, type ResolvedModel } from "./models";
 import { CONTEXT_TAG, genieInstructions, MAX_CHAT_MESSAGES, turnContext } from "./policy";
 import { compactTools, conversationText, selectModelTools } from "./diet";
 import { asksConfirmInText, awaitsYesFor, reconfirmAsked, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, offeredChoices, pendingCancelFor, showsPlacedOrder, showsPreview, swapRequest, type PendingPreview } from "./state";
 
 
 export interface TurnStats {
-  modelId: string;
+  /** Absent on a gate turn that ran with no model configured. */
+  modelId?: string;
   /** "gate" when code handled the turn (placing or cancelling a confirmed order, or swapping the previewed dish) without calling the model. */
   path: "gate" | "model";
   steps: number;
@@ -54,7 +55,7 @@ export interface TurnStats {
 
 /** What the client (and the eval runner) learns about a turn: which path ran, tokens and cost. */
 export interface TurnMetadata {
-  modelId: string;
+  modelId?: string;
   path: TurnStats["path"];
   steps: number;
   inputTokens?: number;
@@ -70,7 +71,7 @@ export interface TurnMetadata {
 
 function metadataOf(stats: TurnStats): TurnMetadata {
   return {
-    modelId: stats.modelId,
+    ...(stats.modelId !== undefined ? { modelId: stats.modelId } : {}),
     path: stats.path,
     steps: stats.steps,
     ...(stats.usage?.inputTokens !== undefined ? { inputTokens: stats.usage.inputTokens } : {}),
@@ -467,7 +468,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           else if (restating) await restatePreview(writer, mcp, opts.userId, signal);
           else if (cancelId) await cancelConfirmedOrder(writer, mcp, cancelId, signal);
           else await placeConfirmedOrder(writer, mcp, pending!, reconfirmAsked(messages, pending!.confirmationId), signal);
-          const stats: TurnStats = { modelId: chosen?.id ?? opts.modelId ?? defaultModelId(), path: "gate", steps: 0 };
+          const stats: TurnStats = { modelId: chosen?.id ?? opts.modelId, path: "gate", steps: 0 };
           opts.onStats?.(stats);
           writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
           writer.write({ type: "finish", finishReason: "stop" });
