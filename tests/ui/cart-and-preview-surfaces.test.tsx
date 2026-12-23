@@ -26,7 +26,7 @@ const cart = (restaurant: { is_open: boolean; can_order: boolean }): CartView =>
 const noop = () => undefined;
 const panel = (c?: CartView, problem?: string) => renderToStaticMarkup(<CartPanelView cart={c} problem={problem} onChange={noop} onClear={noop} onRefresh={noop} />);
 
-describe("cart panel and preview card (M2 U2, U3)", () => {
+describe("cart panel and preview card", () => {
   it("the cart says a closed restaurant is closed, hides the ETA, and shows the API's ETA when it can order", () => {
     const html = panel(cart({ is_open: false, can_order: false }));
     expect(html).toContain("Closed now");

@@ -24,7 +24,7 @@ const base = {
 
 const show = (v: OrderView) => renderToStaticMarkup(<OrderTrackerView view={v} />);
 
-describe("order tracker times (M2 U1)", () => {
+describe("order tracker times", () => {
   it("at demo speed it says so first, in plain words, and shows only one clock", () => {
     expect(etaFacts(base)).toEqual({ quoteMinutes: 30, expectedAt: "2026-12-23T10:03:00.000Z", secondsPerMinute: 6, demo: true });
     const html = show(base);

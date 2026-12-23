@@ -90,7 +90,7 @@ describe("token diet", () => {
     console.log("TOKEN DIET (chars)", JSON.stringify(report));
 
     expect(toolsAfter).toBeLessThanOrEqual(toolsBefore * 0.6);
-    expect(toolsAfter).toBeLessThanOrEqual(4850); // 4700 before M2 added max_price_band and dropped the quantity maximum
+    expect(toolsAfter).toBeLessThanOrEqual(4850); // 4700 before max_price_band was added and the quantity maximum dropped
     expect(searchAfter).toBeLessThanOrEqual(searchBefore * 0.6);
     expect(menuAfter).toBeLessThanOrEqual(menuBefore * 0.6);
     expect(requestAfter).toBeLessThanOrEqual(requestBefore * 0.65);

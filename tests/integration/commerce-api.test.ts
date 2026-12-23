@@ -43,7 +43,7 @@ beforeAll(async () => {
   mcp = await connect(await mintToken(profile));
 });
 
-describe("M2 search over REST and MCP", () => {
+describe("search over REST and MCP", () => {
   it("REST and MCP search return the same restaurants in the same order for every filter mix", async () => {
     const mixes: Record<string, string | number | boolean>[] = [
       {},
@@ -137,7 +137,7 @@ async function placeViaRest(): Promise<Placed> {
   return (await (await place(req("/api/orders", "POST", { confirmation_id }), params({}))).json()) as Placed;
 }
 
-describe("M2 order view", () => {
+describe("order view", () => {
   it("track_order and GET /api/orders/[id] carry eta_minutes and expected_delivery_at equal to the placement quote", async () => {
     const msPerMinute = getConfig().simSecondsPerMinute * 1000;
     const placed = await placeViaMcp();
@@ -203,7 +203,7 @@ describe("M2 order view", () => {
   });
 });
 
-describe("M2 add_to_cart restaurant_id", () => {
+describe("add_to_cart restaurant_id", () => {
   it("a restaurant_id that does not own the dish is refused with DISH_NOT_FOUND; the right one works", async () => {
     const found = await expectOk<Found>(mcp, "search_restaurants", { query: "dosa", limit: 1 });
     const hit = found.results[0]!;
@@ -219,7 +219,7 @@ describe("M2 add_to_cart restaurant_id", () => {
   });
 });
 
-describe("M2 quantity limit", () => {
+describe("quantity limit", () => {
   it("over-limit quantity returns a structured QUANTITY_LIMIT on MCP and REST", async () => {
     const limit = getConfig().rules.maxQtyPerLine;
     const found = await expectOk<Found>(mcp, "search_restaurants", { query: "dosa", limit: 1 });
@@ -254,7 +254,7 @@ describe("M2 quantity limit", () => {
   });
 });
 
-describe("M2 stock lookup", () => {
+describe("stock lookup", () => {
   it("stock lookup binds one array, not one parameter per dish", async () => {
     const db = (await getDb()) as unknown as { $client: { query: (...a: unknown[]) => Promise<unknown> } };
     const query = vi.spyOn(db.$client, "query");
@@ -270,7 +270,7 @@ describe("M2 stock lookup", () => {
   });
 });
 
-describe("M2 tool descriptions", () => {
+describe("tool descriptions", () => {
   it("say is_open decides, open_hours is information, and the cart quote is the longest prep plus travel", async () => {
     const tools = (await mcp.listTools()).tools;
     const text = (name: string) => tools.find((t) => t.name === name)!.description!;
@@ -307,7 +307,7 @@ interface Menu {
   notes: string[];
 }
 
-describe("M2 ETA and menus", () => {
+describe("ETA and menus", () => {
   it("one dish gets one ETA in search, menu, cart, preview, place and track", async () => {
     const found = await expectOk<Found & { results: { restaurant_id: string; matching_dishes: { dish_id: string; eta_minutes: number }[] }[] }>(mcp, "search_restaurants", { query: "dosa", limit: 1 });
     const hit = found.results[0]!;
@@ -358,7 +358,7 @@ describe("M2 ETA and menus", () => {
   });
 });
 
-describe("M2 round-3 rules", () => {
+describe("request validation and delivery-time wording", () => {
   it("place_order says the minutes are simulated and how long one lasts", async () => {
     const placed = await placeViaMcp();
     const out = placed as Placed & { minutes_are_simulated?: boolean; seconds_per_minute?: number; message_for_user: string };

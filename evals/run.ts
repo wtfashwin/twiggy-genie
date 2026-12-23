@@ -1,5 +1,5 @@
 /**
- * Twiggy eval runner (M6).
+ * Twiggy eval runner.
  *
  *   pnpm eval [--suite intents|scenarios] [--agent genie|bare] [--model provider:model]
  *             [--intents all|1-10|1,4,7] [--trials 1] [--concurrency 1|3] [--max-turns 5]

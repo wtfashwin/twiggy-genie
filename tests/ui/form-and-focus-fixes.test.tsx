@@ -50,7 +50,7 @@ const n = () => undefined;
 const on: Handlers = { onCity: n, onGps: n, onQ: n, onSearch: n, onSearchKey: () => false, onResult: n, onCoords: n, onCoordsApply: n, onAddress: n, onCentre: n };
 const base: ViewState = { gps: "idle", reach: { kind: "idle" }, q: "", search: IDLE_SEARCH, active: -1, coords: "" };
 
-describe("round 4 fixes", () => {
+describe("form and focus fixes", () => {
   it("a failed GPS try after an earlier pick still says why", () => {
     const h = renderToStaticMarkup(<LocationPickerView city="Bengaluru" addressLine="" state={{ ...base, gps: "timeout", label: "Pinned location, Bengaluru" }} on={on} />);
     expect(h).toContain("Finding you took too long");

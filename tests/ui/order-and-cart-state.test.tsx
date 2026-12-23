@@ -8,7 +8,7 @@ import { toolLabel } from "@/components/chat/parts";
 
 const order = (status: string) => ({ order_id: "o", status }) as unknown as OrderView;
 
-describe("M2 verifier round 2", () => {
+describe("order and cart state", () => {
   it("a cancelled order never goes back to an older status", () => {
     expect(newerView(order("CANCELLED"), order("PREPARING")).status).toBe("CANCELLED");
     expect(newerView(order("PREPARING"), order("CANCELLED")).status).toBe("CANCELLED");

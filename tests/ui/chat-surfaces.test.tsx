@@ -19,7 +19,7 @@ const msg = (...tools: { name: string; ok?: boolean }[]): UIMessage =>
   }) as unknown as UIMessage;
 const text = { id: "t", role: "user", parts: [{ type: "text", text: "yes" }] } as UIMessage;
 
-describe("stale summaries (M2 round 3)", () => {
+describe("stale summaries", () => {
   it("only the newest summary that no order answered can be stale", () => {
     expect(pendingPreviewIndex([text, msg({ name: "preview_order" }), text])).toBe(1);
     expect(pendingPreviewIndex([msg({ name: "preview_order" }), msg({ name: "place_order" })])).toBe(-1);
@@ -115,7 +115,7 @@ describe("cancel", () => {
   });
 });
 
-describe("round 4 polish", () => {
+describe("order phrasing and message row", () => {
   it("a placed order reads as one plain phrase, and a failed or running one keeps the working words", () => {
     expect(traceLabel("place_order", true)).toBe("Order placed");
     expect(traceLabel("place_order", false)).toBe("Placing your order");

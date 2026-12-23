@@ -5,7 +5,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/orders", useRouter: () 
 
 import OrdersPage from "@/app/orders/page";
 
-describe("orders page (M2 U2)", () => {
+describe("orders page", () => {
   it("uses 16px text, no 14px or 12px", () => {
     const html = renderToStaticMarkup(<OrdersPage />);
     expect(html).not.toMatch(/text-(sm|xs)\b/);

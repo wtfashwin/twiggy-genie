@@ -1,5 +1,5 @@
 /**
- * Scripted multi-turn dialogues for M4: "make it two", a swap, a removal, an edit after the
+ * Scripted multi-turn dialogues for the agent: "make it two", a swap, a removal, an edit after the
  * preview, a Hinglish yes, the second confirmation, a cancellation and "where's my order".
  * The sample intents are single-turn, so these fill the gap. Dish and restaurant names come from
  * the catalogue, so every request can be met. Each scenario is judged on the generic checks plus
