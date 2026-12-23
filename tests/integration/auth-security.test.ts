@@ -272,3 +272,20 @@ describe("change password race", () => {
     expect(results.map((r) => r.status).sort()).toEqual([204, 400]);
   });
 });
+
+describe("session cap", () => {
+  it("keeps only the newest sessions of a user and the newest one works", async () => {
+    process.env.SESSIONS_MAX_PER_USER = "3";
+    resetConfig();
+    try {
+      const email = "cap1@example.com";
+      await signup(email);
+      let last = "";
+      for (let i = 0; i < 4; i++) last = await login(email);
+      expect(await sessionCount(email)).toBe(3);
+      expect(await meStatus(last)).toBe(200);
+    } finally {
+      delete process.env.SESSIONS_MAX_PER_USER;
+    }
+  });
+});

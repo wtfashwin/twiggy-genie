@@ -103,6 +103,8 @@ const EnvSchema = z.object({
   // Sessions and tokens.
   SESSION_TTL_DAYS: int(30, 1, 365),
   EVAL_TOKEN_TTL_DAYS: int(7, 1, 90),
+  SESSIONS_MAX_PER_USER: int(10, 1, 1_000),
+  API_TOKENS_MAX_ACTIVE: int(20, 1, 1_000),
   TOKEN_CACHE_TTL_SECONDS: int(60, 0, 3_600),
   TOKEN_CACHE_MAX_ENTRIES: int(10_000, 100, 1_000_000),
   // Rate limits.
@@ -180,6 +182,8 @@ export interface Config {
   simSecondsPerMinute: number;
   sessionTtlMs: number;
   evalTokenTtlMs: number;
+  sessionsMaxPerUser: number;
+  apiTokensMaxActive: number;
   tokenCache: { ttlMs: number; maxEntries: number };
   rateLimits: {
     signupIp: RateLimit;
@@ -237,6 +241,8 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     simSecondsPerMinute: e.SIM_SECONDS_PER_MINUTE,
     sessionTtlMs: e.SESSION_TTL_DAYS * DAY_MS,
     evalTokenTtlMs: e.EVAL_TOKEN_TTL_DAYS * DAY_MS,
+    sessionsMaxPerUser: e.SESSIONS_MAX_PER_USER,
+    apiTokensMaxActive: e.API_TOKENS_MAX_ACTIVE,
     tokenCache: { ttlMs: e.TOKEN_CACHE_TTL_SECONDS * 1_000, maxEntries: e.TOKEN_CACHE_MAX_ENTRIES },
     rateLimits: {
       signupIp: e.RATE_LIMIT_SIGNUP_IP,

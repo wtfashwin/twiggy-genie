@@ -1,5 +1,5 @@
 import { hash, verify, type Algorithm } from "@node-rs/argon2";
-import { and, eq, gt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, ne, notInArray, sql } from "drizzle-orm";
 import * as z from "zod";
 
 import { MAX_BUDGET_INR, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
@@ -128,7 +128,14 @@ export async function logIn(input: z.infer<typeof LoginInput>): Promise<{ userId
   dummyHash ??= hash("not-a-real-password", ARGON2);
   const ok = await verify(user?.passwordHash ?? (await dummyHash), input.password);
   if (!user?.passwordHash || !ok) throw new DomainError("UNAUTHORIZED", "Wrong email or password. Check both and try again, or sign up if you are new.");
-  return { userId: user.id, session: await createSession(db, user.id) };
+  const session = await db.transaction(async (tx) => {
+    const created = await createSession(tx, user.id);
+    // Old sessions go first, so repeated logins cannot grow the table without bound.
+    const keep = tx.select({ id: sessions.idHash }).from(sessions).where(eq(sessions.userId, user.id)).orderBy(desc(sessions.createdAt)).limit(getConfig().sessionsMaxPerUser);
+    await tx.delete(sessions).where(and(eq(sessions.userId, user.id), notInArray(sessions.idHash, keep)));
+    return created;
+  });
+  return { userId: user.id, session };
 }
 
 export async function logOut(rawSession: string | undefined): Promise<void> {
