@@ -290,4 +290,31 @@ describe("cancel and refund", () => {
     const body = (await res.json()) as { error: { message: string } };
     expect(body.error.message).toContain("No order ord-nothing exists");
   });
+
+  it("a cancel body that is not JSON is refused, while no body and an empty object still cancel", async () => {
+    const req = await restUser();
+    const items = await import("@/app/api/cart/items/route");
+    const preview = await import("@/app/api/checkout/preview/route");
+    const ordersRoute = await import("@/app/api/orders/route");
+    const cancel = await import("@/app/api/orders/[id]/cancel/route");
+    const dish = dishIn(() => true);
+    const place = async () => {
+      await items.POST(req("/api/cart/items", "POST", { dish_id: dish.id, quantity: 1 }), params({}));
+      const p = (await (await preview.POST(req("/api/checkout/preview", "POST"), params({}))).json()) as Preview;
+      return ((await (await ordersRoute.POST(req("/api/orders", "POST", { confirmation_id: p.confirmation_id }), params({}))).json()) as PlaceResult).order_id;
+    };
+    const withBody = (id: string, body: string) => {
+      const r = req(`/api/orders/${id}/cancel`, "POST");
+      return new Request(r.url, { method: "POST", headers: r.headers, body });
+    };
+
+    const id = await place();
+    const bad = await cancel.POST(withBody(id, "{not json"), params({ id }));
+    expect(bad.status).toBe(400);
+    // The refused cancel left the order alone, so a clean one still works.
+    expect((await cancel.POST(req(`/api/orders/${id}/cancel`, "POST"), params({ id }))).status).toBe(200);
+
+    const second = await place();
+    expect((await cancel.POST(withBody(second, '{"reason":"changed my mind"}'), params({ id: second }))).status).toBe(200);
+  });
 });
