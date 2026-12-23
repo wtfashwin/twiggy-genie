@@ -51,7 +51,6 @@ function describeItems(lines: readonly CartLine[]): string {
 function refusal(problems: ReturnType<typeof cartProblems>): DomainError {
   const first = problems[0]!;
   const hints: Record<string, string> = {
-    RESTAURANT_CLOSED: "Tell the user the restaurant is closed and offer to find an open one with search_restaurants.",
     OUT_OF_STOCK: "Remove this dish with update_cart_item (quantity 0), offer another dish from search_restaurants or get_menu, then call preview_order again.",
     OUT_OF_DELIVERY_AREA: "Choose a restaurant from search_restaurants, which only lists restaurants that deliver to the user.",
     ALLERGEN_CONFLICT: "Remove this dish with update_cart_item (quantity 0) and offer a safe alternative.",
@@ -59,7 +58,7 @@ function refusal(problems: ReturnType<typeof cartProblems>): DomainError {
     CONSTRAINT_VIOLATION: "Adjust the cart to fit the user's limit, or ask the user whether to change the limit.",
   };
   return new DomainError(first.code, first.message, {
-    hint: hints[first.code],
+    hint: first.hint ?? hints[first.code],
     details: { problems: problems.map((p) => p.message) },
   });
 }
@@ -206,6 +205,8 @@ export async function placeOrder(userId: string, input: { confirmationId: string
     }
     const restaurant = cat.restaurants.get(conf.snapshot.restaurantId)!;
     const problems = cartProblems(cat, ctx, restaurant, items, await soldOutAmong(tx, items.map((i) => i.dishId)));
+    // Closed is always the first problem, and it is refused before the sold-out branch voids the confirmation.
+    if (problems[0]?.code === "RESTAURANT_CLOSED") throw refusal(problems);
     if (problems.some((p) => p.code === "OUT_OF_STOCK")) {
       // The user said yes to a cart that can no longer be served. Void the confirmation (committed, so it is not
       // rolled back by the refusal) so the cart must change and be previewed again, even if the dish returns.

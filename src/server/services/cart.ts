@@ -64,9 +64,18 @@ export function constraintsView(c: CartConstraints): ConstraintsView {
   };
 }
 
+/** The one wording of RESTAURANT_CLOSED, shared by add, cart view, preview and place. */
+export function closedCopy(restaurantName: string): { message: string; hint: string } {
+  return {
+    message: `${restaurantName} is closed right now and cannot take orders.`,
+    hint: "Use search_restaurants to find an open restaurant serving something similar.",
+  };
+}
+
 export interface CartProblem {
   code: "ALLERGEN_CONFLICT" | "DIET_CONFLICT" | "RESTAURANT_CLOSED" | "OUT_OF_STOCK" | "OUT_OF_DELIVERY_AREA" | "CONSTRAINT_VIOLATION";
   message: string;
+  hint?: string;
   dish_id?: string;
 }
 
@@ -81,7 +90,7 @@ export function cartProblems(
   const problems: CartProblem[] = [];
   if (!restaurant || items.length === 0) return problems;
   const { rules } = getConfig();
-  if (!restaurant.isOpen) problems.push({ code: "RESTAURANT_CLOSED", message: `${restaurant.name} is closed right now.` });
+  if (!restaurant.isOpen) problems.push({ code: "RESTAURANT_CLOSED", ...closedCopy(restaurant.name) });
   if (!deliversTo(ctx, restaurant, rules.deliveryRadiusKm)) {
     problems.push({ code: "OUT_OF_DELIVERY_AREA", message: `${restaurant.name} does not deliver to the user's address.` });
   }
@@ -164,18 +173,16 @@ function safeAlternatives(cat: Catalogue, ctx: UserContext, dish: Dish): { dish_
 /** Throws the first rule that forbids putting `dish` in this user's cart. `soldOut` is read by the caller, inside its transaction. */
 export function assertCanAdd(cat: Catalogue, ctx: UserContext, dish: Dish, soldOut: ReadonlySet<string>): Restaurant {
   const restaurant = cat.restaurants.get(dish.restaurantId)!;
+  if (!restaurant.isOpen) {
+    const { message, hint } = closedCopy(restaurant.name);
+    throw new DomainError("RESTAURANT_CLOSED", message, { hint, details: { restaurant_id: restaurant.id } });
+  }
   const verdict = checkDishSafety(ctx.safety, dish);
   if (!verdict.safe) {
     const allergenBlock = verdict.blocks.find((b) => b.code === "ALLERGEN_CONFLICT");
     throw new DomainError(allergenBlock ? "ALLERGEN_CONFLICT" : "DIET_CONFLICT", `${dish.name} cannot be added: ${describeBlocks(verdict.blocks)}.`, {
       hint: "Do not add this dish. Tell the user why, and offer one of the safe alternatives.",
       details: { dish_id: dish.id, safe_alternatives: safeAlternatives(cat, ctx, dish) },
-    });
-  }
-  if (!restaurant.isOpen) {
-    throw new DomainError("RESTAURANT_CLOSED", `${restaurant.name} is closed right now and cannot take orders.`, {
-      hint: "Use search_restaurants to find an open restaurant serving something similar.",
-      details: { restaurant_id: restaurant.id },
     });
   }
   if (!deliversTo(ctx, restaurant, getConfig().rules.deliveryRadiusKm)) {
