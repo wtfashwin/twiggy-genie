@@ -23,6 +23,8 @@ export function orderView(order: OrderRow, now = new Date()): OrderView {
     order_id: order.id,
     status: derived.status,
     timeline: derived.timeline,
+    eta_minutes: order.etaMinutes,
+    ...(derived.status === "CANCELLED" ? {} : { expected_delivery_at: order.schedule.deliveredAt }),
     eta_remaining_minutes: derived.etaRemainingMinutes,
     can_cancel: derived.canCancel,
     refund_if_cancelled_now_inr: Math.round(order.totalInr * derived.refundShareIfCancelled),

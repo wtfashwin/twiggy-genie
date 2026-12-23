@@ -1,6 +1,8 @@
 import type { Client } from "@modelcontextprotocol/client";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { getConfig } from "@/server/config";
+
 import { connect, expectOk, mintToken, setupDb } from "./helpers";
 
 const BASE = "http://twiggy.test";
@@ -88,5 +90,64 @@ describe("M2 search over REST and MCP", () => {
     expect(dishes.some((d) => d.allergens.includes("dairy") || d.allergens.includes("soy"))).toBe(false);
     // Added to the profile's peanut, never instead of it.
     expect(dishes.some((d) => d.allergens.includes("peanut"))).toBe(false);
+  });
+});
+
+interface Placed {
+  order_id: string;
+  eta_minutes: number;
+  placed_at: string;
+}
+interface Tracked extends Placed {
+  status: string;
+  expected_delivery_at?: string;
+  cancelled_at?: string;
+}
+
+/** Puts one open Bengaluru dish in the MCP user's cart, previews and places it. */
+async function placeViaMcp(): Promise<Placed> {
+  const found = await expectOk<Found>(mcp, "search_restaurants", { query: "dosa", limit: 1 });
+  await expectOk(mcp, "add_to_cart", { dish_id: found.results[0]!.matching_dishes[0]!.dish_id, replace_cart: true });
+  const preview = await expectOk<{ confirmation_id: string }>(mcp, "preview_order");
+  return expectOk<Placed>(mcp, "place_order", { confirmation_id: preview.confirmation_id });
+}
+
+describe("M2 order view", () => {
+  it("track_order and GET /api/orders/[id] carry eta_minutes and expected_delivery_at equal to the placement quote", async () => {
+    const msPerMinute = getConfig().simSecondsPerMinute * 1000;
+    const placed = await placeViaMcp();
+    const tracked = await expectOk<Tracked>(mcp, "track_order", { order_id: placed.order_id });
+    expect(tracked.eta_minutes).toBe(placed.eta_minutes);
+    expect(Date.parse(tracked.expected_delivery_at!) - Date.parse(tracked.placed_at)).toBe(placed.eta_minutes * msPerMinute);
+
+    // The same over REST, for a second user.
+    const found = (await (await restSearch("?q=dosa&limit=1")).json()) as Found;
+    const { POST: addItem } = await import("@/app/api/cart/items/route");
+    await addItem(req("/api/cart/items", "POST", { dish_id: found.results[0]!.matching_dishes[0]!.dish_id }), params({}));
+    const { POST: preview } = await import("@/app/api/checkout/preview/route");
+    const { confirmation_id } = (await (await preview(req("/api/checkout/preview", "POST"), params({}))).json()) as { confirmation_id: string };
+    const { POST: place } = await import("@/app/api/orders/route");
+    const restPlaced = (await (await place(req("/api/orders", "POST", { confirmation_id }), params({}))).json()) as Placed;
+    const { GET: getOrder } = await import("@/app/api/orders/[id]/route");
+    const view = (await (await getOrder(req(`/api/orders/${restPlaced.order_id}`), params({ id: restPlaced.order_id }))).json()) as Tracked;
+    expect(view.eta_minutes).toBe(restPlaced.eta_minutes);
+    expect(Date.parse(view.expected_delivery_at!) - Date.parse(view.placed_at)).toBe(restPlaced.eta_minutes * msPerMinute);
+
+    // A cancelled order keeps its quote and no longer has an expected delivery time.
+    await expectOk(mcp, "cancel_order", { order_id: placed.order_id });
+    const cancelled = await expectOk<Tracked>(mcp, "track_order", { order_id: placed.order_id });
+    expect(cancelled.status).toBe("CANCELLED");
+    expect(cancelled.eta_minutes).toBe(placed.eta_minutes);
+    expect(cancelled).not.toHaveProperty("expected_delivery_at");
+  });
+
+  it("place_order and track_order say minutes are simulated and how long one lasts", async () => {
+    const { tools } = await mcp.listTools();
+    const seconds = String(getConfig().simSecondsPerMinute);
+    for (const name of ["place_order", "track_order"]) {
+      const description = tools.find((t) => t.name === name)!.description!;
+      expect(description).toContain("simulated");
+      expect(description).toContain(`${seconds} real second`);
+    }
   });
 });

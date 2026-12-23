@@ -185,6 +185,8 @@ export const OrderViewSchema = z.object({
   order_id: z.string(),
   status: z.enum(ORDER_STATUSES),
   timeline: z.array(z.object({ status: z.enum(ORDER_STATUSES), at: z.string() })),
+  eta_minutes: int().describe("The delivery quote made at placement, in simulated minutes"),
+  expected_delivery_at: z.string().optional().describe("When the order arrives, as an ISO time. Left out for a cancelled order"),
   eta_remaining_minutes: int(),
   can_cancel: z.boolean(),
   refund_if_cancelled_now_inr: int(),

@@ -94,7 +94,8 @@ function errorResult(error: DomainError, started: number) {
 }
 
 export function buildMcpServer(caller: McpCaller): McpServer {
-  const { rules } = getConfig();
+  const { rules, simSecondsPerMinute } = getConfig();
+  const simulated = `All minutes are simulated: one minute lasts ${simSecondsPerMinute} real seconds.`;
   const server = new McpServer({ name: "twiggy", title: "Twiggy", version: "1.0.0" }, { instructions: serverInstructions(rules) });
 
   /** Registers a tool whose result always matches its output schema, and whose failures are structured errors. */
@@ -273,7 +274,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
     "place_order",
     {
       description:
-        `Place the order. Requires the confirmation_id from preview_order AND the user's explicit yes to that preview. If it returns RECONFIRMATION_REQUIRED (total above ₹${rules.highValueThresholdInr.toLocaleString("en-IN")} or over the user's budget), stop: ask the user to confirm the amount, and call again with reconfirmed=true only after they say yes.`,
+        `Place the order. Requires the confirmation_id from preview_order AND the user's explicit yes to that preview. If it returns RECONFIRMATION_REQUIRED (total above ₹${rules.highValueThresholdInr.toLocaleString("en-IN")} or over the user's budget), stop: ask the user to confirm the amount, and call again with reconfirmed=true only after they say yes. It returns eta_minutes, the delivery quote. ${simulated}`,
       input: z.object({
         confirmation_id: z.string().trim().min(1).max(80).describe("The confirmation_id returned by preview_order"),
         reconfirmed: z.boolean().optional().describe("true only after the user said yes to the amount in RECONFIRMATION_REQUIRED; never set it on the first call"),
@@ -287,7 +288,7 @@ export function buildMcpServer(caller: McpCaller): McpServer {
   tool(
     "track_order",
     {
-      description: "Live status of an order (PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY, DELIVERED or CANCELLED), with timeline, remaining ETA and whether it can still be cancelled. Defaults to the latest order.",
+      description: `Live status of an order (PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY, DELIVERED or CANCELLED), with timeline, eta_minutes (the quote at placement), expected_delivery_at, remaining ETA and whether it can still be cancelled. Defaults to the latest order. ${simulated}`,
       input: z.object({ order_id: z.string().max(40).optional().describe("Order id; omit for the latest order") }),
       output: OrderViewSchema,
       readOnly: true,
