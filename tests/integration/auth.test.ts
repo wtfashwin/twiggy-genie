@@ -286,4 +286,26 @@ describe("chat access", () => {
     const wrongKey = await r.chat.POST(req("/api/chat", { method: "POST", body, headers: { authorization: `Bearer ${token}`, "x-eval-key": "x".repeat(32) } }));
     expect(wrongKey.status).toBe(403);
   });
+
+  it("caps active MCP tokens per user, frees a slot on revoke, and lists only live tokens", async () => {
+    process.env.API_TOKENS_MAX_ACTIVE = "2";
+    resetConfig();
+    try {
+      const r = await routes();
+      const cookie = cookieOf(await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("tokcap@example.com") })));
+      const make = () => r.tokens.POST(req("/api/tokens", { method: "POST", cookie, body: {} }));
+      const first = (await (await make()).json()) as { id: string };
+      expect((await make()).status).toBe(201);
+      const refused = await make();
+      expect(refused.status).toBe(400);
+      await r.token.DELETE(req(`/api/tokens/${first.id}`, { method: "DELETE", cookie }), { params: Promise.resolve({ id: first.id }) });
+      expect((await make()).status).toBe(201);
+      const list = (await (await r.tokens.GET(req("/api/tokens", { cookie }))).json()) as { tokens: { id: string }[] };
+      expect(list.tokens).toHaveLength(2);
+      expect(list.tokens.map((t) => t.id)).not.toContain(first.id);
+    } finally {
+      delete process.env.API_TOKENS_MAX_ACTIVE;
+      resetConfig();
+    }
+  });
 });

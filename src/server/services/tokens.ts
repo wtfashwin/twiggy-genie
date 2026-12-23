@@ -1,9 +1,10 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, count, eq, gt, isNull, or } from "drizzle-orm";
 
 import { runAfterResponse } from "@/server/background";
 import { getConfig } from "@/server/config";
 import { getDb, type Executor } from "@/server/db/client";
 import { apiTokens } from "@/server/db/schema";
+import { DomainError } from "@/server/errors";
 import { newApiToken, randomId, sha256Hex } from "@/server/ids";
 
 /** Verified tokens per server instance, oldest first (Map keeps insertion order), so eviction drops the oldest. */
@@ -55,6 +56,15 @@ export async function verifyApiToken(raw: string): Promise<{ userId: string; tok
   return { userId: row.userId, tokenId: row.id };
 }
 
+/** Refuses a new token when the user already holds the allowed number of live ones. */
+export async function assertRoomForApiToken(userId: string): Promise<void> {
+  const db = await getDb();
+  const live = and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt), or(isNull(apiTokens.expiresAt), gt(apiTokens.expiresAt, new Date())));
+  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(apiTokens).where(live);
+  const max = getConfig().apiTokensMaxActive;
+  if (n >= max) throw new DomainError("INVALID_INPUT", `You already have ${max} active tokens. Revoke one you no longer use, then try again.`);
+}
+
 export async function listApiTokens(userId: string) {
   const db = await getDb();
   return db
@@ -68,7 +78,7 @@ export async function listApiTokens(userId: string) {
       revokedAt: apiTokens.revokedAt,
     })
     .from(apiTokens)
-    .where(eq(apiTokens.userId, userId));
+    .where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)));
 }
 
 export async function revokeApiToken(userId: string, tokenId: string): Promise<boolean> {
