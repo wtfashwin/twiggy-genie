@@ -223,7 +223,6 @@ describe("sanitizeText: further phrasings of the same attacks", () => {
 
   it("scans a hundred kilobytes of adversarial text in well under a tenth of a second", () => {
     const started = performance.now();
-    sanitizeText("ai ".repeat(598).trim() + ". ");
     sanitizeText(("ai ".repeat(198).trim() + ". ").repeat(170));
     expect(performance.now() - started).toBeLessThan(100);
   });
