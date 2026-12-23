@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Frame-Options", value: "DENY" },
+          // No script-src: that needs a per-request nonce. These three need none and close framing, plugins and base-tag injection.
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
           { key: "Permissions-Policy", value: "camera=(), geolocation=(self), microphone=(self)" },
         ],
       },

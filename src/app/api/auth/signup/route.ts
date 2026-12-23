@@ -1,13 +1,15 @@
 import { getConfig } from "@/server/config";
+import { DomainError } from "@/server/errors";
 import { sha256Hex } from "@/server/ids";
 import { clientIp, errorResponse, json, rateLimited, readJson } from "@/server/http";
 import { assertNotBot } from "@/server/services/bot-check";
 import { checkEmailDomain } from "@/server/services/email-check";
-import { normalizeEmail, SignupInput, sessionCookie, signUp } from "@/server/services/auth";
+import { crossSiteBrowserRequest, normalizeEmail, SignupInput, sessionCookie, signUp } from "@/server/services/auth";
 import { hitRateLimit } from "@/server/services/telemetry";
 
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (crossSiteBrowserRequest(request)) throw new DomainError("FORBIDDEN", "Cross-site request refused.");
     await assertNotBot();
     const limit = await hitRateLimit(`signup:${clientIp(request)}`, getConfig().rateLimits.signupIp);
     if (!limit.allowed) return rateLimited("Too many sign-ups. Try again soon.", limit.retryAfterSeconds);

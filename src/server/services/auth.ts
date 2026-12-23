@@ -246,6 +246,11 @@ export function sameOrigin(request: Request): boolean {
   }
 }
 
+/** True when a browser says the request came from another site. A script that sends no origin headers is not a browser and passes. */
+export function crossSiteBrowserRequest(request: Request): boolean {
+  return (request.headers.has("origin") || request.headers.has("sec-fetch-site")) && !sameOrigin(request);
+}
+
 /** True when a session cookie came with a write that is not from our own pages, so the caller is not signed out; the request is refused. */
 export function crossSiteWrite(request: Request): boolean {
   return !request.headers.get("authorization") && readCookie(request, SESSION_COOKIE) !== undefined && !sameOrigin(request);

@@ -43,6 +43,9 @@ export const PASSWORD_MAX_LENGTH = 200;
 // Allergies the user types themselves ("Add your own"). The server rejects more than this; the form shows the caps.
 export const CUSTOM_ALLERGENS_MAX = 10;
 export const CUSTOM_ALLERGEN_MAX_LENGTH = 30;
+/** What an eval token request may list: far above any real profile, far below what could fill the database. */
+export const EVAL_ALLERGENS_MAX = 50;
+export const EVAL_ALLERGEN_MAX_LENGTH = 100;
 
 // Location form rules shared by the place search route and the picker.
 export const SEARCH_QUERY_MIN = 3;

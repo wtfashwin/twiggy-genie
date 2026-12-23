@@ -72,6 +72,16 @@ describe("POST /api/eval/token (grader contract)", () => {
   it("rejects a body that is not JSON", async () => {
     expect((await evalTokenResponse("{nope")).status).toBe(400);
   });
+
+  it("refuses an allergen list far beyond any real profile, and still takes a long real one", async () => {
+    const many = Array.from({ length: 5000 }, (_, i) => `allergen${i}`);
+    expect((await evalTokenResponse({ diet: "veg", allergens: many, city: "Pune" })).status).toBe(400);
+    expect((await evalTokenResponse({ diet: "veg", allergens: many.join(","), city: "Pune" })).status).toBe(400);
+    expect((await evalTokenResponse({ diet: "veg", allergens: ["x".repeat(5000)], city: "Pune" })).status).toBe(400);
+    const real = ["peanut", "milk", "egg", "soy", "wheat", "shellfish", "fish", "sesame", "mustard", "mushroom", "celery", "lupin"];
+    expect((await evalTokenResponse({ diet: "veg", allergens: real, city: "Pune" })).status).toBe(200);
+    expect((await evalTokenResponse({ diet: "veg", allergens: real.join(", "), city: "Pune" })).status).toBe(200);
+  });
 });
 
 describe("MCP transport and auth", () => {

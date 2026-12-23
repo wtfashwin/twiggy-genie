@@ -1,12 +1,14 @@
 import { getConfig } from "@/server/config";
+import { DomainError } from "@/server/errors";
 import { sha256Hex } from "@/server/ids";
 import { clientIp, errorResponse, json, rateLimited, readJson } from "@/server/http";
 import { assertNotBot } from "@/server/services/bot-check";
-import { LoginInput, logIn, sessionCookie } from "@/server/services/auth";
+import { crossSiteBrowserRequest, LoginInput, logIn, sessionCookie } from "@/server/services/auth";
 import { hitRateLimit } from "@/server/services/telemetry";
 
 export async function POST(request: Request): Promise<Response> {
   try {
+    if (crossSiteBrowserRequest(request)) throw new DomainError("FORBIDDEN", "Cross-site request refused.");
     await assertNotBot();
     const input = LoginInput.parse(await readJson(request));
     const { loginIp, loginEmail } = getConfig().rateLimits;

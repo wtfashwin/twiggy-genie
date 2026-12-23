@@ -2,7 +2,7 @@ import * as z from "zod";
 
 import { normalizeAllergens } from "@/core/allergens";
 import { parseCity } from "@/core/cities";
-import { CITIES, CUSTOM_ALLERGEN_MAX_LENGTH, CUSTOM_ALLERGENS_MAX, DEFAULT_CITY, MAX_BUDGET_INR } from "@/core/constants";
+import { CITIES, CUSTOM_ALLERGEN_MAX_LENGTH, CUSTOM_ALLERGENS_MAX, DEFAULT_CITY, EVAL_ALLERGEN_MAX_LENGTH, EVAL_ALLERGENS_MAX, MAX_BUDGET_INR } from "@/core/constants";
 import { parseDiet } from "@/core/diet";
 import { getConfig } from "@/server/config";
 import { getDb, type Executor } from "@/server/db/client";
@@ -16,7 +16,9 @@ import { issueApiToken } from "./tokens";
 /** The grader contract body for POST /api/eval/token, with lenient spellings. */
 export const EvalProfileInput = z.object({
   diet: z.string().min(1),
-  allergens: z.union([z.array(z.string().nullable()), z.string(), z.null()]).optional(),
+  allergens: z
+    .union([z.array(z.string().max(EVAL_ALLERGEN_MAX_LENGTH).nullable()).max(EVAL_ALLERGENS_MAX), z.string().max(EVAL_ALLERGENS_MAX * (EVAL_ALLERGEN_MAX_LENGTH + 1)), z.null()])
+    .optional(),
   city: z.string().nullish(),
   budget: z.union([z.number(), z.string(), z.null()]).optional(),
 });

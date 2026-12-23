@@ -247,6 +247,19 @@ describe("auth input and abuse limits", () => {
     expect(spoofed.status).toBe(403);
   });
 
+  it("refuses a cross-site login or signup but keeps plain script and same-site requests working", async () => {
+    const r = await routes();
+    const cross = { origin: "https://evil.example", "sec-fetch-site": "cross-site", "x-forwarded-for": "192.0.2.52" };
+    expect((await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("othersite@example.com"), headers: cross }))).status).toBe(403);
+    expect((await r.login.POST(req("/api/auth/login", { method: "POST", body: { email: "othersite@example.com", password: "correct horse battery" }, headers: cross }))).status).toBe(403);
+    const same = { origin: BASE, "sec-fetch-site": "same-origin", "x-forwarded-for": "192.0.2.53" };
+    const made = await r.signup.POST(req("/api/auth/signup", { method: "POST", body: signupBody("othersite@example.com"), headers: same }));
+    expect(made.status).toBe(201);
+    expect((await r.login.POST(req("/api/auth/login", { method: "POST", body: { email: "othersite@example.com", password: "correct horse battery" }, headers: same }))).status).toBe(200);
+    const bare = { "x-forwarded-for": "192.0.2.54" };
+    expect((await r.login.POST(req("/api/auth/login", { method: "POST", body: { email: "othersite@example.com", password: "correct horse battery" }, headers: bare }))).status).toBe(200);
+  });
+
   it("does not let one client lock out another user's login, and bounds the key", async () => {
     const r = await routes();
     const attempt = (ip: string, email = "victim@example.com") =>
