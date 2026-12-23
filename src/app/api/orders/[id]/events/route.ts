@@ -21,7 +21,9 @@ const sleep = (ms: number, signal: AbortSignal) =>
  * Server-sent events with the order's status: one event per change, ending at DELIVERED or CANCELLED.
  * Status is derived from the schedule stored at placement, so the stream sleeps until the next
  * simulated minute instead of polling. It re-reads the row on every recheck tick, and once more
- * right before it sends DELIVERED, so it never disagrees with track_order after a cancel. Reads per
+ * right before it sends DELIVERED, so it never disagrees with track_order after a cancel. One gap is accepted:
+ * a cancel that commits in the milliseconds between that read and the send. Cancel is refused once the
+ * delivery time has passed, so the cancel would have to land just before it. Reads per
  * stream are at most streamMs / recheckMs + 1 (10 + 1 by default), each one indexed. It closes
  * before the function time limit; EventSource reconnects.
  */

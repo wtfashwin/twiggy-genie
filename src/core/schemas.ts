@@ -188,6 +188,8 @@ export const OrderViewSchema = z.object({
   eta_minutes: int().describe("The delivery quote made at placement, in simulated minutes"),
   expected_delivery_at: z.string().optional().describe("When the order arrives, as an ISO time. Left out for a cancelled order"),
   eta_remaining_minutes: int(),
+  minutes_are_simulated: z.literal(true).describe("Every minute in this order is a simulated minute, not a real one"),
+  seconds_per_minute: z.number().describe("Real seconds that one simulated minute lasts, so expected_delivery_at and eta_minutes agree"),
   can_cancel: z.boolean(),
   refund_if_cancelled_now_inr: int(),
   restaurant: z.object({ restaurant_id: z.string(), name: z.string() }),

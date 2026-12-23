@@ -27,6 +27,8 @@ export function orderView(order: OrderRow, now = new Date()): OrderView {
     eta_minutes: order.etaMinutes,
     ...(derived.status === "CANCELLED" ? {} : { expected_delivery_at: order.schedule.deliveredAt }),
     eta_remaining_minutes: derived.etaRemainingMinutes,
+    minutes_are_simulated: true,
+    seconds_per_minute: getConfig().simSecondsPerMinute,
     can_cancel: derived.canCancel,
     refund_if_cancelled_now_inr: refundInr(order.totalInr, derived.refundShareIfCancelled),
     restaurant: { restaurant_id: order.restaurantId, name: order.restaurantName },

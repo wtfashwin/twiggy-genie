@@ -169,6 +169,12 @@ export function resolveDish(cat: Catalogue, dishId: string): Dish {
   });
 }
 
+/** True when `given` is the restaurant's id or exact name, ignoring case. */
+function namesRestaurant(cat: Catalogue, restaurantId: string, given: string): boolean {
+  const g = given.trim().toLowerCase();
+  return restaurantId.toLowerCase() === g || cat.restaurants.get(restaurantId)?.name.toLowerCase() === g;
+}
+
 function safeAlternatives(cat: Catalogue, ctx: UserContext, dish: Dish): { dish_id: string; name: string; price_inr: number; restaurant_id: string }[] {
   const sameRestaurant = cat.dishesByRestaurant.get(dish.restaurantId) ?? [];
   return sameRestaurant
@@ -254,13 +260,18 @@ export async function viewCart(userId: string): Promise<CartView> {
   return buildCartView(cat, ctx, ctx.cart, items, await soldOutAmong(db, items.map((i) => i.dishId)));
 }
 
-export async function addToCart(userId: string, input: { dishId: string; quantity: number; replaceCart?: boolean; swap?: boolean }): Promise<CartView> {
+export async function addToCart(userId: string, input: { dishId: string; restaurantId?: string; quantity: number; replaceCart?: boolean; swap?: boolean }): Promise<CartView> {
   const db = await getDb();
   const cat = await getCatalogue();
   return db.transaction(async (tx) => {
     const cart = await lockCart(tx, userId);
     const ctx = await loadUserContext(tx, userId);
     const dish = resolveDish(cat, input.dishId);
+    if (input.restaurantId && !namesRestaurant(cat, dish.restaurantId, input.restaurantId)) {
+      throw new DomainError("DISH_NOT_FOUND", `Dish ${dish.id} is not on the menu of ${input.restaurantId}.`, {
+        hint: `Dish ${dish.id} is from ${dish.restaurantId}. Check the ids with get_menu, or leave restaurant_id out.`,
+      });
+    }
     const restaurant = assertCanAdd(cat, ctx, dish, await soldOutAmong(tx, [dish.id]));
     let items = await readItems(tx, userId);
     let quantity = input.quantity;

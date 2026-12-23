@@ -183,12 +183,13 @@ export function buildMcpServer(caller: McpCaller): McpServer {
         `Add a dish by dish_id. The server refuses dishes that conflict with the user's allergens or diet (returning safe alternatives), dishes from closed restaurants, sold-out dishes (OUT_OF_STOCK), and anything over the user's stated limits. search_restaurants and suggest_dishes never return sold-out dishes. A cart holds one restaurant; adding from another returns CART_RESTAURANT_CONFLICT unless replace_cart=true, which you may pass only after the user agreed to start a new cart. quantity adds to any quantity already in the cart. A cart holds at most ${rules.maxQtyPerLine} of one dish.`,
       input: z.object({
         dish_id: z.string().min(1).max(40).describe("Dish id such as D0001, from search_restaurants or get_menu"),
+        restaurant_id: z.string().min(1).max(80).optional().describe("Restaurant id the dish is from. Optional; if given and the dish is not on that restaurant's menu, the call returns DISH_NOT_FOUND"),
         quantity: z.number().int().min(1).optional().describe(`How many to add, default 1. At most ${rules.maxQtyPerLine} of one dish per order; more returns QUANTITY_LIMIT`),
         replace_cart: z.boolean().optional().describe("true empties a cart from another restaurant first. Only with the user's agreement"),
       }),
       output: CartViewSchema,
     },
-    async ({ dish_id, quantity, replace_cart }) => addToCart(caller.userId, { dishId: dish_id, quantity: quantity ?? 1, replaceCart: replace_cart }),
+    async ({ dish_id, restaurant_id, quantity, replace_cart }) => addToCart(caller.userId, { dishId: dish_id, restaurantId: restaurant_id, quantity: quantity ?? 1, replaceCart: replace_cart }),
   );
 
   tool(

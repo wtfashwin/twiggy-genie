@@ -33,6 +33,17 @@ function search(u: SearchUser, f: SearchFilters = {}): SearchResult {
 
 const dishesOf = (r: SearchResult) => r.results.flatMap((h) => h.matching_dishes);
 
+describe("M2 search: same-city reach", () => {
+  it("cityReach drops a restaurant of another city even when it is a few km away", () => {
+    const home = cat.centroids.get("Bengaluru")!;
+    const near = { id: "T1", lat: home.lat + 0.01, lng: home.lng, city: "Bengaluru" } as unknown as Restaurant;
+    const nextDoor = { id: "T2", lat: home.lat + 0.02, lng: home.lng, city: "Mumbai" } as unknown as Restaurant;
+    const tiny = buildPodIndex([near, nextDoor], { cell: 8, pod: 7 });
+    expect(inReach(tiny, home, 15).map((w) => w.restaurant.id)).toEqual(["T1", "T2"]);
+    expect(cityReach(tiny, home, "Bengaluru", 15).map((w) => w.restaurant.id)).toEqual(["T1"]);
+  });
+});
+
 describe("M2 search: reach and ETA", () => {
   it("search candidates equal inReach for every city centre and an off-centre point", () => {
     for (const city of CITIES) {

@@ -88,9 +88,13 @@ function strip(node: unknown): unknown {
   );
 }
 
+/** Parameters that guard outside agents against a wrong id. Genie reads dish ids straight from tool results, so it never needs them. */
+const NOT_FOR_GENIE = new Set(["add_to_cart.restaurant_id"]);
+
 function compactSchema(name: string, schema: JSONSchema7): JSONSchema7 {
   const out = strip(schema) as JSONSchema7;
   const properties = out.properties ?? {};
+  for (const param of Object.keys(properties)) if (NOT_FOR_GENIE.has(`${name}.${param}`)) delete properties[param];
   for (const [param, property] of Object.entries(properties)) {
     if (typeof property !== "object") continue;
     // gpt-oss sends null for optional fields it does not use and Groq rejects that against a non-null type.

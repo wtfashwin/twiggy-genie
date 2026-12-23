@@ -126,6 +126,17 @@ async function placeViaMcp(): Promise<Placed> {
   return expectOk<Placed>(mcp, "place_order", { confirmation_id: preview.confirmation_id });
 }
 
+/** Places one order as the REST (cookie) user. */
+async function placeViaRest(): Promise<Placed> {
+  const found = (await (await restSearch("?q=dosa&limit=1")).json()) as Found;
+  const { POST: addItem } = await import("@/app/api/cart/items/route");
+  await addItem(req("/api/cart/items", "POST", { dish_id: found.results[0]!.matching_dishes[0]!.dish_id, replace_cart: true }), params({}));
+  const { POST: preview } = await import("@/app/api/checkout/preview/route");
+  const { confirmation_id } = (await (await preview(req("/api/checkout/preview", "POST"), params({}))).json()) as { confirmation_id: string };
+  const { POST: place } = await import("@/app/api/orders/route");
+  return (await (await place(req("/api/orders", "POST", { confirmation_id }), params({}))).json()) as Placed;
+}
+
 describe("M2 order view", () => {
   it("track_order and GET /api/orders/[id] carry eta_minutes and expected_delivery_at equal to the placement quote", async () => {
     const msPerMinute = getConfig().simSecondsPerMinute * 1000;
@@ -155,6 +166,32 @@ describe("M2 order view", () => {
     expect(cancelled).not.toHaveProperty("expected_delivery_at");
   });
 
+  it("track_order, and REST say the minutes are simulated and give the pace", async () => {
+    const placed = await placeViaMcp();
+    const tracked = await expectOk<Tracked & { minutes_are_simulated?: boolean; seconds_per_minute?: number }>(mcp, "track_order", { order_id: placed.order_id });
+    expect(tracked.minutes_are_simulated).toBe(true);
+    expect(tracked.seconds_per_minute).toBe(getConfig().simSecondsPerMinute);
+    const { GET: getOrder } = await import("@/app/api/orders/[id]/route");
+    const restPlaced = await placeViaRest();
+    const view = (await (await getOrder(req(`/api/orders/${restPlaced.order_id}`), params({ id: restPlaced.order_id }))).json()) as typeof tracked;
+    expect(view.minutes_are_simulated).toBe(true);
+    expect(view.seconds_per_minute).toBe(getConfig().simSecondsPerMinute);
+  });
+
+  it("a cancelled order has no expected_delivery_at on track_order, REST and the stream", async () => {
+    const placed = await placeViaRest();
+    const { POST: cancel } = await import("@/app/api/orders/[id]/cancel/route");
+    expect((await cancel(req(`/api/orders/${placed.order_id}/cancel`, "POST", {}), params({ id: placed.order_id }))).status).toBe(200);
+    const { GET: getOrder } = await import("@/app/api/orders/[id]/route");
+    const view = (await (await getOrder(req(`/api/orders/${placed.order_id}`), params({ id: placed.order_id }))).json()) as Tracked;
+    expect(view.status).toBe("CANCELLED");
+    expect(view).not.toHaveProperty("expected_delivery_at");
+    const { GET: events } = await import("@/app/api/orders/[id]/events/route");
+    const body = await (await events(req(`/api/orders/${placed.order_id}/events`), params({ id: placed.order_id }))).text();
+    expect(body).toContain('"status":"CANCELLED"');
+    expect(body).not.toContain("expected_delivery_at");
+  });
+
   it("place_order and track_order say minutes are simulated and how long one lasts", async () => {
     const { tools } = await mcp.listTools();
     const seconds = String(getConfig().simSecondsPerMinute);
@@ -163,6 +200,22 @@ describe("M2 order view", () => {
       expect(description).toContain("simulated");
       expect(description).toContain(`${seconds} real second`);
     }
+  });
+});
+
+describe("M2 add_to_cart restaurant_id", () => {
+  it("a restaurant_id that does not own the dish is refused with DISH_NOT_FOUND; the right one works", async () => {
+    const found = await expectOk<Found>(mcp, "search_restaurants", { query: "dosa", limit: 1 });
+    const hit = found.results[0]!;
+    const dish_id = hit.matching_dishes[0]!.dish_id;
+    const other = hit.restaurant_id === "R013" ? "R001" : "R013";
+    const err = await expectError(mcp, "add_to_cart", { dish_id, restaurant_id: other, replace_cart: true });
+    expect(err.code).toBe("DISH_NOT_FOUND");
+    expect(err.message).toContain(other);
+    await expectOk(mcp, "add_to_cart", { dish_id, restaurant_id: hit.restaurant_id, replace_cart: true });
+    const { POST: addItem } = await import("@/app/api/cart/items/route");
+    const res = await addItem(req("/api/cart/items", "POST", { dish_id, restaurant_id: other }), params({}));
+    expect(res.status).toBe(404);
   });
 });
 
