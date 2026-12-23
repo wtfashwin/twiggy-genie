@@ -129,7 +129,7 @@ export function outcome(view: ToolView): string {
     case "clear_cart":
       return `cart ${inr(Number(data.total_inr ?? 0))}`;
     case "preview_order":
-      return `preview ${inr(Number(data.total_inr ?? 0))}`;
+      return inr(Number(data.total_inr ?? 0)); // the chip title already says preview
     case "place_order":
       return "";
     case "track_order":

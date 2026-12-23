@@ -29,13 +29,13 @@ export function PreviewCard({ preview, active, stale = false, onConfirm, onEdit 
           <span className="tabular">{inr(preview.total_inr)}</span>
         </div>
         <div className="flex justify-between gap-4">
-          <span>Arrives in</span>
+          <span className="whitespace-nowrap">Arrives in</span>
           <span className="tabular text-right">
             ~{preview.eta.total_minutes} min ({preview.eta.prep_minutes} prep + {preview.eta.travel_minutes} travel, {preview.eta.distance_km} km)
           </span>
         </div>
         <div className="flex justify-between gap-4">
-          <span>Deliver to</span>
+          <span className="whitespace-nowrap">Deliver to</span>
           <span className="text-right">{preview.deliver_to.label}</span>
         </div>
         {preview.warnings.map((w) => (

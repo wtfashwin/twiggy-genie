@@ -48,6 +48,12 @@ describe("cart panel and preview card (M2 U2, U3)", () => {
     expect(html.match(/<button/g)?.length).toBe(html.match(/focus-visible:outline-2/g)?.length);
   });
 
+  it("preview card: the Arrives in and Deliver to labels stay on one line on a phone", () => {
+    const preview = { confirmation_id: "c1", expires_at: "x", expires_in_seconds: 300, restaurant: { restaurant_id: "r1", name: "Dosa Hub" }, items: [line], total_inr: 240, eta, deliver_to: { label: "Home", city: "bengaluru" }, requires_reconfirmation: false, reconfirmation_reasons: [], warnings: [], message_for_user: "", next_step: "" } as unknown as Preview;
+    const html = renderToStaticMarkup(<PreviewCard preview={preview} active onConfirm={noop} onEdit={noop} />);
+    for (const label of ["Arrives in", "Deliver to"]) expect(html).toMatch(new RegExp(`<span class="[^"]*whitespace-nowrap[^"]*">${label}</span>`));
+  });
+
   it("the preview card shows the API's total minutes and no internal dish ids", () => {
     const preview = { confirmation_id: "c1", expires_at: "x", expires_in_seconds: 300, restaurant: { restaurant_id: "r1", name: "Dosa Hub" }, items: [line], total_inr: 240, eta, deliver_to: { label: "Home", city: "bengaluru" }, requires_reconfirmation: false, reconfirmation_reasons: [], warnings: [], message_for_user: "", next_step: "" } as unknown as Preview;
     const html = renderToStaticMarkup(<PreviewCard preview={preview} active onConfirm={noop} onEdit={noop} />);

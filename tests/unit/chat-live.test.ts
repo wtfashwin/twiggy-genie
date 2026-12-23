@@ -65,6 +65,9 @@ describe("outcome", () => {
   it("shows nothing for a cancel_order result that only asks a question", () => {
     expect(outcome(view("cancel_order", { question: "Cancel order 42?" }))).toBe("");
   });
+  it("shows only the total for a finished preview, since the chip title already says preview", () => {
+    expect(outcome(view("preview_order", { total_inr: 312 }))).toBe("₹312");
+  });
   it("shows nothing for a tool it does not know", () => {
     expect(outcome(view("suggest_dishes", { dishes: [] }))).toBe("");
   });
