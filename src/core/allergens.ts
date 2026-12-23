@@ -60,6 +60,7 @@ const SYNONYMS: Record<string, readonly Allergen[]> = {
   crabs: ["shellfish"],
   lobster: ["shellfish"],
   seafood: ["shellfish"],
+  "sea food": ["shellfish"],
   "peanut butter": ["peanut"],
   "pea nut": ["peanut"],
   "pea nuts": ["peanut"],
@@ -90,6 +91,7 @@ function clean(word: string): string {
     .toLowerCase()
     .replace(/[-\s]+/g, " ")
     .replace(/[^a-z_ ]/g, "")
+    .replace(/^(?:no|non|not|without|avoid|(?:allergic|allergy|allergies) to) /, "")
     .replace(/\b(?:allergy|allergic|intolerant|intolerance)\b/g, "")
     .replace(/\bfree$/, "")
     .replace(/\s+/g, " ")

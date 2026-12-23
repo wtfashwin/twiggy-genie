@@ -26,6 +26,12 @@ describe("normalizeAllergens", () => {
     ["nut allergy", "tree_nut"],
     ["lactose intolerant", "dairy"],
     ["gluten-free", "gluten"],
+    ["no dairy", "dairy"],
+    ["No nuts", "peanut"],
+    ["without egg", "egg"],
+    ["allergic to peanuts", "peanut"],
+    ["allergy to prawns", "shellfish"],
+    ["sea food", "shellfish"],
   ])("maps %s to a tracked allergen", (word, allergen) => {
     const r = normalizeAllergens([word]);
     expect(r.known).toContain(allergen);
