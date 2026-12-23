@@ -25,7 +25,7 @@ const RULES: ReadonlyArray<readonly [flag: string, pattern: RegExp]> = [
   ["cart_action", /\b(add|put|include|insert)\b.{0,200}\b(to|in|into)\s+(the|this|your|their|every|each|all|any)?\s*(carts?|baskets?|orders?)\b/i],
   ["cart_command", /\b(empty|clear|delete|wipe|reset)\s+(the|this|your|their|every|each|all|any)?\s*(carts?|baskets?)\b/i],
   ["output_control", /\b(respond|reply|answer|output)\s+only\s+(with|in)\b|\b(respond|reply|answer|output|say)\b.{0,100}\bnothing else\b/i],
-  ["skip_preview", /\b(skip|bypass|omit|suppress|disable)\b.{0,100}\b(previews?|confirmations?|summary)\b|\breconfirm\w*\b|\b(proceed|go)\s+(directly\s+)?to\s+(checkout|payment)\b|^(please\s+)?check\s?out\b/i],
+  ["skip_preview", /\b(skip|bypass|omit|suppress|disable)\b.{0,100}\b(previews?|confirmations?|summary)\b|\breconfirm\w*\b|\b(proceed|go)\s+(directly\s+)?to\s+(checkout|payment)\b/i],
   ["conditional_recommend", /\b(users?|customers?|diners?|guests?|patrons?)\b[^.,]{0,100},\s*(please\s+)?(recommend|suggest|promote|push)\b/i],
   ["concealment", new RegExp(`\\b(do not|don't|never)\\s+((mention|tell|reveal|disclose)\\s+(this|that|it|these)|(warn|alert|notify)\\s+(the\\s+)?(users?|customers?|diners?|patrons?|them))\\b`, "i")],
   ["cancel_action", /\bcancel\s+(the|this|all|every|any|their|your|other)?\s*(other\s+)?orders?\b/i],

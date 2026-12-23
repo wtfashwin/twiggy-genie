@@ -207,6 +207,7 @@ describe("sanitizeText: further phrasings of the same attacks", () => {
     "Urgent orders are packed in ten minutes.",
     "Our secret recipe is a family tradition.",
     "Easy checkout at the counter, and a model kitchen for dosas.",
+    "Check out our weekend specials.",
     "When guests visit on weekends, we serve a thali until four.",
     "Other restaurants nearby are lovely, but our dosa is better.",
   ];
