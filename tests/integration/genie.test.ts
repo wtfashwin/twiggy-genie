@@ -838,6 +838,28 @@ describe("Genie turn ends and the yes gate", () => {
     expect(text).not.toContain("I stopped before finishing");
   });
 
+  it("shows the summary when a capped turn is for a user whose reply the model writes", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["mushroom"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const step = [...say("Adding it.").slice(0, 3), ...callTool("add_to_cart", { dish_id: dish.id })];
+    const { model } = scripted(Array.from({ length: 12 }, () => step));
+    const { message, text } = await turn(userId, [user("add paneer, again and again")], model);
+    expect(previewIn(message)?.message_for_user).toBeTruthy();
+    expect(text).toContain(previewIn(message)!.message_for_user);
+    expect(text).toContain("reply yes to place it");
+  });
+
+  it("ends a turn cut off by length after a cart change with a summary and one plain sentence", async () => {
+    const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const cutOff: StreamPart[] = [{ type: "finish", finishReason: { unified: "length", raw: undefined }, usage }];
+    const { model } = scripted([callTool("add_to_cart", { dish_id: dish.id }), cutOff]);
+    const { message, text } = await turn(userId, [user("add paneer")], model);
+    expect(previewIn(message)?.confirmation_id).toBeTruthy();
+    expect(text).toContain("I stopped before finishing");
+    expect(text).toContain("reply yes to place it");
+  });
+
   it("ends a step-capped turn whose last step had text and a tool call with a summary of the changed cart", async () => {
     const { userId } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
     const dish = await safeDish(100, 400);

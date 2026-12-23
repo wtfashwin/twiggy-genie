@@ -534,8 +534,8 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           if (auto.isError) {
             previewFailed = true;
             writeText(writer, `I couldn't prepare the order summary: ${errorOf(auto).message ?? "unknown error"}`);
-            // A model-written reply is the summary only when the model wrote one after its last tool call.
-          } else if (appWritesReply || !steps.at(-1)!.text.trim()) preview = auto;
+            // A model-written reply is the summary only when the model wrote one after its last tool call; a cut-off turn never has one.
+          } else if (appWritesReply || cutShort || !lastStep.text.trim()) preview = auto;
         }
         if (preview) {
           writeText(writer, String(preview.structuredContent?.message_for_user ?? ""));
