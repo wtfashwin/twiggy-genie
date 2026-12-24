@@ -521,6 +521,16 @@ describe("Genie on any provider", () => {
     expect(text).toContain("I didn't manage to write a reply");
   });
 
+  it("tells the user what failed when the model ends with no text after a refused tool call", async () => {
+    const { userId } = await newUser({ diet: "veg", city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    const quiet: StreamPart[] = [{ type: "finish", finishReason: { unified: "stop", raw: undefined }, usage }];
+    const { model } = scripted([callTool("set_cart_constraints", { max_total_inr: 1 }), callTool("add_to_cart", { dish_id: dish.id }), quiet]);
+    const { text } = await turn(userId, [user("add it")], model);
+    expect(text).toMatch(/^I couldn't finish that: That would make the total ₹\d+/);
+    expect(text).not.toContain("I didn't manage to write a reply");
+  });
+
   it("writes a reply when the provider filters the content", async () => {
     const { userId } = await newUser({ diet: "veg", city: "Bengaluru" });
     const { model } = scripted([[{ type: "finish", finishReason: { unified: "content-filter", raw: undefined }, usage }]]);

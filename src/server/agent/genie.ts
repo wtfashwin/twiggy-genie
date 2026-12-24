@@ -589,7 +589,9 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         const silent =
           !cutShort && !preview && !cancel && !previewFailed && !errorShown && finishReason !== "error" &&
           !steps.some((s) => s.text.trim()) && !lastStep.toolCalls.some((c) => c.toolName === "ask_user");
-        if (silent) writeText(writer, NO_REPLY);
+        // A model that stops right after a refused call leaves the user with nothing to act on; the refusal itself is the reply.
+        const refused = silent ? (steps.flatMap((s) => s.toolResults).at(-1)?.output as CallResult | undefined) : undefined;
+        if (silent) writeText(writer, refused?.isError && errorOf(refused).message ? `I couldn't finish that: ${errorOf(refused).message}` : NO_REPLY);
         if (cancel) writeText(writer, String(cancel.structuredContent?.message_for_user ?? errorOf(cancel).message ?? "I couldn't find that order."));
         const costs = steps.map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost);
         const known = costs.filter((c): c is number => typeof c === "number");
