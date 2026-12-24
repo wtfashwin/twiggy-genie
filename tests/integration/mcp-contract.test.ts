@@ -282,6 +282,16 @@ describe("guardrails hold for any client", () => {
     expect((await expectError(client, "add_to_cart", { dish_id: pricey.id })).code).toBe("CONSTRAINT_VIOLATION");
   });
 
+  it("says how far an add goes over the per-order limit, so the next pick can fit", async () => {
+    const client = await user({ diet: "nonveg" });
+    const dish = dishIn("Bengaluru", () => true);
+    await expectOk(client, "add_to_cart", { dish_id: dish.id });
+    await expectOk(client, "set_cart_constraints", { max_total_inr: dish.priceInr + 10 });
+    const err = await expectError(client, "add_to_cart", { dish_id: dish.id });
+    expect(err).toMatchObject({ code: "CONSTRAINT_VIOLATION", total_inr: 2 * dish.priceInr, max_total_inr: dish.priceInr + 10, over_by_inr: dish.priceInr - 10 });
+    expect(err.message).toContain(`₹${dish.priceInr - 10} over`);
+  });
+
   it("reports a cart over the per-order limit as outside the budget", async () => {
     const client = await user({ diet: "nonveg", budget: 5000 });
     const dish = dishIn("Bengaluru", () => true);
