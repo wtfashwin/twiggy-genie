@@ -44,5 +44,9 @@ next-env.d.ts
 # local data (dataset cache, PGlite dev database)
 /.data/
 
-# agent worktrees (Claude Code)
-/.claude/worktrees/
+# local agent tooling and working notes: each machine keeps its own, the repo does not ship them
+/.claude/
+/AGENTS.md
+/CLAUDE.md
+/docs/PLAN.md
+/docs/BRIEF.md
