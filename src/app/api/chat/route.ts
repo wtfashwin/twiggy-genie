@@ -36,13 +36,17 @@ export async function POST(request: Request): Promise<Response> {
     if (longest > MAX_USER_MESSAGE_CHARS) {
       return json({ error: { code: "INVALID_INPUT", message: `A message can be at most ${MAX_USER_MESSAGE_CHARS} characters.` } }, 400);
     }
+    // A model that is not allowed is refused, never swapped for the default: the caller would otherwise credit the wrong model.
+    if (body.model !== undefined && !allowedModelIds().includes(body.model)) {
+      return json({ error: { code: "MODEL_NOT_ALLOWED", message: `Model ${String(body.model)} is not allowed on this server.` } }, 400);
+    }
     // Per-user and global caps keep LLM spend bounded. They count only requests that passed validation.
     const { chatUser, chatGlobal } = getConfig().rateLimits;
     const limit = await hitRateLimit(`chat:${principal.userId}`, chatUser);
     if (!limit.allowed) return rateLimited("Too many messages. Try again in a few minutes.", limit.retryAfterSeconds);
     const global = await hitRateLimit("chat:global", chatGlobal);
     if (!global.allowed) return rateLimited("Genie is busy right now. Try again in a few minutes.", global.retryAfterSeconds);
-    const modelId = body.model && allowedModelIds().includes(body.model) ? body.model : undefined;
+    const modelId = body.model;
     const stream = await genieTurn({ userId: principal.userId, messages, modelId, abortSignal: request.signal });
     return createUIMessageStreamResponse({ stream });
   } catch (error) {

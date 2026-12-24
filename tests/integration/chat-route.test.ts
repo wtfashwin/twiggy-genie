@@ -42,6 +42,16 @@ describe("POST /api/chat input limits", () => {
     expect((await post([message("user", "x".repeat(4000))])).status).toBe(200);
   });
 
+  it("answers 400 MODEL_NOT_ALLOWED for a model outside the allow-list, and never runs a turn", async () => {
+    vi.stubEnv("MODEL_ID", "groq:openai/gpt-oss-120b");
+    const calls = genieTurn.mock.calls.length;
+    const res = await POST(new Request("http://twiggy.test/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: [message("user", "hi")], model: "nope:not-a-model" }) }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "MODEL_NOT_ALLOWED", message: expect.stringContaining("nope:not-a-model") } });
+    expect(genieTurn.mock.calls).toHaveLength(calls);
+    vi.unstubAllEnvs();
+  });
+
   it.each(["null", "42", '"text"'])("answers 400, not 500, when the body is %s", async (raw) => {
     const res = await POST(new Request("http://twiggy.test/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: raw }));
     expect(res.status).toBe(400);
