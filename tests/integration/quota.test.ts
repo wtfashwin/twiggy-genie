@@ -112,6 +112,16 @@ describe("Genie quota", () => {
     expect(text).toBe("Back.");
   });
 
+  it("announces a cooldown once, even when the timer fires a few ms before the clock reaches its end", async () => {
+    const real = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => real(fn, ms !== undefined && ms >= 100 ? ms - 5 : ms)) as typeof setTimeout);
+    const only = scripted("early", [quota429({ "retry-after": "1" }), say("Back.")]);
+    const { chunks, text } = await turn(userId, chainModels([only.slot]));
+    vi.mocked(globalThis.setTimeout).mockRestore();
+    expect(chunks.filter((c) => c.type === "data-wait")).toEqual([{ type: "data-wait", data: { seconds: 1 }, transient: true }]);
+    expect(text).toBe("Back.");
+  });
+
   it("ends a pinned turn with the quota reply and never tries another model", async () => {
     const pinned = scripted("pinned", [DAILY]);
     const other = scripted("other", [say("Wrong model.")]);

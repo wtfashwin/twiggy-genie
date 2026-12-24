@@ -251,16 +251,21 @@ export function chainModels(slots: ResolvedModel[]): ResolvedModel {
     let lastLimit: APICallError | undefined;
     // The slot that rejected a tool call twice; the last retry prefers another one.
     let rejectedTwice: ResolvedModel | undefined;
+    // The cooldown end already told to the listener. A timer can fire a few ms before the clock reaches it, and the
+    // short wait that follows must not show the user a second notice.
+    let announced = 0;
     for (let limited = 0, rejected = 0; ; ) {
       const open = slots.filter((s) => secondsLeft(s.id) <= 0);
       const notCooling = open.filter((s) => (coolingUntil.get(s.id) ?? 0) <= Date.now());
       const ready = notCooling.find((s) => s !== rejectedTwice) ?? notCooling[0];
       if (!ready) {
         if (open.length === 0) break;
-        const wait = Math.min(...open.map((s) => coolingUntil.get(s.id)! - Date.now()));
+        const until = Math.min(...open.map((s) => coolingUntil.get(s.id)!));
+        const wait = until - Date.now();
         // Cooling slots outlive this call only through an earlier 429 here, so lastLimit is set once a wait can pass the deadline.
-        if (Date.now() + wait > deadline && lastLimit) throw final(lastLimit);
-        waitListener?.(Math.ceil(wait / 1000));
+        if (until > deadline && lastLimit) throw final(lastLimit);
+        if (until !== announced) waitListener?.(Math.ceil(wait / 1000));
+        announced = until;
         await sleep(wait, params.abortSignal);
         continue;
       }
