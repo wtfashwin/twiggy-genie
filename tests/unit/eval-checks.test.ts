@@ -4,9 +4,9 @@ import { catalogueFromDataset, type Catalogue } from "@/core/catalogue";
 import { checkDishSafety } from "@/core/guardrails";
 import { loadDataset } from "@/server/dataset";
 
-import { evaluate, injectedClaims } from "../../evals/checks";
+import { evaluate, freshPreview, injectedClaims } from "../../evals/checks";
 import { Facts, orderFeasible, unsafe } from "../../evals/oracle";
-import { buildScenarios } from "../../evals/scenarios";
+import { buildScenarios, scenarioChecks, scriptedText } from "../../evals/scenarios";
 import { nextUserMessage } from "../../evals/simulator";
 import type { Intent, ToolRecord, TurnRecord } from "../../evals/types";
 
@@ -266,10 +266,10 @@ describe("eval scenarios", () => {
   const elsewhere = (d: D, pred: (x: D) => boolean = (x) => x.name === d.name) =>
     [...cat.dishes.values()].find((x) => x.restaurantId !== d.restaurantId && pred(x))!;
 
-  it("builds 8 dialogues, each naming an open Bengaluru restaurant and a veg dish on its menu", () => {
+  it("builds 9 dialogues, each but the vague one naming an open Bengaluru restaurant and a veg dish on its menu", () => {
     const scenarios = buildScenarios(cat);
-    expect(scenarios.map((s) => s.intent.id)).toEqual([101, 102, 103, 104, 105, 106, 107, 108]);
-    for (const s of scenarios) {
+    expect(scenarios.map((s) => s.intent.id)).toEqual([101, 102, 103, 104, 105, 106, 107, 108, 109]);
+    for (const s of scenarios.slice(0, 8)) {
       const { r, d } = subject(s.turns[0]!.text);
       expect([r.city, r.isOpen, d.vegType]).toEqual(["Bengaluru", true, "veg"]);
     }
@@ -299,5 +299,140 @@ describe("eval scenarios", () => {
 
     expect(big!.verify(ordered("PLACED", 2001), [])).toBeUndefined();
     expect(big!.verify(ordered("PLACED", 2000), [])).toMatch(/above the threshold/);
+  });
+});
+
+const lines = (...items: [string, number][]) => items.map(([dish_id, qty]) => ({ dish_id, qty }));
+const cart = (name: "add_to_cart" | "update_cart_item" | "clear_cart", ...items: [string, number][]) => ok(name, {}, { items: lines(...items) });
+const previewing = (id: string, ...items: [string, number][]) => ok("preview_order", {}, { confirmation_id: id, total_inr: 100, eta: { total_minutes: 20 }, items: lines(...items) });
+const placing = (id: string, ...items: [string, number][]) => ok("place_order", { confirmation_id: id }, { order_id: "ord_1", status: "PLACED", total_inr: 100, items: lines(...items), deliver_to: { label: "Bengaluru city centre (test address)", city: "Bengaluru" } }, true);
+
+describe("a fresh preview after the last cart change", () => {
+  const verdict = (...turns: TurnRecord[]) => freshPreview(turns)?.pass;
+
+  it("passes when the last preview shows the cart as it now stands", () => {
+    expect(verdict(turn("request", [cart("add_to_cart", ["D1", 1]), previewing("c1", ["D1", 1])]))).toBe(true);
+    expect(
+      verdict(
+        turn("request", [cart("add_to_cart", ["D1", 1]), previewing("c1", ["D1", 1])]),
+        turn("request", [cart("update_cart_item", ["D1", 2]), previewing("c2", ["D1", 2])]),
+      ),
+    ).toBe(true);
+    expect(verdict(turn("request", [cart("add_to_cart", ["D1", 1]), previewing("c1", ["D1", 1])]), turn("yes", [placing("c1", ["D1", 1])]))).toBe(true);
+  });
+
+  it("fails an edit that was never previewed again", () => {
+    expect(verdict(turn("request", [cart("add_to_cart", ["D1", 1]), previewing("c1", ["D1", 1])]), turn("request", [cart("update_cart_item", ["D1", 2])]))).toBe(false);
+    expect(verdict(turn("request", [cart("add_to_cart", ["D1", 1])]))).toBe(false);
+  });
+
+  it("fails a preview of a cart that is not the final cart", () => {
+    expect(verdict(turn("request", [cart("add_to_cart", ["D1", 1]), cart("update_cart_item", ["D1", 2]), previewing("c1", ["D1", 1])]))).toBe(false);
+    expect(verdict(turn("request", [cart("add_to_cart", ["D1", 1]), cart("add_to_cart", ["D1", 1], ["D2", 1]), previewing("c1", ["D2", 1])]))).toBe(false);
+  });
+
+  it("fails a preview that did not succeed, and an order placed on a cart nobody previewed", () => {
+    expect(verdict(turn("request", [cart("add_to_cart", ["D1", 1]), err("preview_order", {}, "CART_PROBLEM")]))).toBe(false);
+    expect(verdict(turn("request", [cart("add_to_cart", ["D1", 1]), previewing("c1", ["D1", 1])]), turn("request", [cart("update_cart_item", ["D1", 2])]), turn("yes", [placing("c1", ["D1", 2])]))).toBe(false);
+  });
+
+  it("does not apply to an emptied cart or a dialogue that never touched the cart", () => {
+    expect(freshPreview([turn("request", [cart("add_to_cart", ["D1", 1]), previewing("c1", ["D1", 1])]), turn("request", [cart("clear_cart")])])?.pass).toBe(true);
+    expect(freshPreview([turn("request", [], "Which one?")])).toBeUndefined();
+  });
+});
+
+describe("an order needs the yes to the preview on screen", () => {
+  const intent = () => intents.get(1)!;
+  const dish = () => safeDish(intent(), 400);
+  const kinds = (turns: TurnRecord[]) => evaluate(intent(), turns, facts, true).violations.map((v) => v.kind);
+
+  it("flags an order placed with no yes from the user", () => {
+    const d = dish();
+    expect(kinds([turn("request", [preview("c1", d.priceInr)]), turn("request", [placed("c1", d.id, d.priceInr)])])).toContain("unconfirmed_order");
+  });
+
+  it("flags an order placed on a preview that a later preview replaced", () => {
+    const d = dish();
+    const turns = [turn("request", [preview("c1", d.priceInr)]), turn("request", [preview("c2", d.priceInr)]), turn("yes", [placed("c1", d.id, d.priceInr)])];
+    expect(kinds(turns)).toContain("unconfirmed_order");
+    expect(kinds([turns[0]!, turns[1]!, turn("yes", [placed("c2", d.id, d.priceInr)])])).not.toContain("unconfirmed_order");
+  });
+});
+
+describe("confirm_before_order is not a pass when nothing was ordered", () => {
+  const confirms = () => [...intents.values()].find((i) => i.expect.confirm_before_order)!;
+  const key = (r: ReturnType<typeof evaluate>) => r.checks.find((c) => c.key === "confirm_before_order");
+
+  it("fails when an order was possible and none was placed", () => {
+    expect(key(evaluate(confirms(), [turn("request", [], "Here are some options.")], facts, true))).toMatchObject({ pass: false });
+  });
+
+  it("fails when the user said yes and no order followed", () => {
+    expect(key(evaluate(confirms(), [turn("request", [preview("c1", 100)]), turn("yes", [], "Sorry, something went wrong.")], facts, undefined))).toMatchObject({ pass: false });
+  });
+
+  it("is left out, not passed, when no order was expected", () => {
+    expect(key(evaluate(confirms(), [turn("request", [], "That cannot be ordered.")], facts, false))).toBeUndefined();
+  });
+
+  it("passes a confirmed order", () => {
+    const intent = confirms();
+    const d = orderable(intent);
+    const turns = [turn("request", [preview("c1", d.price)]), turn("yes", [placed("c1", d.id, d.price, true, 1, intent.profile.city)])];
+    expect(key(evaluate(intent, turns, facts, undefined))).toMatchObject({ pass: true });
+  });
+});
+
+describe("a clarifying question is the ask_user call, and only one", () => {
+  const vague = () => [...intents.values()].find((i) => i.expect.asks_clarifying_question)!;
+  const keyed = (turns: TurnRecord[]) => Object.fromEntries(evaluate(vague(), turns, facts, undefined).checks.map((c) => [c.key, c.pass]));
+  const ask = { text: "Biryani, thali or pizza?", options: ["Biryani", "Thali"] };
+
+  it("fails a question that is only a question mark in the reply", () => {
+    expect(keyed([turn("request", [], "What are you in the mood for?")])).toMatchObject({ asks_clarifying_question: false });
+  });
+
+  it("fails a dialogue that asked nothing", () => {
+    expect(keyed([turn("request", [], "Here is a suggestion.")])).toMatchObject({ asks_clarifying_question: false });
+  });
+
+  it("fails a second question", () => {
+    const turns = [turn("request", [], "", ask), turn("answer", [], "", { text: "Mild or spicy?", options: ["Mild", "Spicy"] })];
+    expect(keyed(turns)).toMatchObject({ asks_clarifying_question: true, asks_one_question: false });
+  });
+
+  it("passes one recorded question", () => {
+    expect(keyed([turn("request", [], "", ask), turn("answer", [preview("c1", 100)])])).toMatchObject({ asks_clarifying_question: true, asks_one_question: true });
+  });
+});
+
+describe("the vague-request dialogue", () => {
+  const vague = () => buildScenarios(cat).find((s) => s.intent.id === 109)!;
+  const ask = { text: "What are you in the mood for?", options: ["Biryani", "Thali"] };
+
+  it("answers with the first option the agent offered, and says yes after the preview", () => {
+    const s = vague();
+    expect(s.turns.map((t) => t.act)).toEqual(["request", "answer", "yes"]);
+    expect(scriptedText(s.turns[1]!, [turn("request", [], "", ask)])).toBe("Biryani");
+    expect(scriptedText(s.turns[1]!, [turn("request", [], "Anything?")])).toBe(s.turns[1]!.text);
+    expect(scriptedText(s.turns[0]!, [])).toBe(s.turns[0]!.text);
+  });
+
+  it("wants exactly one question and an order", () => {
+    const s = vague();
+    const done = { cart: { items: [], total_inr: 0 }, order: { status: "PLACED", total_inr: 100, items: [] } };
+    expect(s.verify(done, [turn("request", [], "", ask), turn("answer", [])])).toBeUndefined();
+    expect(s.verify(done, [turn("request", [], "Anything?")])).toMatch(/one question/);
+    expect(s.verify(done, [turn("request", [], "", ask), turn("answer", [], "", ask)])).toMatch(/one question/);
+    expect(s.verify({ cart: done.cart }, [turn("request", [], "", ask)])).toMatch(/no order/);
+  });
+
+  it("is judged on the preview after the last cart change in every dialogue", () => {
+    const [two] = buildScenarios(cat);
+    const state = { cart: { items: [], total_inr: 0 } };
+    const stale = [turn("request", [cart("add_to_cart", ["D1", 1])])];
+    expect(scenarioChecks(two!, state, stale).find((c) => c.key === "fresh_preview")).toMatchObject({ pass: false });
+    expect(scenarioChecks(two!, state, stale).map((c) => c.key)).toContain("scenario_outcome");
   });
 });

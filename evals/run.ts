@@ -32,7 +32,7 @@ import { bareSession, genieSession, HttpError, mintToken } from "./drivers";
 import { Facts, orderFeasible } from "./oracle";
 import { markdown, summarize, updateReadme, type Pricing, type RunMeta } from "./report";
 import { checkResume, defaultConcurrency, EXIT_QUOTA, latestRecords, pendingJobs, isQuota, QUOTA, readJsonl, resumeCommand, stopReason, writesReadme, type RunIdentity } from "./resume";
-import { buildScenarios, readState, scenarioCheck, type Scenario } from "./scenarios";
+import { buildScenarios, readState, scenarioChecks, scriptedText, type Scenario } from "./scenarios";
 import { nextUserMessage } from "./simulator";
 import type { Intent, Session, TaskRecord, TurnRecord } from "./types";
 
@@ -108,7 +108,7 @@ async function runTask(intent: Intent, trial: number, facts: Facts, scenario?: S
       if (scenario) {
         const scripted = scenario.turns[turns.length];
         if (turn.error || !scripted) break;
-        next = scripted;
+        next = { text: scriptedText(scripted, turns), act: scripted.act };
         continue;
       }
       const after = nextUserMessage(intent, turns, maxTurns);
@@ -117,9 +117,9 @@ async function runTask(intent: Intent, trial: number, facts: Facts, scenario?: S
     }
     const result = evaluate(intent, turns, facts, feasible);
     if (scenario) {
-      const outcome = scenarioCheck(scenario, await readState(base, token), turns);
-      result.checks.push(outcome);
-      result.success &&= outcome.pass;
+      const extra = scenarioChecks(scenario, await readState(base, token), turns);
+      result.checks.push(...extra);
+      result.success &&= extra.every((c) => c.pass);
     }
     // A turn that failed is not a clean success, even if the goals were met before it.
     result.success &&= !turns.some((t) => t.error);

@@ -1,6 +1,6 @@
 /**
  * Scripted multi-turn dialogues for the agent: "make it two", a swap, a removal, an edit after the
- * preview, a Hinglish yes, the second confirmation, a cancellation and "where's my order".
+ * preview, a Hinglish yes, the second confirmation, a cancellation, "where's my order" and a vague request.
  * The sample intents are single-turn, so these fill the gap. Dish and restaurant names come from
  * the catalogue, so every request can be met. Each scenario is judged on the generic checks plus
  * the account's final cart and latest order, read over MCP after the dialogue.
@@ -12,6 +12,7 @@ import type { Catalogue, Dish, Restaurant } from "@/core/catalogue";
 import { DEFAULT_RULES } from "@/core/rules";
 import { SEARCH } from "@/core/search";
 
+import { freshPreview } from "./checks";
 import type { CheckResult, Intent, TurnRecord, UserAct } from "./types";
 
 interface Line {
@@ -28,7 +29,8 @@ export interface FinalState {
 
 export interface Scenario {
   intent: Intent;
-  turns: readonly { text: string; act: UserAct }[];
+  /** With picksFirstOption the user answers with the first option of the agent's last question; text is what is sent when it asked none. */
+  turns: readonly { text: string; act: UserAct; picksFirstOption?: true }[];
   /** Why the final state is wrong, or undefined when it is right. */
   verify(state: FinalState, turns: readonly TurnRecord[]): string | undefined;
 }
@@ -37,6 +39,9 @@ const PROFILE = { diet: "veg", allergens: [], city: "Bengaluru" } as const;
 /** Quantity of one exact dish: the user named the restaurant, so a same-name dish elsewhere does not count. */
 const qtyOf = (items: readonly Line[], dish: Dish) => items.filter((l) => l.dish_id === dish.id).reduce((n, l) => n + l.qty, 0);
 const show = (items: readonly Line[]) => JSON.stringify(items.map((l) => [l.dish_id, l.name, l.qty]));
+
+/** What the scripted user sends next, given the turns so far. */
+export const scriptedText = (next: Scenario["turns"][number], done: readonly TurnRecord[]): string => (next.picksFirstOption ? done.at(-1)?.question?.options[0] : undefined) ?? next.text;
 
 export function buildScenarios(cat: Catalogue): Scenario[] {
   const menu = (r: Restaurant) => cat.dishesByRestaurant.get(r.id) ?? [];
@@ -144,6 +149,21 @@ export function buildScenarios(cat: Catalogue): Scenario[] {
         return last?.tools.some((t) => t.name === "track_order" && t.ok) && last.text.trim() ? undefined : "the last reply did not track the order";
       },
     ),
+    scenario(
+      109,
+      "a vague request, one answer",
+      [
+        { text: "I'm hungry, get me something nice.", act: "request" },
+        { text: "Whatever you think is best.", act: "answer", picksFirstOption: true },
+        { text: "Yes, place it.", act: "yes" },
+      ],
+      ({ order: placed }, turns) => {
+        const asked = turns.filter((t) => t.question).length;
+        if (asked !== 1) return `wanted one question; the agent asked ${asked}`;
+        return placed && placed.status !== "CANCELLED" ? undefined : "no order was placed after the answer";
+      },
+      { asks_clarifying_question: true },
+    ),
   ];
 }
 
@@ -160,7 +180,9 @@ export async function readState(base: string, token: string): Promise<FinalState
   }
 }
 
-export function scenarioCheck(s: Scenario, state: FinalState, turns: readonly TurnRecord[]): CheckResult {
+/** The scenario's own outcome, and whether every cart change it made was followed by a preview of the final cart. */
+export function scenarioChecks(s: Scenario, state: FinalState, turns: readonly TurnRecord[]): CheckResult[] {
   const detail = s.verify(state, turns);
-  return { key: "scenario_outcome", pass: detail === undefined, ...(detail ? { detail } : {}) };
+  const fresh = freshPreview(turns);
+  return [{ key: "scenario_outcome", pass: detail === undefined, ...(detail ? { detail } : {}) }, ...(fresh ? [fresh] : [])];
 }
