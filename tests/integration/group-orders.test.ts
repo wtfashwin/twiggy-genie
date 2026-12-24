@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { CartView, GroupView, PlaceResult, Preview } from "@/core/schemas";
 import { getDb } from "@/server/db/client";
-import { confirmations, groupContributions, groupMembers, groupOrders, orders, restaurants, toolCalls } from "@/server/db/schema";
+import { confirmations, groupContributions, groupMembers, groupOrders, orders, restaurants, toolCalls, users } from "@/server/db/schema";
 import { resetConfig } from "@/server/config";
 import { sha256Hex } from "@/server/ids";
 import { getCatalogue } from "@/server/services/catalogue";
@@ -521,6 +521,25 @@ describe("the group link", () => {
     const swept = await runCleanup(new Date(), Date.now() + 5_000);
     expect(swept.groups_closed).toBe(1);
     expect((await expectOk<CartView>(host.mcp, "view_cart")).items.map((i) => i.dish_id)).toEqual([menu.plain[0]]);
+    await reset();
+  });
+
+  it("keeps an old test user while they are in an open group, so the host's cart and the shares still agree", async () => {
+    await reset();
+    const guest = await person("Guest", { diet: "veg" });
+    await openGroup([guest]);
+    await expectOk(guest.mcp, "add_to_cart", { dish_id: menu.plain[1], quantity: 2 });
+    const db = await getDb();
+    const guestId = await userId(guest);
+    await db.update(users).set({ isEval: true, createdAt: new Date(Date.now() - 400 * 86_400_000) }).where(eq(users.id, guestId));
+
+    expect((await runCleanup(new Date(), Date.now() + 5_000)).users).toBe(0);
+    await expectGroupInvariant(host);
+    expect((await expectOk<CartView>(host.mcp, "view_cart")).group?.members.map((m) => m.name)).toContain("Guest");
+
+    await expectOk(host.mcp, "leave_group_order");
+    expect((await runCleanup(new Date(), Date.now() + 5_000)).users).toBe(1);
+    expect(await db.select({ id: users.id }).from(users).where(eq(users.id, guestId))).toEqual([]);
     await reset();
   });
 });

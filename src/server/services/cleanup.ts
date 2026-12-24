@@ -25,7 +25,14 @@ export async function runCleanup(now: Date, deadline: number): Promise<Record<st
     ["confirmations", sql`expires_at < ${before(retention.confirmationsDays)}`],
     ["group_orders", sql`status <> 'open' and closed_at < ${before(retention.confirmationsDays)}`],
     ["tool_calls", sql`created_at < ${before(retention.toolCallsDays)}`],
-    ["users", sql`is_eval and created_at < ${before(retention.evalUsersDays)}`],
+    // A test user still in an open group stays until it closes: deleting them would drop their shares but not the
+    // dishes they put in the host's cart.
+    [
+      "users",
+      sql`is_eval and created_at < ${before(retention.evalUsersDays)} and not exists (
+        select 1 from group_members m join group_orders g on g.id = m.group_id where m.user_id = users.id and g.status = 'open'
+      )`,
+    ],
   ];
   // Groups past their expiry hand the friends' dishes back before the old rows are deleted.
   const deleted: Record<string, number> = { groups_closed: await closeExpiredGroups(now, retention.batchSize) };
