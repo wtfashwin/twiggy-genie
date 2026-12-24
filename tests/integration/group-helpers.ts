@@ -38,11 +38,11 @@ export async function person(name: string, profile: { diet: string; allergens?: 
 }
 
 /** A REST call as this person, over their session cookie. Returns the status and JSON body. */
-export async function rest<T = Record<string, unknown>>(who: Person, path: string, method = "GET", body?: unknown): Promise<{ status: number; body: T; headers: Headers }> {
+export async function rest<T = Record<string, unknown>>(who: Person, path: string, method = "GET", body?: unknown, extra: { ip?: string; origin?: string } = {}): Promise<{ status: number; body: T; headers: Headers }> {
   const route = await routeFor(path);
   const handler = route[method];
   if (!handler) throw new Error(`${path} has no ${method}`);
-  const res = await handler(req(path, { method, cookie: who.cookie, body }));
+  const res = await handler(req(path, { method, cookie: who.cookie, body, ...extra }));
   return { status: res.status, body: (await res.json()) as T, headers: res.headers };
 }
 

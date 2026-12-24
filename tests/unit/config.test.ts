@@ -15,6 +15,15 @@ describe("config", () => {
     expect(config.database.statementTimeoutMs).toBe(15_000);
   });
 
+  it("has group order defaults, and refuses a link time over a day or a group over ten people", () => {
+    const config = loadConfig({});
+    expect(config.group).toEqual({ linkTtlMinutes: 120, maxMembers: 6 });
+    expect(config.rateLimits).toMatchObject({ groupJoinUser: { limit: 20, windowMs: 600_000 }, groupJoinIp: { limit: 60, windowMs: 600_000 }, groupWriteUser: { limit: 20, windowMs: 600_000 } });
+    expect(() => loadConfig({ GROUP_LINK_TTL_MINUTES: "1441" })).toThrow(/GROUP_LINK_TTL_MINUTES/);
+    expect(() => loadConfig({ GROUP_MAX_MEMBERS: "11" })).toThrow(/GROUP_MAX_MEMBERS/);
+    expect(() => loadConfig({ GROUP_MAX_MEMBERS: "1" })).toThrow(/GROUP_MAX_MEMBERS/);
+  });
+
   it("reads overrides", () => {
     const config = loadConfig({ HIGH_VALUE_THRESHOLD_INR: "1500", DELIVERY_RADIUS_KM: "8.5", RATE_LIMIT_MCP_TOKEN: "100/30s" });
     expect(config.rules.highValueThresholdInr).toBe(1500);
