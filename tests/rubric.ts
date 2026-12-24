@@ -294,6 +294,27 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
         tests: ["suggestions by time of day", "suggestions over REST"],
         manual: "/chat: an empty chat offers the dish ideas as one-tap requests",
       },
+      {
+        id: "bonus-4",
+        claim: "Group orders: a host shares a link, friends join and add dishes to the host's one cart, and everyone sees who added what",
+        tests: ["group order link", "group order membership", "over REST with the web session", "the join page", "joining", "the cart panel in a group order"],
+        manual: "Two browsers on /chat and the link: the friend joins, adds a dish, and the host's cart panel shows it within five seconds",
+      },
+      {
+        id: "bonus-5",
+        claim: "Group orders: every dish is checked against the person who adds it, and a friend's later profile change blocks the host's preview and voids a confirmation",
+        tests: ["what a friend may add", "what a friend's dish is checked against", "restaurants closing"],
+      },
+      {
+        id: "bonus-6",
+        claim: "Group orders: only the host previews and places; a friend never sees the host's budget, limits, diet, allergens or address; Genie places only on the host's yes",
+        tests: ["who may place, and what a place does", "what a friend never sees", "Genie and group orders"],
+      },
+      {
+        id: "bonus-7",
+        claim: "Group orders: the link is a hashed 256-bit secret that expires, can be replaced or turned off, is rate limited, safe from cross-site and prefetch joins, and kept out of logs and analytics",
+        tests: ["the group link", "abuse limits", "cross-site and logging", "group link token", "parsing a pasted link or code", "the page to return to after signing in", "analytics redaction > never sends a group order link's secret"],
+      },
     ],
   },
 ];
