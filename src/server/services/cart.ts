@@ -148,6 +148,24 @@ export function groupLines(lines: CartLine[], scope: GroupScope | undefined): Ca
   return lines.map((l) => ({ ...l, added_by: byDish.get(l.dish_id) ?? [] }));
 }
 
+function memberProblems(
+  cat: Catalogue,
+  ctx: UserContext,
+  restaurant: Restaurant | undefined,
+  items: readonly CartItemRow[],
+  soldOut: ReadonlySet<string>,
+  scope: GroupScope,
+  problems: readonly CartProblem[],
+): CartProblem[] {
+  const shared = problems.filter((p) => p.code === "RESTAURANT_CLOSED" || p.code === "OUT_OF_DELIVERY_AREA" || p.code === "OUT_OF_STOCK");
+  const own: AdderMap = new Map(
+    [...scope.adders].map(([dishId, adders]) => [dishId, adders.filter((a) => a.userId === scope.viewerId && !a.isHost)] as const).filter(([, mine]) => mine.length > 0),
+  );
+  const ownItems = items.filter((i) => own.has(i.dishId));
+  const ownProblems = cartProblems(cat, ctx, restaurant, ownItems, new Set(), own).filter((p) => p.code === "CONSTRAINT_VIOLATION" && p.dish_id !== undefined);
+  return [...shared, ...ownProblems];
+}
+
 /** `scope` is set while the cart belongs to a group; a viewer who is not the cart's owner gets the member's redacted view. */
 export function buildCartView(cat: Catalogue, ctx: UserContext, cart: CartRow | undefined, items: readonly CartItemRow[], soldOut: ReadonlySet<string>, scope?: GroupScope): CartView {
   const restaurant = cart?.restaurantId && items.length > 0 ? cat.restaurants.get(cart.restaurantId) : undefined;
@@ -158,10 +176,9 @@ export function buildCartView(cat: Catalogue, ctx: UserContext, cart: CartRow | 
   const budget = ctx.profile.budgetInr ?? undefined;
   const reasons = reconfirmReasons(totalInr, budget, rules.highValueThresholdInr);
   const problems = cartProblems(cat, ctx, restaurant, items, soldOut, scope?.adders);
-  // A member sees the notes about the restaurant, stock and their own dishes, not the host's limits.
-  const visible = isMember
-    ? problems.filter((p) => p.code === "RESTAURANT_CLOSED" || p.code === "OUT_OF_DELIVERY_AREA" || p.code === "OUT_OF_STOCK" || (p.dish_id !== undefined && scope.adders.get(p.dish_id)?.some((a) => a.userId === scope.viewerId)))
-    : problems;
+  // A member sees the notes about the restaurant and stock, and the dishes they added checked against themselves
+  // only: a dish the host also added is checked against the host too, and that note would name the host's allergen or diet.
+  const visible = isMember ? memberProblems(cat, ctx, restaurant, items, soldOut, scope, problems) : problems;
   const notes = visible.map((p) => `${p.message} Fix this before preview_order.`);
   if (!isMember && reasons.length > 0) notes.push(`place_order will ask for a second confirmation: ${describeReconfirm(totalInr, budget, reasons, rules.highValueThresholdInr)}.`);
   const eta = restaurant ? computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location, rules.travelMinutesPerKm) : undefined;

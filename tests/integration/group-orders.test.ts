@@ -443,6 +443,23 @@ describe("what a friend's dish is checked against", () => {
     await rest(asha, "/api/profile", "PUT", { diet: "nonveg", allergens: [], city: "Pune" });
     await reset();
   });
+
+  it("keeps the host's own allergen out of a friend's cart, even on a dish they both added", async () => {
+    await reset();
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.peanut[0] });
+    await openGroup([asha]);
+    await expectOk(asha.mcp, "add_to_cart", { dish_id: menu.peanut[0] });
+    expect((await rest(host, "/api/profile", "PUT", { diet: "nonveg", allergens: ["peanut"], city: "Pune" })).status).toBe(200);
+
+    const hostView = await expectOk<CartView>(host.mcp, "view_cart");
+    expect(hostView.notes.join(" ").toLowerCase()).toContain("peanut");
+    const friendView = await expectOk<CartView>(asha.mcp, "view_cart");
+    const dish = (await getCatalogue()).dishes.get(menu.peanut[0]!)!;
+    expect(JSON.stringify(friendView.notes).replace(dish.name, "").toLowerCase()).not.toMatch(/allergen|peanut|diet/);
+
+    await rest(host, "/api/profile", "PUT", { diet: "nonveg", allergens: [], city: "Pune" });
+    await reset();
+  });
 });
 
 describe("restaurants closing", () => {
