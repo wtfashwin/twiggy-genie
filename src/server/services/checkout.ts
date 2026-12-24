@@ -301,7 +301,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
   if (outcome.kind === "reconfirm") {
     const why = describeReconfirm(outcome.totalInr, outcome.budget, outcome.reasons, rules.highValueThresholdInr);
     throw new DomainError("RECONFIRMATION_REQUIRED", `Stop: ask the user to confirm ₹${outcome.totalInr} before this order is placed, because ${why}.`, {
-      hint: `Ask the user: "The total is ₹${outcome.totalInr} (${describeReconfirm(outcome.totalInr, outcome.budget, outcome.reasons, rules.highValueThresholdInr, "user")}). Do you still want to place this order?" Call place_order again with the same confirmation_id and reconfirmed=true only after they say yes.`,
+      hint: `Ask the user: "The total is ₹${outcome.totalInr} (${describeReconfirm(outcome.totalInr, outcome.budget, outcome.reasons, rules.highValueThresholdInr, "user")}). Do you still want to place this order?" Call place_order again with the same confirmation_id and reconfirmed=true only after they say yes. The yes they gave to the summary does not count: it must be a new reply to this amount.`,
       details: {
         confirmation_id: confirmationId,
         total_inr: outcome.totalInr,

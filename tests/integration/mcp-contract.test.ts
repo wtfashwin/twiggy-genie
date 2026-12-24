@@ -387,6 +387,8 @@ describe("confirmation state machine", () => {
     const err = await expectError(client, "place_order", { confirmation_id: preview.confirmation_id });
     expect(err.message).toMatch(/^Stop: ask the user to confirm/);
     expect(err.hint).toMatch(/only after they say yes/);
+    expect(err.hint).toMatch(/yes they gave to the summary does not count/);
+    expect(JSON.stringify(place.inputSchema)).toMatch(/their yes to the summary does not count/);
   });
 
   it("asks again when the order is over the profile budget, even below ₹2,000", async () => {
