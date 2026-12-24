@@ -84,7 +84,7 @@ const DIET_LABEL: Record<Diet, string> = {
 export function safetyNote(diet: Diet, allergens: readonly Allergen[]): string {
   const parts = [DIET_LABEL[diet]];
   if (allergens.length > 0) parts.push(`no ${allergens.map((a) => a.replace("_", " ")).join(", no ")}`);
-  return `Every dish listed is safe for this user's profile: ${parts.join("; ")}.`;
+  return `Every dish listed fits the diet and allergens saved in this user's profile: ${parts.join("; ")}. An allergy the user mentions in chat but that is not saved is not checked: pass it in exclude_allergens, or ask before adding a dish.`;
 }
 
 export function restaurantCard(r: Restaurant, distanceKm: number, rules: Pick<Rules, "deliveryRadiusKm" | "travelMinutesPerKm">): RestaurantCard {

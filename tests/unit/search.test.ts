@@ -8,7 +8,7 @@ import type { SearchResult } from "@/core/schemas";
 import { DEFAULT_RULES } from "@/core/rules";
 import { parseQuery } from "@/core/query";
 import { buildPodIndex } from "@/core/pods";
-import { cityReach, dishEta, sampleNote, searchCatalogue, type SearchFilters, type SearchUser } from "@/core/search";
+import { cityReach, dishEta, safetyNote, sampleNote, searchCatalogue, type SearchFilters, type SearchUser } from "@/core/search";
 import { MIN_DELIVERY_MINUTES } from "@/core/simulator";
 import { loadDataset } from "@/server/dataset";
 
@@ -299,5 +299,15 @@ describe("a sample address is said out loud", () => {
   });
   it("an own place gets no such note", () => {
     expect(note(search(user("Bengaluru", "nonveg"), { query: "dosa" }).notes)).toEqual([]);
+  });
+});
+
+describe("safety note", () => {
+  it("claims only the saved profile, and says how to cover an allergy the user mentions in chat", () => {
+    const note = safetyNote("nonveg", []);
+    expect(note).toContain("saved in this user's profile");
+    expect(note).toContain("exclude_allergens");
+    expect(note).not.toMatch(/is safe for this user/);
+    expect(safetyNote("veg", ["peanut", "tree_nut"])).toContain("vegetarian diet; no peanut, no tree nut");
   });
 });
