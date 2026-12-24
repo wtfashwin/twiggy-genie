@@ -320,3 +320,72 @@ describe("malformed tool call rejected by Groq", () => {
     expect(calls).toBe(2);
   });
 });
+
+describe("429s from other providers", () => {
+  const rejected = (message: string, responseBody = "") =>
+    new APICallError({ message, url: "https://api.test", requestBodyValues: {}, statusCode: 429, responseHeaders: {}, responseBody, isRetryable: true });
+
+  it("reads a per-minute wait from a Gemini 'retry in Ns' text and serves the next model", async () => {
+    const a = scripted("a", [rejected("Quota exceeded for metric: generate_content_requests_per_minute. Please retry in 12.5s.")]);
+    const b = scripted("b", ["From B.", "B two."]);
+    const chain = chainModels([a.slot, b.slot]);
+    expect(await ask(chain).text).toBe("From B.");
+    vi.advanceTimersByTime(12_000);
+    expect(await ask(chain).text).toBe("B two.");
+    vi.advanceTimersByTime(1_000);
+    expect(a.calls).toHaveLength(1);
+  });
+
+  it("reads a retryDelay from the response body", async () => {
+    const a = scripted("a", [rejected("Resource exhausted", '{"details":[{"retryDelay":"20s"}]}'), "A back."]);
+    const b = scripted("b", ["B one.", "B two."]);
+    const chain = chainModels([a.slot, b.slot]);
+    await ask(chain).text;
+    vi.advanceTimersByTime(19_000);
+    expect(await ask(chain).text).toBe("B two.");
+    vi.advanceTimersByTime(1_000);
+    expect(await ask(chain).text).toBe("A back.");
+  });
+
+  it("reads Groq's 'try again in' text with its units", async () => {
+    const a = scripted("a", [rejected("Rate limit reached. Please try again in 1m6.5s."), "A back."]);
+    const b = scripted("b", ["B one.", "B two."]);
+    const chain = chainModels([a.slot, b.slot]);
+    await ask(chain).text;
+    vi.advanceTimersByTime(66_000);
+    expect(await ask(chain).text).toBe("B two.");
+    vi.advanceTimersByTime(1_000);
+    expect(await ask(chain).text).toBe("A back.");
+  });
+
+  it("treats a hinted wait under a second as a one-second cooldown", async () => {
+    const a = scripted("a", [rejected("Too many requests, retry in 500ms"), "A back."]);
+    const b = scripted("b", ["B one.", "B two."]);
+    const chain = chainModels([a.slot, b.slot]);
+    await ask(chain).text;
+    expect(await ask(chain).text).toBe("B two.");
+    vi.advanceTimersByTime(1_000);
+    expect(await ask(chain).text).toBe("A back.");
+  });
+
+  it("treats a 429 with no hint as a short cooldown and falls to the next model", async () => {
+    const a = scripted("a", [rejected("Too many requests"), "A back."]);
+    const b = scripted("b", ["B one.", "B two."]);
+    const chain = chainModels([a.slot, b.slot]);
+    expect(await ask(chain).text).toBe("B one.");
+    vi.advanceTimersByTime(29_000);
+    expect(await ask(chain).text).toBe("B two.");
+    vi.advanceTimersByTime(1_000);
+    expect(await ask(chain).text).toBe("A back.");
+  });
+
+  it.each([
+    ["insufficient_quota in the body", rejected("You exceeded your current quota", '{"error":{"code":"insufficient_quota"}}')],
+    ["PerDay in a Gemini quota id", rejected("Quota exceeded for GenerateRequestsPerDayPerProjectPerModel-FreeTier. Please retry in 12s")],
+  ])("ends in the quota error for %s", async (_name, error) => {
+    const a = scripted("a", [error]);
+    const errors: unknown[] = [];
+    await streamText({ model: chainModels([a.slot]).model, prompt: "hi", onError: ({ error }) => void errors.push(error) }).consumeStream();
+    expect(errors).toMatchObject([{ code: "LLM_QUOTA_EXHAUSTED" }]);
+  });
+});

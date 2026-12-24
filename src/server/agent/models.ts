@@ -120,23 +120,31 @@ function durationSeconds(value: string): number {
   return [...value.matchAll(/(\d+(?:\.\d+)?)(h|ms|m|s)/g)].reduce((sum, [, n, unit]) => sum + Number(n) * { h: 3600, m: 60, s: 1, ms: 0.001 }[unit as "h" | "m" | "s" | "ms"], 0);
 }
 
+const NO_HINT_WAIT_SECONDS = 30;
+
+/** The provider's own wait for a 429, in seconds: the retry-after header, else a "retry in 1m30s" text or a retryDelay field in the body. */
+function hintedWait(error: APICallError): number {
+  const retryAfter = Number.parseFloat(error.responseHeaders?.["retry-after"] ?? "");
+  if (retryAfter > 0) return retryAfter;
+  const [, hint] = /(?:(?:re)?try(?: again)? in |retryDelay"?\s*:\s*"?)((?:\d+(?:\.\d+)?(?:h|ms|m|s))+)/i.exec(`${error.message} ${error.responseBody ?? ""}`) ?? [];
+  return hint ? durationSeconds(hint) : 0;
+}
+
 /** Seconds until a 429 clears when it is a daily quota, else undefined: short waits are the SDK's to retry. */
 function dailyQuotaWait(error: unknown): number | undefined {
   if (!APICallError.isInstance(error) || error.statusCode !== 429) return undefined;
-  const retryAfter = Number.parseFloat(error.responseHeaders?.["retry-after"] ?? "");
-  if (retryAfter > SDK_MAX_WAIT_SECONDS) return retryAfter;
-  return /per day|daily|\b[RT]PD\b/i.test(error.message) ? DAILY_LIMIT_FALLBACK_SECONDS : undefined;
+  const wait = hintedWait(error);
+  if (wait > SDK_MAX_WAIT_SECONDS) return wait;
+  return /per ?day|daily|\b[RT]PD\b|insufficient_quota/i.test(`${error.message} ${error.responseBody ?? ""}`) ? DAILY_LIMIT_FALLBACK_SECONDS : undefined;
 }
 
 type ModelV4 = Parameters<NonNullable<LanguageModelMiddleware["wrapStream"]>>[0]["model"];
 type CallParams = Parameters<ModelV4["doGenerate"]>[0];
 
-/** Per-minute (token or request bucket) limits clear within a minute: seconds to wait, else undefined. */
+/** Any 429 that is not a daily quota clears within a minute: seconds to wait, from the provider's hint, else a default. */
 function perMinuteWait(error: unknown): number | undefined {
   if (!APICallError.isInstance(error) || error.statusCode !== 429) return undefined;
-  const retryAfter = Number.parseFloat(error.responseHeaders?.["retry-after"] ?? "");
-  if (retryAfter <= SDK_MAX_WAIT_SECONDS || /per minute|\b[TR]PM\b/i.test(error.message)) return Math.max(1, retryAfter || 0);
-  return undefined;
+  return Math.max(1, Math.ceil(hintedWait(error) || NO_HINT_WAIT_SECONDS));
 }
 
 /** gpt-oss spends most of its tokens thinking and the free tier bills by the minute, so default it to low effort. */
