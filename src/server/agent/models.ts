@@ -154,7 +154,7 @@ function perMinuteWait(error: unknown): number | undefined {
  */
 function defaultEffort(id: string): { key: string; effort: string } | undefined {
   if (id.startsWith("groq:openai/gpt-oss")) return { key: "groq", effort: "low" };
-  if (id.startsWith("ollama:") && !id.startsWith("ollama:gpt-oss")) return { key: "ollama", effort: "none" };
+  if (id.startsWith("ollama:") && !id.includes("gpt-oss")) return { key: "ollama", effort: "none" };
   return undefined;
 }
 

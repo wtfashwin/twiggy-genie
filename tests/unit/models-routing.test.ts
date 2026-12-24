@@ -239,7 +239,8 @@ describe("per-model call options", () => {
   it("leaves gpt-oss on Ollama at its own effort, since it cannot stop thinking", async () => {
     bodies.length = 0;
     await generateText({ model: chainModels([local("gpt-oss:20b")]).model, prompt: "hi" });
-    expect(bodies[0]).not.toHaveProperty("reasoning_effort");
+    await generateText({ model: chainModels([local("hf.co/unsloth/gpt-oss-20b-GGUF")]).model, prompt: "hi" });
+    for (const body of bodies) expect(body).not.toHaveProperty("reasoning_effort");
   });
 });
 
