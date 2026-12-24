@@ -218,7 +218,7 @@ function safeAlternatives(cat: Catalogue, ctx: UserContext, dish: Dish): { dish_
 }
 
 /** Throws the first rule that forbids putting `dish` in this user's cart. `soldOut` is read by the caller, inside its transaction. */
-export function assertCanAdd(cat: Catalogue, ctx: UserContext, dish: Dish, soldOut: ReadonlySet<string>): Restaurant {
+export function assertCanAdd(cat: Catalogue, ctx: UserContext, dish: Dish, soldOut: ReadonlySet<string>, friend = false): Restaurant {
   const restaurant = cat.restaurants.get(dish.restaurantId)!;
   if (!restaurant.isOpen) {
     const { message, hint } = closedCopy(restaurant.name);
@@ -233,7 +233,7 @@ export function assertCanAdd(cat: Catalogue, ctx: UserContext, dish: Dish, soldO
     });
   }
   if (!deliversTo(ctx, restaurant, getConfig().rules.deliveryRadiusKm)) {
-    throw new DomainError("OUT_OF_DELIVERY_AREA", `${restaurant.name} does not deliver to the user's address in ${ctx.city}.`, {
+    throw new DomainError("OUT_OF_DELIVERY_AREA", `${restaurant.name} does not deliver to ${friend ? "the host's address" : `the user's address in ${ctx.city}`}.`, {
       hint: "Search again: search_restaurants only returns restaurants that deliver to the user.",
       details: { restaurant_id: restaurant.id },
     });
@@ -247,11 +247,19 @@ export function assertCanAdd(cat: Catalogue, ctx: UserContext, dish: Dish, soldO
   return restaurant;
 }
 
-function assertWithinConstraints(cat: Catalogue, ctx: UserContext, restaurant: Restaurant, items: { dishId: string; qty: number }[]): void {
+function hostLimit(): DomainError {
+  return new DomainError("CONSTRAINT_VIOLATION", "That would go over the limit the host set for this order.", {
+    hint: "Pick a cheaper dish, a smaller quantity or a faster one. Only the host can change the limit.",
+  });
+}
+
+/** A friend is told only that the host set a limit: the numbers are the host's own. */
+function assertWithinConstraints(cat: Catalogue, ctx: UserContext, restaurant: Restaurant, items: { dishId: string; qty: number }[], friend = false): void {
   const lines = items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty));
   const total = computeTotals(lines.map((l) => ({ priceInr: l.price_inr, qty: l.qty }))).totalInr;
   const limit = ctx.constraints.maxTotalInr;
   if (limit !== undefined && total > limit) {
+    if (friend) throw hostLimit();
     throw new DomainError("CONSTRAINT_VIOLATION", `That would make the total ₹${total}, above the user's limit of ₹${limit} for this order.`, {
       hint: "Pick a cheaper dish or a smaller quantity, or ask the user whether to raise the limit.",
       details: { total_inr: total, max_total_inr: limit },
@@ -261,6 +269,7 @@ function assertWithinConstraints(cat: Catalogue, ctx: UserContext, restaurant: R
   if (etaLimit !== undefined) {
     const eta = computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location, getConfig().rules.travelMinutesPerKm).totalMinutes;
     if (eta > etaLimit) {
+      if (friend) throw hostLimit();
       throw new DomainError("CONSTRAINT_VIOLATION", `That would make the ETA ${eta} minutes, above the user's limit of ${etaLimit} minutes.`, {
         hint: "Pick a dish with a shorter prep time or a closer restaurant, or ask the user whether to relax the limit.",
         details: { eta_minutes: eta, max_eta_minutes: etaLimit },
@@ -304,7 +313,8 @@ export async function addToCart(userId: string, input: { dishId: string; restaur
         hint: `Dish ${dish.id} is from ${dish.restaurantId}. Check the ids with get_menu, or leave restaurant_id out.`,
       });
     }
-    const restaurant = assertCanAdd(cat, ctx, dish, await soldOutAmong(tx, [dish.id]));
+    const friend = userId !== ownerId;
+    const restaurant = assertCanAdd(cat, ctx, dish, await soldOutAmong(tx, [dish.id]), friend);
     let items = await readItems(tx, ownerId);
     const clearLines = async () => {
       if (state) await dropContributions(tx, state.group.id);
@@ -339,7 +349,7 @@ export async function addToCart(userId: string, input: { dishId: string; restaur
       throw quantityLimit(maxQtyPerLine, { dish_id: dish.id, quantity_in_cart: existing?.qty ?? 0 });
     }
     const next = [...items.filter((i) => i.dishId !== dish.id), { dishId: dish.id, qty }];
-    assertWithinConstraints(cat, ctx, restaurant, next);
+    assertWithinConstraints(cat, ctx, restaurant, next, friend);
     if (state) {
       await addContribution(tx, state.group.id, userId, dish.id, quantity);
       await syncCartItems(tx, ownerId, state.group.id);
@@ -396,9 +406,9 @@ export async function updateCartItem(userId: string, input: { dishId: string; qu
     } else {
       if (input.quantity > own.qty) {
         // A cart built before a profile change must not grow with a dish that is now unsafe.
-        assertCanAdd(cat, ctx, cat.dishes.get(id)!, await soldOutAmong(tx, [id]));
+        assertCanAdd(cat, ctx, cat.dishes.get(id)!, await soldOutAmong(tx, [id]), userId !== ownerId);
         const restaurant = cat.restaurants.get(cart.restaurantId!)!;
-        assertWithinConstraints(cat, ctx, restaurant, items.map((i) => (i.dishId === id ? { dishId: id, qty: i.qty - own.qty + input.quantity } : i)));
+        assertWithinConstraints(cat, ctx, restaurant, items.map((i) => (i.dishId === id ? { dishId: id, qty: i.qty - own.qty + input.quantity } : i)), userId !== ownerId);
       }
       if (state) {
         await setContribution(tx, state.group.id, userId, id, input.quantity);
