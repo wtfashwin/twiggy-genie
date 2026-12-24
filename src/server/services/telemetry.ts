@@ -44,6 +44,11 @@ export async function hitRateLimit(key: string, rule: RateLimit): Promise<RateLi
   return { allowed, retryAfterSeconds };
 }
 
+/** A join link is a secret while the group is open, so the log keeps only the first characters of the code. */
+function redacted(tool: string, args: Record<string, unknown>): Record<string, unknown> {
+  return tool === "join_group_order" && typeof args.code === "string" ? { ...args, code: `${args.code.slice(0, 4)}…` } : args;
+}
+
 /**
  * Records one MCP tool call for audits and debugging, after the response is sent.
  * TOOL_LOG_SAMPLE_RATE below 1 keeps a share of calls at high volume. Never throws.
@@ -64,7 +69,7 @@ export function logToolCall(entry: {
     await db.insert(toolCalls).values({
       userId: entry.userId,
       tool: entry.tool,
-      args: entry.args,
+      args: redacted(entry.tool, entry.args),
       ok: entry.ok,
       errorCode: entry.errorCode ?? null,
       ms: Math.round(entry.ms),

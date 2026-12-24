@@ -2,6 +2,7 @@ import { connection } from "next/server";
 
 import { getConfig } from "@/server/config";
 import { capBody, json, MAX_BODY_BYTES, payloadTooLarge, rateLimited } from "@/server/http";
+import { originFromHeaders } from "@/server/public-site";
 import { sseResponses } from "@/server/mcp/sse";
 import { serveMcp, type McpPrincipal } from "@/server/mcp/handler";
 import { hitRateLimit } from "@/server/services/telemetry";
@@ -38,7 +39,7 @@ async function authenticate(request: Request): Promise<McpPrincipal | undefined>
   if (!match) return undefined;
   const verified = await verifyApiToken(match[1]!);
   if (!verified) return undefined;
-  return { userId: verified.userId, client: verified.tokenId, token: match[1]! };
+  return { userId: verified.userId, client: verified.tokenId, token: match[1]!, origin: originFromHeaders(request.headers, request.url) };
 }
 
 /** The caller, or the 401 / 429 that turns them away. */

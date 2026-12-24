@@ -1,4 +1,4 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import type { Catalogue, Dish, Restaurant } from "@/core/catalogue";
 import type { Allergen, Diet } from "@/core/constants";
@@ -6,35 +6,33 @@ import { isAtLeastAsStrict, stricterDiet } from "@/core/diet";
 import { computeEta, deliversTo } from "@/core/eta";
 import { checkDishSafety, describeBlocks } from "@/core/guardrails";
 import { computeTotals, describeReconfirm, reconfirmReasons } from "@/core/pricing";
+import { redactForMember } from "@/core/group";
 import type { CartLine, CartView, ConstraintsResult, ConstraintsView } from "@/core/schemas";
 import { getConfig } from "@/server/config";
-import { getDb, type Executor, type Tx } from "@/server/db/client";
-import { cartItems, carts, type CartConstraints } from "@/server/db/schema";
+import { getDb } from "@/server/db/client";
+import { cartItems, type CartConstraints } from "@/server/db/schema";
 import { DomainError } from "@/server/errors";
 import { sha256Hex } from "@/server/ids";
 
+import { bump, lockCart, readItems, type CartItemRow } from "./cart-store";
 import { getCatalogue } from "./catalogue";
 import { effectiveSafety, loadUserContext, type CartRow, type UserContext } from "./context";
+import {
+  addContribution,
+  dropContributions,
+  groupScopeOf,
+  openGroupState,
+  profileSafety,
+  resolveCartOwner,
+  setContribution,
+  syncCartItems,
+  type AdderMap,
+  type GroupRoute,
+  type GroupScope,
+} from "./groups";
 import { soldOutAmong } from "./stock";
 
-export type CartItemRow = typeof cartItems.$inferSelect;
-
-/**
- * Locks the user's cart row for the rest of the transaction, so cart writes serialize. Signup creates the row,
- * so this is one SELECT ... FOR UPDATE, which writes no new row version; the insert only covers a missing row.
- * Call it before loadUserContext, so the context is read after the lock and cannot be stale.
- */
-export async function lockCart(tx: Tx, userId: string): Promise<CartRow> {
-  const lock = () => tx.select().from(carts).where(eq(carts.userId, userId)).for("update");
-  const [row] = await lock();
-  if (row) return row;
-  await tx.insert(carts).values({ userId }).onConflictDoNothing();
-  return (await lock())[0]!;
-}
-
-export async function readItems(ex: Executor, userId: string): Promise<CartItemRow[]> {
-  return ex.select().from(cartItems).where(eq(cartItems.userId, userId)).orderBy(asc(cartItems.addedAt), asc(cartItems.dishId));
-}
+export { lockCart, readItems, type CartItemRow };
 
 export function itemsHash(restaurantId: string | null, items: readonly { dishId: string; qty: number }[]): string {
   const lines = items.map((i) => `${i.dishId}:${i.qty}`).sort();
@@ -87,13 +85,18 @@ export interface CartProblem {
   dish_id?: string;
 }
 
-/** Every reason this cart cannot be ordered right now. Shared by view, preview and place. */
+/**
+ * Every reason this cart cannot be ordered right now. Shared by view, preview and place. In a group order `adders`
+ * says who added each dish, and a dish is checked against the person who eats it. A friend's refusal names only the
+ * dish and the friend, never why: the reader is the host.
+ */
 export function cartProblems(
   cat: Catalogue,
   ctx: UserContext,
   restaurant: Restaurant | undefined,
   items: readonly CartItemRow[],
   soldOut: ReadonlySet<string>,
+  adders?: AdderMap,
 ): CartProblem[] {
   const problems: CartProblem[] = [];
   if (!restaurant || items.length === 0) return problems;
@@ -104,8 +107,14 @@ export function cartProblems(
   }
   for (const item of items) {
     const dish = cat.dishes.get(item.dishId)!;
-    const verdict = checkDishSafety(ctx.safety, dish);
-    for (const block of verdict.blocks) problems.push({ code: block.code, message: `${dish.name}: ${block.message}`, dish_id: dish.id });
+    for (const adder of adders?.get(item.dishId) ?? [{ userId: ctx.userId, name: "", isHost: true, safety: ctx.safety }]) {
+      const verdict = checkDishSafety(adder.safety, dish);
+      if (adder.isHost) {
+        for (const block of verdict.blocks) problems.push({ code: block.code, message: `${dish.name}: ${block.message}`, dish_id: dish.id });
+      } else if (!verdict.safe) {
+        problems.push({ code: "CONSTRAINT_VIOLATION", message: `${dish.name} (added by ${adder.name}) is no longer suitable for the person who added it.`, dish_id: dish.id });
+      }
+    }
     if (soldOut.has(dish.id)) problems.push({ code: "OUT_OF_STOCK", message: `${dish.name} is sold out.`, dish_id: dish.id });
   }
   const lines = items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty));
@@ -122,18 +131,40 @@ export function cartProblems(
   return problems;
 }
 
-export function buildCartView(cat: Catalogue, ctx: UserContext, cart: CartRow | undefined, items: readonly CartItemRow[], soldOut: ReadonlySet<string>): CartView {
+/** Non-blocking notes for the host: a friend's dish that holds something on the host's own allergen list. */
+export function groupWarnings(cat: Catalogue, ctx: UserContext, items: readonly CartItemRow[], adders: AdderMap): string[] {
+  return items.flatMap((item) => {
+    const friends = (adders.get(item.dishId) ?? []).filter((a) => !a.isHost).map((a) => a.name);
+    const hits = friends.length > 0 ? checkDishSafety(ctx.safety, cat.dishes.get(item.dishId)!).blocks.filter((b) => b.code === "ALLERGEN_CONFLICT") : [];
+    return hits.length > 0 ? [`${cat.dishes.get(item.dishId)!.name} (added by ${friends.join(", ")}) contains something on your allergen list. It is not blocked, because you are not the one eating it.`] : [];
+  });
+}
+
+/** The dish lines with who added how many, when the cart is a group's. */
+function groupLines(lines: CartLine[], scope: GroupScope | undefined): CartLine[] {
+  if (!scope) return lines;
+  const byDish = new Map(scope.view.items.map((i) => [i.dish_id, i.added_by]));
+  return lines.map((l) => ({ ...l, added_by: byDish.get(l.dish_id) ?? [] }));
+}
+
+/** `scope` is set while the cart belongs to a group; a viewer who is not the cart's owner gets the member's redacted view. */
+export function buildCartView(cat: Catalogue, ctx: UserContext, cart: CartRow | undefined, items: readonly CartItemRow[], soldOut: ReadonlySet<string>, scope?: GroupScope): CartView {
   const restaurant = cart?.restaurantId && items.length > 0 ? cat.restaurants.get(cart.restaurantId) : undefined;
-  const lines = items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty));
+  const isMember = scope !== undefined && scope.viewerId !== ctx.userId;
+  const lines = groupLines(items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty)), scope);
   const { totalInr } = computeTotals(lines.map((l) => ({ priceInr: l.price_inr, qty: l.qty })));
   const { rules } = getConfig();
   const budget = ctx.profile.budgetInr ?? undefined;
   const reasons = reconfirmReasons(totalInr, budget, rules.highValueThresholdInr);
-  const problems = cartProblems(cat, ctx, restaurant, items, soldOut);
-  const notes = problems.map((p) => `${p.message} Fix this before preview_order.`);
-  if (reasons.length > 0) notes.push(`place_order will ask for a second confirmation: ${describeReconfirm(totalInr, budget, reasons, rules.highValueThresholdInr)}.`);
+  const problems = cartProblems(cat, ctx, restaurant, items, soldOut, scope?.adders);
+  // A member sees the notes about the restaurant, stock and their own dishes, not the host's limits.
+  const visible = isMember
+    ? problems.filter((p) => p.code === "RESTAURANT_CLOSED" || p.code === "OUT_OF_DELIVERY_AREA" || p.code === "OUT_OF_STOCK" || (p.dish_id !== undefined && scope.adders.get(p.dish_id)?.some((a) => a.userId === scope.viewerId)))
+    : problems;
+  const notes = visible.map((p) => `${p.message} Fix this before preview_order.`);
+  if (!isMember && reasons.length > 0) notes.push(`place_order will ask for a second confirmation: ${describeReconfirm(totalInr, budget, reasons, rules.highValueThresholdInr)}.`);
   const eta = restaurant ? computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location, rules.travelMinutesPerKm) : undefined;
-  return {
+  const view: CartView = {
     ...(restaurant
       ? {
           restaurant: {
@@ -157,7 +188,9 @@ export function buildCartView(cat: Catalogue, ctx: UserContext, cart: CartRow | 
     constraints: constraintsView(ctx.constraints),
     version: cart?.version ?? 0,
     notes,
+    ...(scope ? { group: scope.view } : {}),
   };
+  return isMember ? redactForMember(view, reasons.includes("high_value") ? [describeReconfirm(totalInr, undefined, ["high_value"], rules.highValueThresholdInr)] : []) : view;
 }
 
 export function resolveDish(cat: Catalogue, dishId: string): Dish {
@@ -236,36 +269,35 @@ function assertWithinConstraints(cat: Catalogue, ctx: UserContext, restaurant: R
   }
 }
 
-async function bump(tx: Tx, userId: string, patch: Partial<Pick<CartRow, "restaurantId" | "constraints">>): Promise<void> {
-  await tx
-    .update(carts)
-    .set({ ...patch, version: sql`${carts.version} + 1`, updatedAt: new Date() })
-    .where(eq(carts.userId, userId));
-}
-
-async function currentView(tx: Tx, cat: Catalogue, userId: string): Promise<CartView> {
-  const ctx = await loadUserContext(tx, userId);
-  const items = await readItems(tx, userId);
-  return buildCartView(cat, ctx, ctx.cart, items, await soldOutAmong(tx, items.map((i) => i.dishId)));
+/** The cart `viewerId` sees: their own, or the host's when `route` says they are in a group. Reads on `ex`. */
+async function cartViewFor(ex: Parameters<typeof loadUserContext>[0], cat: Catalogue, viewerId: string, route: GroupRoute | undefined): Promise<CartView> {
+  const ownerId = route?.hostId ?? viewerId;
+  const [ctx, items] = await Promise.all([loadUserContext(ex, ownerId), readItems(ex, ownerId)]);
+  const [soldOut, scope] = await Promise.all([soldOutAmong(ex, items.map((i) => i.dishId)), route ? groupScopeOf(ex, cat, route, viewerId, ctx.safety) : undefined]);
+  return buildCartView(cat, ctx, ctx.cart, items, soldOut, scope);
 }
 
 /**
  * A plain read: no transaction, because polling clients call it every few seconds. The profile and the items load in
  * parallel, then one stock query. A concurrent write can land between them; the next poll corrects that, and preview
- * and place recheck under the lock.
+ * and place recheck under the lock. In a group order this is the shared cart.
  */
 export async function viewCart(userId: string): Promise<CartView> {
-  const [db, cat] = await Promise.all([getDb(), getCatalogue()]);
-  const [ctx, items] = await Promise.all([loadUserContext(db, userId), readItems(db, userId)]);
-  return buildCartView(cat, ctx, ctx.cart, items, await soldOutAmong(db, items.map((i) => i.dishId)));
+  const [db, cat, route] = await Promise.all([getDb(), getCatalogue(), resolveCartOwner(userId)]);
+  return cartViewFor(db, cat, userId, route);
 }
 
 export async function addToCart(userId: string, input: { dishId: string; restaurantId?: string; quantity: number; replaceCart?: boolean; swap?: boolean }): Promise<CartView> {
-  const db = await getDb();
-  const cat = await getCatalogue();
+  const [db, cat, route] = await Promise.all([getDb(), getCatalogue(), resolveCartOwner(userId)]);
+  const ownerId = route?.hostId ?? userId;
   return db.transaction(async (tx) => {
-    const cart = await lockCart(tx, userId);
-    const ctx = await loadUserContext(tx, userId);
+    const cart = await lockCart(tx, ownerId);
+    // Read again under the lock: the group may have ended since the route was resolved.
+    const state = route && (await openGroupState(tx, route.groupId, userId));
+    const hostCtx = await loadUserContext(tx, ownerId);
+    // A friend's dish is checked against the friend's diet and allergens; the address, limits and ETA stay the host's.
+    const adder = state?.members.find((m) => m.userId === userId);
+    const ctx = adder && adder.userId !== ownerId ? { ...hostCtx, safety: profileSafety(adder) } : hostCtx;
     const dish = resolveDish(cat, input.dishId);
     if (input.restaurantId && !namesRestaurant(cat, dish.restaurantId, input.restaurantId)) {
       throw new DomainError("DISH_NOT_FOUND", `Dish ${dish.id} is not on the menu of ${input.restaurantId}.`, {
@@ -273,23 +305,31 @@ export async function addToCart(userId: string, input: { dishId: string; restaur
       });
     }
     const restaurant = assertCanAdd(cat, ctx, dish, await soldOutAmong(tx, [dish.id]));
-    let items = await readItems(tx, userId);
+    let items = await readItems(tx, ownerId);
+    const clearLines = async () => {
+      if (state) await dropContributions(tx, state.group.id);
+      else await tx.delete(cartItems).where(eq(cartItems.userId, ownerId));
+    };
     let quantity = input.quantity;
     if (input.swap) {
       // Read under the lock, so the quantity is the one in the cart now, not the one a client saw.
-      if (items.length !== 1) throw new DomainError("SWAP_NEEDS_ONE_DISH", "A dish can be swapped only when the cart holds just one dish.", { hint: "Use add_to_cart and update_cart_item to change a bigger cart." });
+      if (items.length !== 1 || state?.contributions.some((c) => c.userId !== userId)) {
+        throw new DomainError("SWAP_NEEDS_ONE_DISH", "A dish can be swapped only when the cart holds just one dish.", { hint: "Use add_to_cart and update_cart_item to change a bigger cart." });
+      }
       quantity = items[0]!.qty;
-      await tx.delete(cartItems).where(eq(cartItems.userId, userId));
+      await clearLines();
       items = [];
     } else if (items.length > 0 && cart.restaurantId !== restaurant.id) {
-      if (!input.replaceCart) {
+      if (!input.replaceCart || (state && userId !== ownerId)) {
         const current = cat.restaurants.get(cart.restaurantId ?? "")?.name ?? "another restaurant";
         throw new DomainError("CART_RESTAURANT_CONFLICT", `The cart already has items from ${current}. A cart holds one restaurant at a time.`, {
-          hint: "Ask the user whether to replace the cart. Only if they agree, call add_to_cart again with replace_cart=true.",
+          hint: state && userId !== ownerId
+            ? "A group order holds one restaurant. Choose a dish from that restaurant; only the host can start a new cart."
+            : "Ask the user whether to replace the cart. Only if they agree, call add_to_cart again with replace_cart=true.",
           details: { cart_restaurant_id: cart.restaurantId },
         });
       }
-      await tx.delete(cartItems).where(eq(cartItems.userId, userId));
+      await clearLines();
       items = [];
     }
     const existing = items.find((i) => i.dishId === dish.id);
@@ -300,12 +340,17 @@ export async function addToCart(userId: string, input: { dishId: string; restaur
     }
     const next = [...items.filter((i) => i.dishId !== dish.id), { dishId: dish.id, qty }];
     assertWithinConstraints(cat, ctx, restaurant, next);
-    await tx
-      .insert(cartItems)
-      .values({ userId, dishId: dish.id, qty })
-      .onConflictDoUpdate({ target: [cartItems.userId, cartItems.dishId], set: { qty } });
-    await bump(tx, userId, { restaurantId: restaurant.id });
-    return currentView(tx, cat, userId);
+    if (state) {
+      await addContribution(tx, state.group.id, userId, dish.id, quantity);
+      await syncCartItems(tx, ownerId, state.group.id);
+    } else {
+      await tx
+        .insert(cartItems)
+        .values({ userId, dishId: dish.id, qty })
+        .onConflictDoUpdate({ target: [cartItems.userId, cartItems.dishId], set: { qty } });
+    }
+    await bump(tx, ownerId, { restaurantId: restaurant.id });
+    return cartViewFor(tx, cat, userId, route);
   });
 }
 
@@ -315,49 +360,75 @@ export async function addToCart(userId: string, input: { dishId: string; restaur
  */
 export const swapCartDish = (userId: string, dishId: string): Promise<CartView> => addToCart(userId, { dishId, quantity: 1, swap: true });
 
+/** Sets the quantity of a dish. In a group order it changes the caller's own share, never a friend's. */
 export async function updateCartItem(userId: string, input: { dishId: string; quantity: number }): Promise<CartView> {
-  const db = await getDb();
-  const cat = await getCatalogue();
+  const [db, cat, route] = await Promise.all([getDb(), getCatalogue(), resolveCartOwner(userId)]);
+  const ownerId = route?.hostId ?? userId;
   return db.transaction(async (tx) => {
-    const cart = await lockCart(tx, userId);
-    const ctx = await loadUserContext(tx, userId);
-    const items = await readItems(tx, userId);
+    const cart = await lockCart(tx, ownerId);
+    const state = route && (await openGroupState(tx, route.groupId, userId));
+    const hostCtx = await loadUserContext(tx, ownerId);
+    const adder = state?.members.find((m) => m.userId === userId);
+    const ctx = adder && adder.userId !== ownerId ? { ...hostCtx, safety: profileSafety(adder) } : hostCtx;
+    const items = await readItems(tx, ownerId);
     const id = input.dishId.trim().toUpperCase();
-    const existing = items.find((i) => i.dishId === id);
-    if (!existing) {
+    const line = items.find((i) => i.dishId === id);
+    const own = state ? state.contributions.find((c) => c.userId === userId && c.dishId === id) : line;
+    if (!line || !own) {
       throw new DomainError("NOT_IN_CART", `Dish ${input.dishId} is not in the cart.`, {
-        hint: "Call view_cart to see the dish_ids in the cart, or add_to_cart to add a new dish.",
+        hint: state ? "Call view_cart to see which dishes you added. You can change only your own." : "Call view_cart to see the dish_ids in the cart, or add_to_cart to add a new dish.",
       });
     }
     const { maxQtyPerLine } = getConfig().rules;
-    if (input.quantity > maxQtyPerLine) {
+    // The limit is per dish for the whole order, so a friend's share counts toward it.
+    if (input.quantity > maxQtyPerLine || line.qty - own.qty + input.quantity > maxQtyPerLine) {
       throw quantityLimit(maxQtyPerLine);
     }
     if (input.quantity === 0) {
-      await tx.delete(cartItems).where(sql`${cartItems.userId} = ${userId} and ${cartItems.dishId} = ${id}`);
-      const remaining = items.length - 1;
-      await bump(tx, userId, remaining === 0 ? { restaurantId: null } : {});
+      if (state) {
+        await setContribution(tx, state.group.id, userId, id, 0);
+        const remaining = await syncCartItems(tx, ownerId, state.group.id);
+        await bump(tx, ownerId, remaining === 0 ? { restaurantId: null } : {});
+      } else {
+        await tx.delete(cartItems).where(sql`${cartItems.userId} = ${userId} and ${cartItems.dishId} = ${id}`);
+        await bump(tx, userId, items.length - 1 === 0 ? { restaurantId: null } : {});
+      }
     } else {
-      if (input.quantity > existing.qty) {
+      if (input.quantity > own.qty) {
         // A cart built before a profile change must not grow with a dish that is now unsafe.
         assertCanAdd(cat, ctx, cat.dishes.get(id)!, await soldOutAmong(tx, [id]));
         const restaurant = cat.restaurants.get(cart.restaurantId!)!;
-        assertWithinConstraints(cat, ctx, restaurant, items.map((i) => (i.dishId === id ? { dishId: id, qty: input.quantity } : i)));
+        assertWithinConstraints(cat, ctx, restaurant, items.map((i) => (i.dishId === id ? { dishId: id, qty: i.qty - own.qty + input.quantity } : i)));
       }
-      await tx.update(cartItems).set({ qty: input.quantity }).where(sql`${cartItems.userId} = ${userId} and ${cartItems.dishId} = ${id}`);
-      await bump(tx, userId, {});
+      if (state) {
+        await setContribution(tx, state.group.id, userId, id, input.quantity);
+        await syncCartItems(tx, ownerId, state.group.id);
+      } else {
+        await tx.update(cartItems).set({ qty: input.quantity }).where(sql`${cartItems.userId} = ${userId} and ${cartItems.dishId} = ${id}`);
+      }
+      await bump(tx, ownerId);
     }
-    return currentView(tx, cat, userId);
+    return cartViewFor(tx, cat, userId, route);
   });
 }
 
+/** Empties the cart. In a group order the host empties the shared cart; a friend removes only their own dishes. */
 export async function clearCart(userId: string): Promise<CartView> {
-  const [db, cat] = await Promise.all([getDb(), getCatalogue()]);
+  const [db, cat, route] = await Promise.all([getDb(), getCatalogue(), resolveCartOwner(userId)]);
+  const ownerId = route?.hostId ?? userId;
   return db.transaction(async (tx) => {
-    await lockCart(tx, userId);
-    await tx.delete(cartItems).where(eq(cartItems.userId, userId));
-    await bump(tx, userId, { restaurantId: null, constraints: {} });
-    return currentView(tx, cat, userId);
+    await lockCart(tx, ownerId);
+    const state = route && (await openGroupState(tx, route.groupId, userId));
+    if (state && userId !== ownerId) {
+      await dropContributions(tx, state.group.id, [userId]);
+      const remaining = await syncCartItems(tx, ownerId, state.group.id);
+      await bump(tx, ownerId, remaining === 0 ? { restaurantId: null } : {});
+    } else {
+      if (state) await dropContributions(tx, state.group.id);
+      await tx.delete(cartItems).where(eq(cartItems.userId, ownerId));
+      await bump(tx, ownerId, { restaurantId: null, constraints: {} });
+    }
+    return cartViewFor(tx, cat, userId, route);
   });
 }
 

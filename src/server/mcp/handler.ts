@@ -5,7 +5,8 @@ import { buildMcpServer } from "./server";
 const handler = createMcpHandler(({ authInfo }) => {
   const userId = authInfo?.extra?.userId;
   if (typeof userId !== "string") throw new Error("MCP server built without an authenticated user");
-  return buildMcpServer({ userId, client: authInfo?.clientId ?? "api" });
+  const origin = authInfo?.extra?.origin;
+  return buildMcpServer({ userId, client: authInfo?.clientId ?? "api", ...(typeof origin === "string" ? { origin } : {}) });
 });
 
 /**
@@ -40,6 +41,8 @@ export interface McpPrincipal {
   /** Who is calling: an API token id, or "genie" for Twiggy's own agent. Recorded in the tool-call log. */
   client: string;
   token?: string;
+  /** The site's address, for links the tools hand out (a group order's join link). */
+  origin?: string;
 }
 
 /**
@@ -52,7 +55,7 @@ export async function serveMcp(request: Request, principal: McpPrincipal): Promi
     token: principal.token ?? "in-process",
     clientId: principal.client,
     scopes: ["twiggy"],
-    extra: { userId: principal.userId },
+    extra: { userId: principal.userId, ...(principal.origin ? { origin: principal.origin } : {}) },
   };
   return handler.fetch(await withoutNullArguments(request), { authInfo });
 }

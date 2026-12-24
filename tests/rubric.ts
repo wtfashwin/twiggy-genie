@@ -121,8 +121,8 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
     items: [
       {
         id: "mcp-1",
-        claim: "Streamable HTTP at /mcp: the 8 required tools plus 5 extras, typed input and output schemas, no address parameter",
-        tests: ["MCP transport and auth > lists the 13 tools, each with typed input and output schemas and no address parameter"],
+        claim: "Streamable HTTP at /mcp: the 8 required tools plus 10 extras (5 for group orders), typed input and output schemas, no address parameter",
+        tests: ["MCP transport and auth > lists the 18 tools, each with typed input and output schemas and no address parameter"],
       },
       {
         id: "mcp-2",
@@ -142,7 +142,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
         id: "mcp-5",
         claim: "Works from real MCP clients: the official TypeScript SDK clients, v2 and v1 (the smoke flow), in the MCP integration tests; the Python SDK and MCP Inspector checked by hand",
         tests: [
-          "MCP transport and auth > lists the 13 tools, each with typed input and output schemas and no address parameter",
+          "MCP transport and auth > lists the 18 tools, each with typed input and output schemas and no address parameter",
           "MCP transport and auth > the v1 TypeScript SDK client completes the smoke flow: token, 401, tools, guardrails, single-use confirmation",
         ],
         manual: "`pnpm smoke <url>` against a deployment (TypeScript SDK v1), `scripts/spike` clients (Python SDK), MCP Inspector CLI",

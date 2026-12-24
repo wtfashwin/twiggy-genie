@@ -118,7 +118,7 @@ describe("MCP transport and auth", () => {
     }
   });
 
-  it("lists the 13 tools, each with typed input and output schemas and no address parameter", async () => {
+  it("lists the 18 tools, each with typed input and output schemas and no address parameter", async () => {
     const client = await user({ diet: "veg" });
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
@@ -126,12 +126,17 @@ describe("MCP transport and auth", () => {
         "add_to_cart",
         "cancel_order",
         "clear_cart",
+        "get_group_order",
         "get_menu",
         "get_profile",
+        "join_group_order",
+        "leave_group_order",
         "place_order",
         "preview_order",
         "search_restaurants",
         "set_cart_constraints",
+        "share_group_order",
+        "start_group_order",
         "suggest_dishes",
         "track_order",
         "update_cart_item",
