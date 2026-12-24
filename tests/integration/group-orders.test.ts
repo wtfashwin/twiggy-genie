@@ -258,7 +258,8 @@ describe("what a friend may add", () => {
     const cart = await expectOk<CartView>(host.mcp, "view_cart");
     const line = cart.items.find((i) => i.dish_id === menu.plain[1])!;
     expect(line.qty).toBe(5);
-    expect(line.added_by).toEqual([{ name: "Asha", qty: 2 }, { name: "Ravi", qty: 3 }]);
+    // Listed in the order they landed, which two parallel adds leave open.
+    expect([...line.added_by!].sort((a, b) => a.name.localeCompare(b.name))).toEqual([{ name: "Asha", qty: 2 }, { name: "Ravi", qty: 3 }]);
     await expectGroupInvariant(host);
     await reset();
   });
