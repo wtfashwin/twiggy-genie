@@ -34,7 +34,7 @@ export function useMe(options: { optional?: boolean } = {}) {
         if (!live) return;
         if (error instanceof ApiError && error.status === 401) {
           setMe(null);
-          if (!optional) router.replace(loginPathFor(window.location.pathname + window.location.search));
+          if (!optional) router.replace(loginPathFor(window.location.pathname + window.location.search + window.location.hash));
         } else setFailed(true);
       },
     );
