@@ -15,7 +15,7 @@ const YES_WORDS = new Set([
 const FILLER = new Set([
   "please", "pls", "plz", "go", "ahead", "it", "the", "order", "now", "and", "that", "this", "kar", "karo",
   "kardo", "de", "dijiye", "hai", "bhai", "sir", "thanks", "thank", "you", "sounds", "good", "looks", "all", "set",
-  "its", "is", "for", "with", "just", "me", "a", "my", "on", "then", "send", "book", "lets",
+  "its", "is", "for", "with", "just", "me", "a", "my", "on", "then", "send", "book", "lets", "i", "total", "amount",
 ]);
 
 /**
@@ -54,8 +54,15 @@ const toLatin = (text: string) =>
     .replace(/(कर|दे)\s*दो/g, (_, verb: string) => ` ${verb === "कर" ? "kar" : "de"} do `)
     .replace(/[\u0900-\u097F]+/g, (w) => ` ${DEVANAGARI.get(w) ?? "unknownword"} `);
 
-export function isAffirmation(text: string): boolean {
-  const raw = text.trim();
+/** An amount written as ₹2,058, Rs. 2058 or 2058 rupees (Indian or Western digit grouping). */
+const AMOUNT = /(?:₹\s*|\b(?:rs|inr)\.?\s*)?\b(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.0{1,2})?(?:\s*(?:rupees|rs|inr)\b)?/gi;
+
+/**
+ * `totalInr` is the total of the summary on screen: a reply may repeat it ("Yes, I confirm the ₹2,058 order").
+ * Any other number could be an edit ("yes 2"), so it still blocks.
+ */
+export function isAffirmation(text: string, totalInr?: number): boolean {
+  const raw = (totalInr === undefined ? text : text.replace(AMOUNT, (match, digits: string) => (Number(digits.replace(/,/g, "")) === totalInr ? " " : match))).trim();
   if (!raw || raw.length > 80) return false;
   const rest = raw.replace(POSITIVE, "");
   if (UNREADABLE.test(rest.replace(/[\p{Script=Latin}\p{Script=Devanagari}0-9]/gu, ""))) return false;

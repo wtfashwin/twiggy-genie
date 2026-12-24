@@ -435,7 +435,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
   // Some providers refuse a history that opens on a reply, and the cut can land on one.
   const messages = cut.slice(Math.max(0, cut.findIndex((m) => m.role === "user")));
   const pending = await loadPendingPreview(opts.userId);
-  const yes = isAffirmation(lastUserText(messages));
+  const yes = isAffirmation(lastUserText(messages), pending?.totalInr);
   // A tap on "Pick this instead" is not a yes; with no preview on screen it goes to the model like any message.
   const swapId = swapRequest(messages);
   const swapping = Boolean(swapId && pending && awaitsYesFor(messages, pending.confirmationId));

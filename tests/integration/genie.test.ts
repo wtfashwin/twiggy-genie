@@ -325,6 +325,19 @@ describe("Genie agent", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("places the order when the second yes repeats the total", async () => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const dish = await safeDish(210, 400);
+    await expectOk(client, "add_to_cart", { dish_id: dish.id, quantity: 10 });
+    const preview = await expectOk<{ total_inr: number }>(client, "preview_order");
+    const { model, calls } = scripted([]);
+    const first = await turn(userId, [user("ten of these"), previewMessage(preview), user("Yes, place it.")], model);
+    const again = `Yes, I confirm the ₹${preview.total_inr.toLocaleString("en-IN")} order.`;
+    const second = await turn(userId, [user("ten of these"), previewMessage(preview), user("Yes, place it."), first.message, user(again)], model);
+    expect(second.text).toContain("Order placed");
+    expect(calls).toHaveLength(0);
+  });
+
   it("allows one clarifying question per task, then removes ask_user", async () => {
     const { userId } = await newUser({ diet: "nonveg", city: "Mumbai" });
     const first = scripted([callTool("ask_user", { question: "Biryani, pizza or a thali?", options: ["Biryani", "Pizza", "Thali"] })]);

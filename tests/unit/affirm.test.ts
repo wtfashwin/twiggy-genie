@@ -21,6 +21,20 @@ describe("isAffirmation", () => {
   });
 });
 
+describe("isAffirmation with the order total", () => {
+  it.each(["Yes, I confirm the ₹2,058 order.", "yes ₹2058", "Yes, 2058 rupees is fine", "confirm Rs. 2,058", "I confirm the total"])("accepts %j for a ₹2,058 order", (text) => {
+    expect(isAffirmation(text, 2058)).toBe(true);
+  });
+
+  it.each(["Yes, I confirm the ₹2,057 order.", "yes 2", "yes ₹2058 and 2 more", "yes 20580", "yes, make it ₹2,058"])("rejects %j for a ₹2,058 order", (text) => {
+    expect(isAffirmation(text, 2058)).toBe(false);
+  });
+
+  it("reads no amount when the total is unknown", () => {
+    expect(isAffirmation("yes ₹2058")).toBe(false);
+  });
+});
+
 describe("isAffirmation in Devanagari (Hindi voice input)", () => {
   it.each(["हाँ", "हाँ कर दो", "ठीक है", "जी हाँ", "हाँ, ऑर्डर कर दो।", "करदो", "हाँ कर दीजिये", "हाँ दे दो"])("accepts %j", (text) => {
     expect(isAffirmation(text)).toBe(true);
