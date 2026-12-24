@@ -21,6 +21,7 @@ import {
   addContribution,
   dropContributions,
   groupScopeOf,
+  hostedGroupState,
   openGroupState,
   profileSafety,
   resolveCartOwner,
@@ -301,8 +302,8 @@ export async function addToCart(userId: string, input: { dishId: string; restaur
   const ownerId = route?.hostId ?? userId;
   return db.transaction(async (tx) => {
     const cart = await lockCart(tx, ownerId);
-    // Read again under the lock: the group may have ended since the route was resolved.
-    const state = route && (await openGroupState(tx, route.groupId, userId));
+    // Read again under the lock: the group may have ended, or the caller may have started one, since the route was resolved.
+    const state = route ? await openGroupState(tx, route.groupId, userId) : await hostedGroupState(tx, userId);
     const hostCtx = await loadUserContext(tx, ownerId);
     // A friend's dish is checked against the friend's diet and allergens; the address, limits and ETA stay the host's.
     const adder = state?.members.find((m) => m.userId === userId);
@@ -376,7 +377,7 @@ export async function updateCartItem(userId: string, input: { dishId: string; qu
   const ownerId = route?.hostId ?? userId;
   return db.transaction(async (tx) => {
     const cart = await lockCart(tx, ownerId);
-    const state = route && (await openGroupState(tx, route.groupId, userId));
+    const state = route ? await openGroupState(tx, route.groupId, userId) : await hostedGroupState(tx, userId);
     const hostCtx = await loadUserContext(tx, ownerId);
     const adder = state?.members.find((m) => m.userId === userId);
     const ctx = adder && adder.userId !== ownerId ? { ...hostCtx, safety: profileSafety(adder) } : hostCtx;
@@ -428,7 +429,7 @@ export async function clearCart(userId: string): Promise<CartView> {
   const ownerId = route?.hostId ?? userId;
   return db.transaction(async (tx) => {
     await lockCart(tx, ownerId);
-    const state = route && (await openGroupState(tx, route.groupId, userId));
+    const state = route ? await openGroupState(tx, route.groupId, userId) : await hostedGroupState(tx, userId);
     if (state && userId !== ownerId) {
       await dropContributions(tx, state.group.id, [userId]);
       const remaining = await syncCartItems(tx, ownerId, state.group.id);
