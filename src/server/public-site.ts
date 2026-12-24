@@ -4,7 +4,7 @@ import { getConfig, onVercel } from "./config";
 export const PUBLIC_PATHS = ["/", "/login", "/signup", "/llms.txt"] as const;
 
 /** Paths crawlers must stay out of: the API and every signed-in page. */
-export const PRIVATE_PATHS = ["/api/", "/mcp", "/profile", "/chat", "/orders", "/connect"] as const;
+export const PRIVATE_PATHS = ["/api/", "/mcp", "/profile", "/chat", "/orders", "/connect", "/group/"] as const;
 
 /** True for the machine's own addresses, which have no certificate and so are served over plain http. */
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[::1\])(:\d+)?$/i;

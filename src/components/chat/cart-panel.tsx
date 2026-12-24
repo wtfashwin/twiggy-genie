@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import type { CartView } from "@/core/schemas";
+import type { CartView, GroupView } from "@/core/schemas";
 
 import { api } from "../api";
 import { Badge, Button, Card, cn, inr } from "../ui";
@@ -22,6 +22,7 @@ export function CartPanel({ refreshKey, onEdited }: { refreshKey: string; onEdit
   const [tick, setTick] = useState(0);
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string>();
   useEffect(() => {
     // One request at a time: the next poll starts after the last one ends, so a slow server
     // never piles up requests, and a request that hangs is cut off after three intervals so the
@@ -56,11 +57,43 @@ export function CartPanel({ refreshKey, onEdited }: { refreshKey: string; onEdit
     }
   };
 
+  // The link cannot be read back, so Copy link makes a new one: the old link stops working at once.
+  const share = async () => {
+    setBusy(true);
+    try {
+      const { share_url } = await api<{ share_url: string }>("/api/groups/share", { method: "POST", body: {} });
+      await navigator.clipboard.writeText(share_url);
+      setNotice("Link copied. Any earlier link no longer works.");
+      setProblem(undefined);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "That did not go through. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const leave = async () => {
+    setBusy(true);
+    try {
+      await api("/api/groups/leave", { method: "POST" });
+      setNotice(undefined);
+      setProblem(undefined);
+      onEdited?.();
+      setTick((t) => t + 1);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "That did not go through. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <CartPanelView
       cart={cart}
       busy={busy}
       problem={problem}
+      notice={notice}
+      onShare={share}
+      onLeave={leave}
       onChange={(dishId, quantity) => run(() => api<CartView>(`/api/cart/items/${dishId}`, { method: "PATCH", body: { quantity } }))}
       onClear={() => run(() => api<CartView>("/api/cart", { method: "DELETE" }))}
       onRefresh={() => setTick((t) => t + 1)}
@@ -69,17 +102,42 @@ export function CartPanel({ refreshKey, onEdited }: { refreshKey: string; onEdit
 }
 
 /** What the cart looks like for one cart value. Pure, so it can be checked without a browser. */
-export function CartPanelView({ cart, busy = false, problem, onChange, onClear, onRefresh }: { cart?: CartView; busy?: boolean; problem?: string; onChange: (dishId: string, quantity: number) => void; onClear: () => void; onRefresh: () => void }) {
+export function CartPanelView({
+  cart,
+  busy = false,
+  problem,
+  notice,
+  onChange,
+  onClear,
+  onRefresh,
+  onShare,
+  onLeave,
+}: {
+  cart?: CartView;
+  busy?: boolean;
+  problem?: string;
+  notice?: string;
+  onChange: (dishId: string, quantity: number) => void;
+  onClear: () => void;
+  onRefresh: () => void;
+  onShare?: () => void;
+  onLeave?: () => void;
+}) {
+  const group = cart?.group;
+  const you = group?.members.find((m) => m.is_you)?.name;
+  // In a group order a person changes only the dishes they added.
+  const mine = (item: CartView["items"][number]) => group === undefined || item.added_by?.some((a) => a.name === you) === true;
   return (
     <Card className="overflow-hidden">
       <div className="flex items-center justify-between border-b border-stone-100 px-4 py-2.5">
-        <h2 className="text-base font-medium">Your cart</h2>
+        <h2 className="text-base font-medium">{group ? "Group cart" : "Your cart"}</h2>
         {cart && cart.items.length > 0 && (
           <button className={cn("inline-flex min-h-11 items-center rounded-md px-2 text-base text-stone-700 hover:text-stone-900 disabled:opacity-50", FOCUS)} disabled={busy} onClick={onClear}>
             Clear
           </button>
         )}
       </div>
+      {group && <GroupSection group={group} busy={busy} notice={notice} onShare={onShare} onLeave={onLeave} />}
       {!cart ? (
         <p role="status" className="px-4 py-6 text-base text-stone-600">Loading your cart…</p>
       ) : cart.items.length === 0 ? (
@@ -98,13 +156,14 @@ export function CartPanelView({ cart, busy = false, problem, onChange, onClear, 
                   <span className="block text-base text-stone-600">
                     {inr(item.price_inr)} · spice {item.spice_level}/5
                   </span>
+                  {item.added_by && item.added_by.length > 0 && <span className="block text-base text-stone-600">added by {item.added_by.map((a) => `${a.name} ×${a.qty}`).join(", ")}</span>}
                 </span>
                 <span className="flex items-center rounded-md border border-stone-500">
-                  <button disabled={busy} aria-label={`One less ${item.name}`} className={cn("size-11 rounded-md text-stone-700 hover:bg-stone-50 disabled:opacity-50", FOCUS)} onClick={() => onChange(item.dish_id, item.qty - 1)}>
+                  <button disabled={busy || !mine(item)} aria-label={`One less ${item.name}`} className={cn("size-11 rounded-md text-stone-700 hover:bg-stone-50 disabled:opacity-50", FOCUS)} onClick={() => onChange(item.dish_id, item.qty - 1)}>
                     −
                   </button>
                   <span aria-label={`${item.qty} in cart`} className="tabular w-8 text-center text-base">{item.qty}</span>
-                  <button disabled={busy} aria-label={`One more ${item.name}`} className={cn("size-11 rounded-md text-stone-700 hover:bg-stone-50 disabled:opacity-50", FOCUS)} onClick={() => onChange(item.dish_id, item.qty + 1)}>
+                  <button disabled={busy || !mine(item)} aria-label={`One more ${item.name}`} className={cn("size-11 rounded-md text-stone-700 hover:bg-stone-50 disabled:opacity-50", FOCUS)} onClick={() => onChange(item.dish_id, item.qty + 1)}>
                     +
                   </button>
                 </span>
@@ -148,5 +207,35 @@ export function CartPanelView({ cart, busy = false, problem, onChange, onClear, 
         <p>Updates from other AI clients appear here.</p>
       </div>
     </Card>
+  );
+}
+
+/** Who is in the group order, and the link and exit controls. The host can copy a new link and close the group; a friend can leave. */
+function GroupSection({ group, busy, notice, onShare, onLeave }: { group: GroupView; busy: boolean; notice?: string; onShare?: () => void; onLeave?: () => void }) {
+  const host = group.role === "host";
+  return (
+    <div className="grid gap-2 border-b border-stone-100 px-4 py-3 text-base text-stone-700">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone="orange">Group order</Badge>
+        <span>{group.members.length} of {group.max_members} people</span>
+      </div>
+      <p>
+        {group.members.map((m) => `${m.name}${m.role === "host" ? " (host)" : ""}${m.is_you ? " (you)" : ""}`).join(", ")}
+      </p>
+      {!host && <p>Only the host can place this order.</p>}
+      <div className="flex flex-wrap gap-2">
+        {host && onShare && (
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onShare}>
+            Copy link
+          </Button>
+        )}
+        {onLeave && (
+          <Button variant={host ? "danger" : "secondary"} size="sm" disabled={busy} onClick={onLeave}>
+            {host ? "Close group" : "Leave group"}
+          </Button>
+        )}
+      </div>
+      <p role="status">{notice ?? ""}</p>
+    </div>
   );
 }

@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import { api } from "@/components/api";
 import { AuthShell } from "@/components/auth-shell";
 import { formProblem, holdForEmailFix, isEmailTaken, loginHref } from "@/components/form-errors";
+import { safeNextPath } from "@/components/group-join";
 import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
 import { ErrorRegion, useFocusWhen } from "@/components/use-focus";
@@ -63,7 +64,8 @@ export default function SignupPage() {
       // The form stays mounted under the next page for a moment, so it must not keep the password.
       setPassword("");
       setOpening(true);
-      router.replace(WELCOME_PATH);
+      // `?next=` returns a new user to the page they came for, such as a group order link. Only a path on this site counts.
+      router.replace(safeNextPath(new URLSearchParams(globalThis.location?.search ?? "").get("next")) ?? WELCOME_PATH);
     } catch (err) {
       setError({ message: formProblem(err, copy.failed), taken: isEmailTaken(err) });
       setBusy(false);

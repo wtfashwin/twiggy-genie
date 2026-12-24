@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), geolocation=(self), microphone=(self)" },
         ],
       },
+      // A group order link is a secret while the group is open: the join page never sends it on in a Referer header.
+      { source: "/group/:code", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       // Account data must never sit in a shared or browser cache.
       ...["/api/auth/:path*", "/api/profile", "/api/me"].map((source) => ({ source, headers: [{ key: "Cache-Control", value: "no-store" }] })),
     ];

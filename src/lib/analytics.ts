@@ -10,7 +10,8 @@ export function redactAnalyticsUrl(event: BeforeSendEvent): BeforeSendEvent {
   url.hash = "";
   url.pathname = url.pathname
     .split("/")
-    .map((segment) => (ID_SEGMENT.test(segment) ? "[id]" : segment))
+    // A group order link carries its secret as the segment after /group/, in a shape ID_SEGMENT does not know.
+    .map((segment, i, all) => (ID_SEGMENT.test(segment) || all[i - 1] === "group" ? "[id]" : segment))
     .join("/");
   return { ...event, url: url.toString() };
 }

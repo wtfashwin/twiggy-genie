@@ -6,6 +6,7 @@ import { Suspense, useState } from "react";
 
 import { api } from "@/components/api";
 import { AuthShell } from "@/components/auth-shell";
+import { nextQuery, safeNextPath } from "@/components/group-join";
 import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
 import { ErrorRegion } from "@/components/use-focus";
@@ -22,7 +23,10 @@ export default function LoginPage() {
 /** `?email=` fills the field, so "Log in instead" on sign-up does not make the user type it again. */
 function LoginForm() {
   const router = useRouter();
-  const [email, setEmail] = useState(useSearchParams().get("email") ?? "");
+  const params = useSearchParams();
+  const [email, setEmail] = useState(params.get("email") ?? "");
+  /** `?next=` returns the user to the page they came for, such as a group order link. Only a path on this site counts. */
+  const next = safeNextPath(params.get("next"));
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -34,7 +38,7 @@ function LoginForm() {
       footer={
         <>
           New to Twiggy?{" "}
-          <Link className="font-medium text-orange-700 hover:underline" href="/signup">
+          <Link className="font-medium text-orange-700 hover:underline" href={next ? `/signup?${nextQuery(next)}` : "/signup"}>
             Create an account
           </Link>
         </>
@@ -51,7 +55,7 @@ function LoginForm() {
             try {
               await api("/api/auth/login", { method: "POST", body: { email, password } });
               setPassword("");
-              router.replace("/chat");
+              router.replace(next ?? "/chat");
             } catch (err) {
               setError(err instanceof Error ? err.message : "Login failed");
               setBusy(false);

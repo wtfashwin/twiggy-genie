@@ -22,6 +22,12 @@ describe("analytics redaction", () => {
     expect(() => redact("https://twiggy.example/a%zz")).not.toThrow();
   });
 
+  it("never sends a group order link's secret", () => {
+    const token = `grp_${"Ab-_9".repeat(8)}xyz`;
+    expect(redact(`https://twiggy.example/group/${token}?x=1`)?.url).toBe("https://twiggy.example/group/[id]");
+    expect(redact(`https://twiggy.example/login?next=%2Fgroup%2F${token}`)?.url).toBe("https://twiggy.example/login");
+  });
+
   it("leaves plain pages alone", () => {
     expect(redact("https://twiggy.example/signup")?.url).toBe("https://twiggy.example/signup");
     expect(redact("https://twiggy.example/")?.url).toBe("https://twiggy.example/");
