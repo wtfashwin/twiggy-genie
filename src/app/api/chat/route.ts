@@ -33,7 +33,12 @@ export async function POST(request: Request): Promise<Response> {
     if (messages.some((m) => !Array.isArray(m?.parts))) {
       return json({ error: { code: "INVALID_INPUT", message: "Every message needs a parts array." } }, 400);
     }
-    const longest = Math.max(0, ...messages.filter((m) => m.role === "user").map((m) => m.parts.reduce((n, p) => n + (p?.type === "text" && typeof p.text === "string" ? p.text.length : 0), 0)));
+    // The agent reads part.type and part.text on every part, so a part that lacks them must stop here, not as a 500.
+    const wellFormed = (p: { type?: unknown; text?: unknown } | null) => typeof p?.type === "string" && (p.type !== "text" || typeof p.text === "string");
+    if (messages.some((m) => !m.parts.every(wellFormed))) {
+      return json({ error: { code: "INVALID_INPUT", message: "Every part needs a type, and a text part needs text." } }, 400);
+    }
+    const longest = Math.max(0, ...messages.filter((m) => m.role === "user").map((m) => m.parts.reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0)));
     if (longest > MAX_USER_MESSAGE_CHARS) {
       return json({ error: { code: "INVALID_INPUT", message: `A message can be at most ${MAX_USER_MESSAGE_CHARS} characters.` } }, 400);
     }

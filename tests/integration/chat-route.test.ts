@@ -47,6 +47,14 @@ describe("POST /api/chat input limits", () => {
     expect(await res.json()).toMatchObject({ error: { code: "INVALID_INPUT" } });
   });
 
+  it.each([[null], [{ text: "no type" }], [{ type: "text" }], [{ type: "text", text: 5 }]])("answers 400, not 500, for the malformed part %j", async (part) => {
+    const calls = genieTurn.mock.calls.length;
+    const res = await post([{ id: "m", role: "user", parts: [part] }]);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "INVALID_INPUT" } });
+    expect(genieTurn.mock.calls).toHaveLength(calls);
+  });
+
   it("ignores a long message that is older than the newest 60", async () => {
     const all = [message("user", "x".repeat(9000)), ...Array.from({ length: 60 }, (_, i) => message(i % 2 ? "user" : "assistant", "hi", `n${i}`))];
     expect((await post(all)).status).toBe(200);
