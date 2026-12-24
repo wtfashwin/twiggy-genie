@@ -141,7 +141,7 @@ export function groupWarnings(cat: Catalogue, ctx: UserContext, items: readonly 
 }
 
 /** The dish lines with who added how many, when the cart is a group's. */
-function groupLines(lines: CartLine[], scope: GroupScope | undefined): CartLine[] {
+export function groupLines(lines: CartLine[], scope: GroupScope | undefined): CartLine[] {
   if (!scope) return lines;
   const byDish = new Map(scope.view.items.map((i) => [i.dish_id, i.added_by]));
   return lines.map((l) => ({ ...l, added_by: byDish.get(l.dish_id) ?? [] }));

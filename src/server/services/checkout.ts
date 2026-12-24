@@ -10,9 +10,10 @@ import { cartItems, carts, confirmations, orders, restaurants, type Confirmation
 import { DomainError } from "@/server/errors";
 import { randomId } from "@/server/ids";
 
-import { cartLine, cartProblems, itemsHash, lockCart, readItems } from "./cart";
+import { cartLine, cartProblems, groupLines, groupWarnings, itemsHash, lockCart, readItems } from "./cart";
 import { getCatalogue } from "./catalogue";
 import { contextFingerprint, deliverTo, loadUserContext } from "./context";
+import { addersByDish, hostedGroupState, memberFingerprint, resolveCartOwner, scopeOf, settlePlaced } from "./groups";
 import { soldOutAmong } from "./stock";
 
 function toOrderLine(l: CartLine): OrderLine {
@@ -80,21 +81,33 @@ function assertOrderable(problems: ReturnType<typeof cartProblems>): void {
   if (problems.length > 0) throw refusal(problems);
 }
 
+/** A friend in a group order may fill the cart but never preview or place it: the host pays, at the host's address. */
+async function assertNotAFriend(userId: string): Promise<void> {
+  if ((await resolveCartOwner(userId))?.role === "member") {
+    throw new DomainError("FORBIDDEN", "Only the host can place a group order. Leave the group to order on your own.", {
+      hint: "Tell the user the host must preview and place it. Do not try again.",
+    });
+  }
+}
+
 export async function previewOrder(userId: string): Promise<Preview> {
+  await assertNotAFriend(userId);
   const db = await getDb();
   const cat = await getCatalogue();
   const { rules } = getConfig();
   return db.transaction(async (tx) => {
     const cart = await lockCart(tx, userId);
+    const group = await hostedGroupState(tx, userId);
     const ctx = await loadUserContext(tx, userId);
+    const scope = group && scopeOf(group, cat, userId, ctx.safety);
     const items = await readItems(tx, userId);
     if (items.length === 0 || !cart.restaurantId) {
       throw new DomainError("CART_EMPTY", "The cart is empty.", { hint: "Add dishes with add_to_cart, then call preview_order." });
     }
     const restaurant = cat.restaurants.get(cart.restaurantId)!;
-    assertOrderable(cartProblems(cat, ctx, restaurant, items, await soldOutAmong(tx, items.map((i) => i.dishId))));
+    assertOrderable(cartProblems(cat, ctx, restaurant, items, await soldOutAmong(tx, items.map((i) => i.dishId)), scope?.adders));
 
-    const lines = items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty));
+    const lines = groupLines(items.map((i) => cartLine(cat.dishes.get(i.dishId)!, i.qty)), scope);
     const { totalInr } = computeTotals(lines.map((l) => ({ priceInr: l.price_inr, qty: l.qty })));
     const eta = computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location, rules.travelMinutesPerKm);
     const budget = ctx.profile.budgetInr ?? undefined;
@@ -122,14 +135,14 @@ export async function previewOrder(userId: string): Promise<Preview> {
       userId,
       cartVersion: cart.version,
       itemsHash: itemsHash(cart.restaurantId, items),
-      contextHash: contextFingerprint(ctx),
+      contextHash: contextFingerprint(ctx, group && memberFingerprint(group)),
       snapshot,
       totalInr,
       reconfirmReasons: reasons,
       expiresAt,
     });
 
-    const warnings: string[] = [];
+    const warnings: string[] = scope ? groupWarnings(cat, ctx, items, scope.adders) : [];
     if (ctx.profile.untrackedAllergens.length > 0) {
       warnings.push(`Twiggy's data does not track ${ctx.profile.untrackedAllergens.join(", ")}. The user should check with the restaurant.`);
     }
@@ -172,6 +185,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
   const db = await getDb();
   const cat = await getCatalogue();
   const { rules, simSecondsPerMinute } = getConfig();
+  await assertNotAFriend(userId);
   const confirmationId = input.confirmationId.trim();
   if (confirmationId === "") {
     throw new DomainError("CONFIRMATION_REQUIRED", "place_order needs the confirmation_id that preview_order returned.", {
@@ -186,6 +200,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
   const outcome = await db.transaction(async (tx): Promise<PlaceOutcome> => {
     // Cart lock first, as previewOrder does: the opposite order could deadlock a concurrent preview.
     const cart = await lockCart(tx, userId);
+    const group = await hostedGroupState(tx, userId);
     const [conf] = await tx
       .select()
       .from(confirmations)
@@ -220,7 +235,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
       });
     }
     const ctx = await loadUserContext(tx, userId);
-    if (contextFingerprint(ctx) !== conf.contextHash) {
+    if (contextFingerprint(ctx, group && memberFingerprint(group)) !== conf.contextHash) {
       throw new DomainError("CART_CHANGED", "The delivery address, budget or diet settings changed after this preview.", {
         hint: "Call preview_order again and show the user the new summary, including where it will be delivered, before placing the order.",
       });
@@ -228,7 +243,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
     // The catalogue may be cached on a warm instance; the open flag is read live so a late closing is refused.
     const [live] = await tx.select({ isOpen: restaurants.isOpen }).from(restaurants).where(eq(restaurants.id, conf.snapshot.restaurantId));
     const restaurant = { ...cat.restaurants.get(conf.snapshot.restaurantId)!, isOpen: live?.isOpen ?? false };
-    const problems = cartProblems(cat, ctx, restaurant, items, await soldOutAmong(tx, items.map((i) => i.dishId)));
+    const problems = cartProblems(cat, ctx, restaurant, items, await soldOutAmong(tx, items.map((i) => i.dishId)), group && addersByDish(group, ctx.safety));
     // Closed is always the first problem, and it is refused before the sold-out branch voids the confirmation.
     if (problems[0]?.code === "RESTAURANT_CLOSED") throw refusal(problems);
     if (problems.some((p) => p.code === "OUT_OF_STOCK")) {
@@ -278,6 +293,7 @@ export async function placeOrder(userId: string, input: { confirmationId: string
       .update(carts)
       .set({ restaurantId: null, constraints: {}, version: sql`${carts.version} + 1`, updatedAt: now })
       .where(eq(carts.userId, userId));
+    if (group) await settlePlaced(tx, group);
     const lines = snap.items.map(fromOrderLine);
     return {
       kind: "placed",

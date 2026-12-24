@@ -48,13 +48,13 @@ export function effectiveSafety(profile: ProfileRow, constraints: CartConstraint
 /**
  * Fingerprint of what a preview promised besides the cart: delivery address, the budget that
  * decides a second confirmation, and the safety profile. place_order refuses a confirmation
- * whose fingerprint no longer matches, so a profile edit after the preview forces a new one.
+ * whose fingerprint no longer matches, so a profile edit after the preview forces a new one. For a group order,
+ * `group` carries every member's safety profile, so a friend's edit forces a new preview too.
  */
-export function contextFingerprint(ctx: UserContext): string {
+export function contextFingerprint(ctx: UserContext, group?: unknown): string {
   const p = ctx.profile;
-  return sha256Hex(
-    JSON.stringify([p.city, p.lat, p.lng, p.addressLabel, p.addressLine, p.budgetInr ?? null, ctx.diet, [...ctx.allergens].sort(), [...p.untrackedAllergens].sort(), ctx.constraints]),
-  );
+  const base = [p.city, p.lat, p.lng, p.addressLabel, p.addressLine, p.budgetInr ?? null, ctx.diet, [...ctx.allergens].sort(), [...p.untrackedAllergens].sort(), ctx.constraints];
+  return sha256Hex(JSON.stringify(group === undefined ? base : [...base, group]));
 }
 
 /** One round trip: the profile and the cart row (constraints, version) together. */

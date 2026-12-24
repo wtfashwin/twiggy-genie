@@ -1,10 +1,13 @@
-import { eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
+import { desc, eq } from "drizzle-orm";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import type { CartView, GroupView } from "@/core/schemas";
+import type { CartView, GroupView, PlaceResult, Preview } from "@/core/schemas";
 import { getDb } from "@/server/db/client";
-import { groupMembers, groupOrders } from "@/server/db/schema";
+import { confirmations, groupContributions, groupMembers, groupOrders, orders, restaurants } from "@/server/db/schema";
+import { resetConfig } from "@/server/config";
 import { sha256Hex } from "@/server/ids";
+import { getCatalogue } from "@/server/services/catalogue";
+import { runCleanup } from "@/server/services/cleanup";
 
 import { codeOf, expectGroupInvariant, person, pickMenu, rest, userId, type Menu, type Person } from "./group-helpers";
 import { call, expectError, expectOk, setupDb } from "./helpers";
@@ -35,8 +38,39 @@ async function reset(...people: Person[]): Promise<void> {
   }
 }
 
+const reopen: Array<() => Promise<void>> = [];
+
+afterEach(async () => {
+  for (const undo of reopen.splice(0)) await undo();
+});
+
+/** Marks a restaurant closed in the cached catalogue, and in the database too unless `cacheOnly`, as a real closing is. */
+async function closeRestaurant(id: string, cacheOnly = false): Promise<void> {
+  const restaurant = (await getCatalogue()).restaurants.get(id) as { isOpen: boolean };
+  restaurant.isOpen = false;
+  if (!cacheOnly) await (await getDb()).update(restaurants).set({ isOpen: false }).where(eq(restaurants.id, id));
+  reopen.push(async () => {
+    restaurant.isOpen = true;
+    await (await getDb()).update(restaurants).set({ isOpen: true }).where(eq(restaurants.id, id));
+  });
+}
+
+/** The newest group this person hosted. */
+async function lastGroup(p: Person) {
+  const [row] = await (await getDb()).select().from(groupOrders).where(eq(groupOrders.hostId, await userId(p))).orderBy(desc(groupOrders.createdAt));
+  return row;
+}
+
+const preview = (p: Person) => expectOk<Preview>(p.mcp, "preview_order");
+
+/** The text of a response with the one key that merely contains the word "budget" taken out. */
+const scannable = (value: unknown) => JSON.stringify(value).replace(/"within_budget":(true|false),?/g, "");
+
 beforeAll(async () => {
   process.env.TRUST_PROXY = "1";
+  // The scenarios below start and join many groups; the limits themselves are tested on their own.
+  Object.assign(process.env, { RATE_LIMIT_GROUP_WRITE_USER: "1000/10m", RATE_LIMIT_GROUP_JOIN_USER: "1000/10m", RATE_LIMIT_GROUP_JOIN_IP: "1000/10m" });
+  resetConfig();
   await setupDb();
   menu = await pickMenu();
   host = await person("Hema", { diet: "nonveg" });
@@ -226,6 +260,266 @@ describe("what a friend may add", () => {
     expect(line.qty).toBe(5);
     expect(line.added_by).toEqual([{ name: "Asha", qty: 2 }, { name: "Ravi", qty: 3 }]);
     await expectGroupInvariant(host);
+    await reset();
+  });
+});
+
+describe("who may place, and what a place does", () => {
+  it("lets only the host preview or place; a friend gets FORBIDDEN even with a token", async () => {
+    await reset();
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    await openGroup([asha]);
+    await expectOk(asha.mcp, "add_to_cart", { dish_id: menu.plain[1] });
+
+    const refused = await expectError(asha.mcp, "preview_order");
+    expect(refused.code).toBe("FORBIDDEN");
+    expect(refused.message).toBe("Only the host can place a group order. Leave the group to order on your own.");
+    expect((await expectError(asha.mcp, "place_order", { confirmation_id: "cnf_whatever" })).code).toBe("FORBIDDEN");
+    const preview = await expectOk<Preview>(host.mcp, "preview_order");
+    expect((await expectError(asha.mcp, "place_order", { confirmation_id: preview.confirmation_id })).code).toBe("FORBIDDEN");
+    await reset();
+  });
+
+  it("places one order for the host, at the host's address, then returns everyone to their own cart", async () => {
+    await reset();
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    const link = await openGroup([asha]);
+    await expectOk(asha.mcp, "add_to_cart", { dish_id: menu.plain[1], quantity: 2 });
+    const quote = await preview(host);
+    expect(quote.items.map((i) => [i.dish_id, i.qty])).toEqual([[menu.plain[0], 1], [menu.plain[1], 2]]);
+    const placed = await expectOk<PlaceResult>(host.mcp, "place_order", { confirmation_id: quote.confirmation_id });
+
+    const db = await getDb();
+    const hostOrders = await db.select().from(orders).where(eq(orders.userId, await userId(host)));
+    expect(hostOrders.map((o) => o.id)).toEqual([placed.order_id]);
+    expect(hostOrders[0]!.address.label).toBe(quote.deliver_to.label);
+    expect(await db.select().from(orders).where(eq(orders.userId, await userId(asha)))).toHaveLength(0);
+    const group = await lastGroup(host);
+    expect([group!.status, group!.closedReason, group!.tokenHash]).toEqual(["placed", "placed", null]);
+    expect(await db.select().from(groupMembers)).toHaveLength(0);
+    expect(await db.select().from(groupContributions)).toHaveLength(0);
+
+    const own = await expectOk<CartView>(asha.mcp, "view_cart");
+    expect(own.items).toEqual([]);
+    expect(own.group).toBeUndefined();
+    expect((await expectError(ravi.mcp, "join_group_order", { code: link })).code).toBe("GROUP_NOT_FOUND");
+    await reset();
+  });
+
+  it("asks twice above ₹2000 and above the host's budget, and shows a friend neither the budget nor the limit", async () => {
+    await reset();
+    const cat = await getCatalogue();
+    const price = cat.dishes.get(menu.plain[1]!)!.priceInr;
+    const half = Math.ceil(2001 / price / 2);
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.plain[1], quantity: half });
+    await openGroup([asha]);
+    const view = await expectOk<CartView>(asha.mcp, "add_to_cart", { dish_id: menu.plain[1], quantity: half });
+    expect(view.high_value).toBe(true);
+    const quote = await preview(host);
+    expect(quote.requires_reconfirmation).toBe(true);
+    expect((await expectError(host.mcp, "place_order", { confirmation_id: quote.confirmation_id })).code).toBe("RECONFIRMATION_REQUIRED");
+    const placed = await expectOk<PlaceResult>(host.mcp, "place_order", { confirmation_id: quote.confirmation_id, reconfirmed: true });
+    expect(placed.total_inr).toBe(price * half * 2);
+    await reset();
+
+    const budgeted = await person("Bina", { diet: "nonveg", budget: 101 });
+    await expectOk(budgeted.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    const started = await expectOk<Started>(budgeted.mcp, "start_group_order");
+    await expectOk(asha.mcp, "join_group_order", { code: started.share_url });
+    const friendView = await expectOk<CartView>(asha.mcp, "add_to_cart", { dish_id: menu.plain[1] });
+    expect(friendView.budget_inr).toBeUndefined();
+    expect(friendView.within_budget).toBe(true);
+    expect(friendView.constraints).toEqual({});
+    expect(scannable(friendView).toLowerCase()).not.toContain("budget");
+    const hostView = await expectOk<CartView>(budgeted.mcp, "view_cart");
+    expect(hostView.budget_inr).toBe(101);
+    expect(hostView.within_budget).toBe(false);
+    const budgetQuote = await preview(budgeted);
+    expect(budgetQuote.reconfirmation_reasons).toEqual(["over_budget"]);
+    expect((await expectError(budgeted.mcp, "place_order", { confirmation_id: budgetQuote.confirmation_id })).code).toBe("RECONFIRMATION_REQUIRED");
+    await call(budgeted.mcp, "leave_group_order");
+    await expectOk(budgeted.mcp, "clear_cart");
+  });
+
+  it("voids an open confirmation when anyone adds, removes, joins or leaves", async () => {
+    await reset();
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    const link = await openGroup([asha]);
+    const changes: Array<[string, () => Promise<unknown>]> = [
+      ["a friend adds", () => expectOk(asha.mcp, "add_to_cart", { dish_id: menu.plain[1] })],
+      ["a friend removes", () => expectOk(asha.mcp, "update_cart_item", { dish_id: menu.plain[1], quantity: 0 })],
+      ["someone joins", () => expectOk(ravi.mcp, "join_group_order", { code: link })],
+      ["someone leaves", () => expectOk(ravi.mcp, "leave_group_order")],
+    ];
+    for (const [what, change] of changes) {
+      const quote = await preview(host);
+      await change();
+      const err = await expectError(host.mcp, "place_order", { confirmation_id: quote.confirmation_id });
+      expect(err.code, what).toBe("CART_CHANGED");
+    }
+    const fresh = await preview(host);
+    expect((await expectOk<PlaceResult>(host.mcp, "place_order", { confirmation_id: fresh.confirmation_id })).status).toBe("PLACED");
+    await reset();
+  });
+
+  it("voids a confirmation when a friend leaves, and when the host closes the group the friends' dishes go", async () => {
+    await reset();
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    const link = await openGroup([asha, ravi]);
+    await expectOk(asha.mcp, "add_to_cart", { dish_id: menu.plain[1] });
+    await expectOk(ravi.mcp, "add_to_cart", { dish_id: menu.plain[1], quantity: 2 });
+    const before = await expectOk<CartView>(host.mcp, "view_cart");
+    const quote = await preview(host);
+
+    await expectOk(asha.mcp, "leave_group_order");
+    const after = await expectOk<CartView>(host.mcp, "view_cart");
+    expect(after.version).toBeGreaterThan(before.version);
+    expect(after.items.find((i) => i.dish_id === menu.plain[1])!.qty).toBe(2);
+    expect((await expectError(host.mcp, "place_order", { confirmation_id: quote.confirmation_id })).code).toBe("CART_CHANGED");
+    expect((await expectOk<CartView>(asha.mcp, "view_cart")).group).toBeUndefined();
+    await expectGroupInvariant(host);
+
+    await expectOk(host.mcp, "leave_group_order");
+    const closed = await expectOk<CartView>(host.mcp, "view_cart");
+    expect(closed.items.map((i) => [i.dish_id, i.qty])).toEqual([[menu.plain[0], 1]]);
+    expect(closed.group).toBeUndefined();
+    expect((await expectError(ravi.mcp, "get_group_order")).code).toBe("GROUP_NOT_FOUND");
+    expect((await expectError(asha.mcp, "join_group_order", { code: link })).code).toBe("GROUP_NOT_FOUND");
+    expect(await (await getDb()).select().from(groupMembers)).toHaveLength(0);
+    await reset();
+  });
+
+  it("empties only a friend's own dishes when a friend clears, and the whole cart when the host clears", async () => {
+    await reset();
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    await openGroup([asha]);
+    await expectOk(asha.mcp, "add_to_cart", { dish_id: menu.plain[1] });
+    expect((await expectOk<CartView>(asha.mcp, "clear_cart")).items.map((i) => i.dish_id)).toEqual([menu.plain[0]]);
+    await expectOk(asha.mcp, "add_to_cart", { dish_id: menu.plain[1] });
+    expect((await expectOk<CartView>(host.mcp, "clear_cart")).items).toEqual([]);
+    expect((await expectOk<{ group: GroupView }>(host.mcp, "get_group_order")).group.items).toEqual([]);
+    await expectGroupInvariant(host);
+    await reset();
+  });
+});
+
+describe("what a friend's dish is checked against", () => {
+  it("warns the host, without blocking, about a friend's dish with the host's allergen, and still blocks the host's own", async () => {
+    await reset();
+    const pia = await person("Pia", { diet: "nonveg", allergens: ["peanut"] });
+    await expectOk(pia.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    const started = await expectOk<Started>(pia.mcp, "start_group_order");
+    await expectOk(asha.mcp, "join_group_order", { code: started.share_url });
+    await expectOk(asha.mcp, "add_to_cart", { dish_id: menu.peanut[0] });
+    expect((await expectError(pia.mcp, "add_to_cart", { dish_id: menu.peanut[1] ?? menu.peanut[0] })).code).toBe("ALLERGEN_CONFLICT");
+
+    const quote = await preview(pia);
+    const dish = (await getCatalogue()).dishes.get(menu.peanut[0]!)!;
+    expect(quote.warnings.some((w) => w.includes(dish.name) && w.includes("Asha"))).toBe(true);
+    expect(quote.items.map((i) => i.dish_id)).toContain(menu.peanut[0]);
+    await call(pia.mcp, "leave_group_order");
+    await expectOk(pia.mcp, "clear_cart");
+  });
+
+  it("refuses a preview after a friend's profile changed, naming only the dish and the friend, and voids a confirmation", async () => {
+    await reset();
+    const cat = await getCatalogue();
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    await openGroup([asha]);
+    await expectOk(asha.mcp, "add_to_cart", { dish_id: menu.nonveg[0] });
+    const quote = await preview(host);
+
+    const edit = await rest(asha, "/api/profile", "PUT", { diet: "veg", allergens: ["peanut"], city: "Pune" });
+    expect(edit.status).toBe(200);
+    expect((await expectError(host.mcp, "place_order", { confirmation_id: quote.confirmation_id })).code).toBe("CART_CHANGED");
+
+    const refused = await expectError(host.mcp, "preview_order");
+    const dish = cat.dishes.get(menu.nonveg[0]!)!;
+    expect(refused.message).toBe(`${dish.name} (added by Asha) is no longer suitable for the person who added it.`);
+    const leaked = JSON.stringify(refused).replace(dish.name, "").toLowerCase();
+    expect(leaked).not.toMatch(/allergen|diet|peanut|vegetarian/);
+
+    await rest(asha, "/api/profile", "PUT", { diet: "nonveg", allergens: [], city: "Pune" });
+    await reset();
+  });
+});
+
+describe("restaurants closing", () => {
+  it("refuses a friend's add from a closed restaurant, and refuses preview and place once the restaurant closes", async () => {
+    await reset();
+    const cat = await getCatalogue();
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    await openGroup([asha]);
+    await expectOk(asha.mcp, "add_to_cart", { dish_id: menu.plain[1] });
+
+    const quote = await preview(host);
+    await closeRestaurant(menu.restaurantId);
+    expect((await expectError(host.mcp, "place_order", { confirmation_id: quote.confirmation_id })).code).toBe("RESTAURANT_CLOSED");
+    expect((await expectError(host.mcp, "preview_order")).code).toBe("RESTAURANT_CLOSED");
+    expect((await expectError(asha.mcp, "add_to_cart", { dish_id: menu.plain[0] })).code).toBe("RESTAURANT_CLOSED");
+    expect(cat.restaurants.get(menu.restaurantId)!.isOpen).toBe(false);
+    for (const undo of reopen.splice(0)) await undo();
+    await reset();
+  });
+
+  it("refuses place when the database says the restaurant closed after the preview", async () => {
+    await reset();
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    await openGroup([asha]);
+    await expectOk(asha.mcp, "add_to_cart", { dish_id: menu.plain[1] });
+    const quote = await preview(host);
+    await (await getDb()).update(restaurants).set({ isOpen: false }).where(eq(restaurants.id, menu.restaurantId));
+    reopen.push(async () => void (await (await getDb()).update(restaurants).set({ isOpen: true }).where(eq(restaurants.id, menu.restaurantId))));
+    expect((await expectError(host.mcp, "place_order", { confirmation_id: quote.confirmation_id })).code).toBe("RESTAURANT_CLOSED");
+    const [conf] = await (await getDb()).select().from(confirmations).where(eq(confirmations.id, quote.confirmation_id));
+    expect(conf!.usedAt).toBeNull();
+    await reset();
+  });
+});
+
+describe("the group link", () => {
+  it("dies on rotation, stops joins on revoke while members stay, and belongs to the host", async () => {
+    await reset();
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    const first = await openGroup([asha]);
+    const rotated = await expectOk<Started>(host.mcp, "share_group_order");
+    expect(rotated.share_url).not.toBe(first);
+    expect((await expectError(ravi.mcp, "join_group_order", { code: first })).code).toBe("GROUP_NOT_FOUND");
+    expect((await expectError(asha.mcp, "share_group_order")).code).toBe("FORBIDDEN");
+
+    const revoked = await expectOk<Started>(host.mcp, "share_group_order", { revoke_only: true });
+    expect(revoked.share_url).toBeUndefined();
+    expect(revoked.group.link_active).toBe(false);
+    expect((await expectError(ravi.mcp, "join_group_order", { code: rotated.share_url })).code).toBe("GROUP_NOT_FOUND");
+    expect((await expectOk<{ group: GroupView }>(asha.mcp, "get_group_order")).group.members).toHaveLength(2);
+    await reset();
+  });
+
+  it("stops working at expiry: no joins, the first group operation closes it and strips the friends' dishes, and cleanup closes the rest", async () => {
+    await reset();
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    const link = await openGroup([asha]);
+    await expectOk(asha.mcp, "add_to_cart", { dish_id: menu.plain[1] });
+    const db = await getDb();
+    const expire = (hostId: string) => db.update(groupOrders).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(groupOrders.hostId, hostId));
+    await expire(await userId(host));
+
+    expect((await expectError(ravi.mcp, "join_group_order", { code: link })).code).toBe("GROUP_NOT_FOUND");
+    const view = await expectOk<CartView>(host.mcp, "view_cart");
+    expect(view.items.map((i) => i.dish_id)).toEqual([menu.plain[0]]);
+    expect(view.group).toBeUndefined();
+    expect((await expectError(asha.mcp, "get_group_order")).code).toBe("GROUP_NOT_FOUND");
+    const row = await lastGroup(host);
+    expect([row!.status, row!.closedReason]).toEqual(["closed", "expired"]);
+    await reset();
+
+    await expectOk(host.mcp, "add_to_cart", { dish_id: menu.plain[0] });
+    await openGroup([asha]);
+    await expectOk(asha.mcp, "add_to_cart", { dish_id: menu.plain[1] });
+    await expire(await userId(host));
+    const swept = await runCleanup(new Date(), Date.now() + 5_000);
+    expect(swept.groups_closed).toBe(1);
+    expect((await expectOk<CartView>(host.mcp, "view_cart")).items.map((i) => i.dish_id)).toEqual([menu.plain[0]]);
     await reset();
   });
 });

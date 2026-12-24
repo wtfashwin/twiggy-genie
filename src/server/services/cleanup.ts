@@ -3,6 +3,8 @@ import { sql, type SQL } from "drizzle-orm";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 
+import { closeExpiredGroups } from "./groups";
+
 const DAY_MS = 86_400_000;
 
 /**
@@ -21,10 +23,12 @@ export async function runCleanup(now: Date, deadline: number): Promise<Record<st
     ["sessions", sql`expires_at < ${now}`],
     ["api_tokens", sql`expires_at < ${now}`],
     ["confirmations", sql`expires_at < ${before(retention.confirmationsDays)}`],
+    ["group_orders", sql`status <> 'open' and closed_at < ${before(retention.confirmationsDays)}`],
     ["tool_calls", sql`created_at < ${before(retention.toolCallsDays)}`],
     ["users", sql`is_eval and created_at < ${before(retention.evalUsersDays)}`],
   ];
-  const deleted: Record<string, number> = {};
+  // Groups past their expiry hand the friends' dishes back before the old rows are deleted.
+  const deleted: Record<string, number> = { groups_closed: await closeExpiredGroups(now, retention.batchSize) };
   for (const [table, where] of jobs) {
     deleted[table] = 0;
     const name = sql.identifier(table);
