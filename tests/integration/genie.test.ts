@@ -6,6 +6,7 @@ import type { Alternatives } from "@/core/alternatives";
 import { GUARDRAIL_CODES, toolError, toolView } from "@/components/chat/parts";
 import { getConfig } from "@/server/config";
 import { genieTurn } from "@/server/agent/genie";
+import { genieInstructions } from "@/server/agent/policy";
 import { awaitsYesFor, pendingCancelFor } from "@/server/agent/state";
 import type { ResolvedModel } from "@/server/agent/models";
 import { swapCartDish } from "@/server/services/cart";
@@ -1088,8 +1089,8 @@ describe("Genie turn ends and the yes gate", () => {
     const old = await expectOk<{ confirmation_id: string }>(client, "preview_order");
     const { model } = scripted([
       callTool("get_menu", { restaurant_id: hot.restaurantId }),
-      callTool("update_cart_item", { dish_id: hot.id, quantity: 0 }),
       callTool("add_to_cart", { dish_id: mild.id }),
+      callTool("update_cart_item", { dish_id: hot.id, quantity: 0 }),
       callTool("preview_order", {}),
     ]);
     const { message } = await turn(userId, [user("paneer"), previewMessage(old), user("swap the paneer for something less spicy")], model);
@@ -1101,5 +1102,44 @@ describe("Genie turn ends and the yes gate", () => {
     expect(cart.total_inr).toBeLessThanOrEqual(300);
     expect(await expectError(client, "place_order", { confirmation_id: old.confirmation_id })).toMatchObject({ code: expect.stringMatching(/CART_CHANGED|CONFIRMATION_EXPIRED/) });
     await expectError(client, "track_order");
+  });
+
+  it.each(["no", "nahi"])("does not place on a bare %s to the preview, changes nothing, and gives the turn to the model", async (reply) => {
+    const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
+    const dish = await safeDish(100, 400);
+    await expectOk(client, "add_to_cart", { dish_id: dish.id });
+    const preview = await expectOk<{ items: unknown[] }>(client, "preview_order");
+    const { model, calls } = scripted([say("No problem, I have not ordered anything. What would you like instead?")]);
+    const { chunks } = await turn(userId, [user("something nice"), previewMessage(preview), user(reply)], model);
+    expect(calls).toHaveLength(1);
+    expect(chunks.some((c) => c.type === "tool-input-available" && c.toolName === "place_order")).toBe(false);
+    expect((await expectOk<{ items: unknown[] }>(client, "view_cart")).items).toEqual(preview.items);
+    expect(await expectError(client, "track_order")).toMatchObject({ code: "ORDER_NOT_FOUND" });
+  });
+
+  it("keeps the dish in the cart when the swap's new dish is refused, in the order the prompt asks for the two calls", async () => {
+    const cat = await getCatalogue();
+    const safe = (d: { vegType: string; allergens: string[] }) => d.vegType === "veg" && !d.allergens.includes("peanut");
+    const pair = [...cat.dishes.values()].flatMap((old) => {
+      const r = cat.restaurants.get(old.restaurantId)!;
+      const refused = (cat.dishesByRestaurant.get(r.id) ?? []).find((d) => !safe(d));
+      return r.city === "Bengaluru" && r.isOpen && safe(old) && old.priceInr <= 400 && refused ? [{ old, refused }] : [];
+    })[0]!;
+    const { userId, client } = await newUser({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    await expectOk(client, "add_to_cart", { dish_id: pair.old.id });
+    const old = await expectOk<{ confirmation_id: string; items: Array<{ dish_id: string }> }>(client, "preview_order");
+
+    // The model's calls follow rule 6, and it stops at a refusal as a model reading the error does.
+    const rule = genieInstructions(2000).split("\n").find((l) => l.startsWith("6."))!;
+    const swap = rule.slice(rule.indexOf("swap X"), rule.indexOf("After any cart change"));
+    const addFirst = swap.indexOf("add it") < swap.indexOf("remove X");
+    const add = callTool("add_to_cart", { dish_id: pair.refused.id });
+    const remove = callTool("update_cart_item", { dish_id: pair.old.id, quantity: 0 });
+    const { model } = scripted([callTool("get_menu", { restaurant_id: pair.old.restaurantId }), ...(addFirst ? [add] : [remove, add]), say("I can't swap in that dish for you.")]);
+    await turn(userId, [user("paneer"), previewMessage(old), user("swap it for the other one")], model);
+
+    const cart = await expectOk<{ items: Array<{ dish_id: string }> }>(client, "view_cart");
+    expect(cart.items.map((i) => i.dish_id)).toEqual([pair.old.id]);
+    expect(await expectOk<{ status: string }>(client, "place_order", { confirmation_id: old.confirmation_id })).toMatchObject({ status: "PLACED" });
   });
 });
