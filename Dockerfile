@@ -17,6 +17,10 @@ RUN pnpm build
 FROM base AS run
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
 COPY --from=build --chown=node:node /app /app
+# The dataset cache: /app itself stays root's, so the non-root user gets this one writable folder.
+RUN install -d -o node -g node /app/.data
 USER node
 EXPOSE 3000
-CMD ["pnpm", "start"]
+# Each start migrates the database, upserts the catalogue and fills missing H3 cells (all idempotent), then serves.
+# A failed setup stops the container instead of serving on an old schema.
+CMD ["sh", "-c", "pnpm -s db:setup && exec pnpm start"]
