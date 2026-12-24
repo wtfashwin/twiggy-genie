@@ -19,12 +19,6 @@ export async function POST(request: Request): Promise<Response> {
     if (principal.isEval && !evalRunnerAllowed(request)) {
       return json({ error: { code: "FORBIDDEN", message: "Test users can chat with Genie only through the eval runner." } }, 403);
     }
-    // Per-user and global caps keep LLM spend bounded.
-    const { chatUser, chatGlobal } = getConfig().rateLimits;
-    const limit = await hitRateLimit(`chat:${principal.userId}`, chatUser);
-    if (!limit.allowed) return rateLimited("Too many messages. Try again in a few minutes.", limit.retryAfterSeconds);
-    const global = await hitRateLimit("chat:global", chatGlobal);
-    if (!global.allowed) return rateLimited("Genie is busy right now. Try again in a few minutes.", global.retryAfterSeconds);
     const body = (await readJson(request)) as { messages?: UIMessage[]; model?: string } | null;
     if (!Array.isArray(body?.messages) || body.messages.length === 0) {
       return json({ error: { code: "INVALID_INPUT", message: "messages must be a non-empty array" } }, 400);
@@ -42,6 +36,12 @@ export async function POST(request: Request): Promise<Response> {
     if (longest > MAX_USER_MESSAGE_CHARS) {
       return json({ error: { code: "INVALID_INPUT", message: `A message can be at most ${MAX_USER_MESSAGE_CHARS} characters.` } }, 400);
     }
+    // Per-user and global caps keep LLM spend bounded. They count only requests that passed validation.
+    const { chatUser, chatGlobal } = getConfig().rateLimits;
+    const limit = await hitRateLimit(`chat:${principal.userId}`, chatUser);
+    if (!limit.allowed) return rateLimited("Too many messages. Try again in a few minutes.", limit.retryAfterSeconds);
+    const global = await hitRateLimit("chat:global", chatGlobal);
+    if (!global.allowed) return rateLimited("Genie is busy right now. Try again in a few minutes.", global.retryAfterSeconds);
     const modelId = body.model && allowedModelIds().includes(body.model) ? body.model : undefined;
     const stream = await genieTurn({ userId: principal.userId, messages, modelId, abortSignal: request.signal });
     return createUIMessageStreamResponse({ stream });

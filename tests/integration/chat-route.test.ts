@@ -6,6 +6,13 @@ const genieTurn = vi.hoisted(() => vi.fn(async () => new ReadableStream({ start:
 vi.mock("@/server/agent/genie", () => ({ genieTurn }));
 vi.mock("@/server/services/auth", () => ({ authenticateRequest: async () => ({ userId: "u1", isEval: false }) }));
 
+const hitRateLimit = vi.hoisted(() => vi.fn());
+vi.mock("@/server/services/telemetry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/server/services/telemetry")>();
+  hitRateLimit.mockImplementation(actual.hitRateLimit);
+  return { ...actual, hitRateLimit };
+});
+
 import { POST } from "@/app/api/chat/route";
 
 const message = (role: "user" | "assistant", text: string, id = "m") => ({ id, role, parts: [{ type: "text", text }] });
@@ -53,6 +60,15 @@ describe("POST /api/chat input limits", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: { code: "INVALID_INPUT" } });
     expect(genieTurn.mock.calls).toHaveLength(calls);
+  });
+
+  it("does not count a rejected request against the chat limits, and counts an accepted one", async () => {
+    const before = hitRateLimit.mock.calls.length;
+    expect((await post([message("user", "x".repeat(4001))])).status).toBe(400);
+    expect((await post([{ id: "m", role: "user", parts: [null] }])).status).toBe(400);
+    expect(hitRateLimit.mock.calls).toHaveLength(before);
+    expect((await post([message("user", "hi")])).status).toBe(200);
+    expect(hitRateLimit.mock.calls).toHaveLength(before + 2);
   });
 
   it("ignores a long message that is older than the newest 60", async () => {
