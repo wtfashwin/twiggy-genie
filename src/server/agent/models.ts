@@ -147,10 +147,21 @@ function perMinuteWait(error: unknown): number | undefined {
   return Math.max(1, Math.ceil(hintedWait(error) || NO_HINT_WAIT_SECONDS));
 }
 
-/** gpt-oss spends most of its tokens thinking and the free tier bills by the minute, so default it to low effort. */
+/**
+ * Default reasoning effort per model, unless the caller set one. gpt-oss spends most of its tokens thinking and Groq's free tier
+ * bills by the minute, so it gets low. A model on a local Ollama server thinks at laptop speed, which alone outlasts a turn, so it
+ * gets none; gpt-oss there keeps its own effort, as it cannot stop thinking.
+ */
+function defaultEffort(id: string): { key: string; effort: string } | undefined {
+  if (id.startsWith("groq:openai/gpt-oss")) return { key: "groq", effort: "low" };
+  if (id.startsWith("ollama:") && !id.includes("gpt-oss")) return { key: "ollama", effort: "none" };
+  return undefined;
+}
+
 function withReasoning(id: string, params: CallParams): CallParams {
-  if (!id.startsWith("groq:openai/gpt-oss") || params.providerOptions?.groq?.reasoningEffort !== undefined) return params;
-  return { ...params, providerOptions: { ...params.providerOptions, groq: { ...params.providerOptions?.groq, reasoningEffort: "low" } } };
+  const preset = defaultEffort(id);
+  if (!preset || params.providerOptions?.[preset.key]?.reasoningEffort !== undefined) return params;
+  return { ...params, providerOptions: { ...params.providerOptions, [preset.key]: { ...params.providerOptions?.[preset.key], reasoningEffort: preset.effort } } };
 }
 
 const MAX_RATE_LIMITS_PER_CALL = 8;

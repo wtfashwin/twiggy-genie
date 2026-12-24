@@ -1,4 +1,5 @@
 import { createGroq } from "@ai-sdk/groq";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { APICallError, generateText, simulateReadableStream, streamText } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -199,7 +200,7 @@ describe("per-model call options", () => {
   });
   const slot = (name: string) => ({ id: `groq:${name}`, provider: "groq", model: groq(name) }) as ResolvedModel;
 
-  it("sends reasoning_effort low to gpt-oss, none to qwen, and never max_tokens", async () => {
+  it("sends reasoning_effort low to gpt-oss, nothing to other Groq models, and never max_tokens", async () => {
     bodies.length = 0;
     await generateText({ model: chainModels([slot("openai/gpt-oss-20b")]).model, prompt: "hi" });
     await generateText({ model: chainModels([slot("qwen/qwen3.8-27b")]).model, prompt: "hi" });
@@ -212,6 +213,34 @@ describe("per-model call options", () => {
     bodies.length = 0;
     await generateText({ model: chainModels([slot("openai/gpt-oss-120b")]).model, prompt: "hi", providerOptions: { groq: { reasoningEffort: "high" } } });
     expect(bodies[0]).toMatchObject({ reasoning_effort: "high" });
+  });
+
+  const ollama = createOpenAICompatible({
+    name: "ollama",
+    baseURL: "http://localhost:11434/v1",
+    fetch: async (_url, init) => {
+      bodies.push(JSON.parse(String(init!.body)));
+      return new Response(
+        JSON.stringify({ id: "x", created: 1, model: "m", choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }),
+        { headers: { "content-type": "application/json" } },
+      );
+    },
+  });
+  const local = (name: string) => ({ id: `ollama:${name}`, provider: "ollama", model: ollama(name) }) as ResolvedModel;
+
+  it("turns thinking off for a local Ollama model unless the caller set an effort", async () => {
+    bodies.length = 0;
+    await generateText({ model: chainModels([local("qwen3:14b")]).model, prompt: "hi" });
+    await generateText({ model: chainModels([local("qwen3:14b")]).model, prompt: "hi", providerOptions: { ollama: { reasoningEffort: "medium" } } });
+    expect(bodies[0]).toMatchObject({ model: "qwen3:14b", reasoning_effort: "none" });
+    expect(bodies[1]).toMatchObject({ reasoning_effort: "medium" });
+  });
+
+  it("leaves gpt-oss on Ollama at its own effort, since it cannot stop thinking", async () => {
+    bodies.length = 0;
+    await generateText({ model: chainModels([local("gpt-oss:20b")]).model, prompt: "hi" });
+    await generateText({ model: chainModels([local("hf.co/unsloth/gpt-oss-20b-GGUF")]).model, prompt: "hi" });
+    for (const body of bodies) expect(body).not.toHaveProperty("reasoning_effort");
   });
 });
 
