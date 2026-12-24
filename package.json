@@ -31,6 +31,7 @@
     "@ai-sdk/groq": "^4.0.99",
     "@ai-sdk/mcp": "^2.0.119",
     "@ai-sdk/openai": "^4.0.141",
+    "@ai-sdk/openai-compatible": "^3.0.112",
     "@ai-sdk/react": "^4.0.211",
     "@electric-sql/pglite": "^0.6.3",
     "@modelcontextprotocol/server": "^2.6.0",

@@ -2,10 +2,10 @@ import { APICallError, wrapLanguageModel, type LanguageModel, type LanguageModel
 
 import { DomainError } from "@/server/errors";
 
-export const PROVIDERS = ["openrouter", "groq", "anthropic", "openai", "google"] as const;
-export type Provider = (typeof PROVIDERS)[number];
+const NATIVE_PROVIDERS = ["openrouter", "groq", "anthropic", "openai", "google"] as const;
+type NativeProvider = (typeof NATIVE_PROVIDERS)[number];
 
-const KEY_ENV: Record<Provider, string> = {
+const KEY_ENV: Record<NativeProvider, string> = {
   openrouter: "OPENROUTER_API_KEY",
   groq: "GROQ_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
@@ -14,13 +14,47 @@ const KEY_ENV: Record<Provider, string> = {
 };
 
 /** Used when MODEL_ID is unset: the first provider with a key wins. Override any of them with MODEL_ID. */
-const DEFAULT_MODEL: Record<Provider, string> = {
+const DEFAULT_MODEL: Record<NativeProvider, string> = {
   openrouter: "anthropic/claude-haiku-5.5",
   groq: "openai/gpt-oss-120b",
   anthropic: "claude-haiku-5-5",
   openai: "gpt-5-mini",
   google: "gemini-2.5-flash",
 };
+
+interface Endpoint {
+  /** Set to enable the provider. Without it the provider is enabled by its base URL variable. */
+  keyEnv?: string;
+  /** Read as the base URL when `baseUrl` is not fixed; setting it enables the provider. */
+  baseUrlEnv?: string;
+  baseUrl?: string;
+  /** Used when MODEL_ID is unset; a provider without one is only reached through an explicit id. */
+  model?: string;
+  /** The key is sent when set but never required (a local server). */
+  keyOptional?: boolean;
+}
+
+/** Providers that speak the OpenAI chat API with tool calling, all served by one client. Base URLs and models are from each provider's docs. */
+const COMPATIBLE: Record<string, Endpoint> = {
+  deepseek: { keyEnv: "DEEPSEEK_API_KEY", baseUrl: "https://api.deepseek.com", model: "deepseek-flash" },
+  mistral: { keyEnv: "MISTRAL_API_KEY", baseUrl: "https://api.mistral.ai/v1", model: "mistral-large-latest" },
+  xai: { keyEnv: "XAI_API_KEY", baseUrl: "https://api.grok.com/v1", model: "grok-4.7" },
+  cerebras: { keyEnv: "CEREBRAS_API_KEY", baseUrl: "https://api.cerebras.ai/v1", model: "qwen-3.8-27b" },
+  together: { keyEnv: "TOGETHER_API_KEY", baseUrl: "https://api.together.ai/v1", model: "deepseek-ai/DeepSeek-V4.1-Flash" },
+  fireworks: { keyEnv: "FIREWORKS_API_KEY", baseUrl: "https://api.fireworks.ai/inference/v1", model: "accounts/fireworks/models/kimi-k2-instruct-0905" },
+  ollama: { baseUrlEnv: "OLLAMA_BASE_URL", model: "qwen3:8b" },
+  custom: { keyEnv: "OPENAI_COMPATIBLE_API_KEY", baseUrlEnv: "OPENAI_COMPATIBLE_BASE_URL", keyOptional: true },
+};
+
+// The native providers come first, so adding a compatible one never changes which model is the default.
+export const PROVIDERS = [...NATIVE_PROVIDERS, ...Object.keys(COMPATIBLE)] as readonly string[];
+export type Provider = string;
+
+/** The variable that enables a provider: its key, or for a local or custom server its base URL. */
+function enablingEnv(provider: string): string {
+  const endpoint = COMPATIBLE[provider];
+  return endpoint ? (endpoint.baseUrlEnv ?? endpoint.keyEnv!) : KEY_ENV[provider as NativeProvider];
+}
 
 export interface ResolvedModel {
   /** "provider:model", e.g. "openrouter:anthropic/claude-haiku-5.5". */
@@ -35,15 +69,17 @@ export interface ResolvedModel {
   chain?: { served(): string; servedModels(): string[]; rejectedRequests(): number; exhaustedFor(): number | undefined; onWait(listener: (seconds: number) => void): () => void };
 }
 
+const defaultModel = (provider: string): string | undefined => COMPATIBLE[provider]?.model ?? DEFAULT_MODEL[provider as NativeProvider];
+
 export function defaultModelId(): string {
   if (process.env.MODEL_ID) return process.env.MODEL_ID;
-  const provider = PROVIDERS.find((p) => process.env[KEY_ENV[p]]);
+  const provider = PROVIDERS.find((p) => process.env[enablingEnv(p)] && defaultModel(p));
   if (!provider) {
     throw new DomainError("LLM_UNAVAILABLE", "Genie's language model is not configured on this server.", {
-      hint: `Set one of ${Object.values(KEY_ENV).join(", ")} (and optionally MODEL_ID=provider:model).`,
+      hint: `Set one of ${PROVIDERS.map(enablingEnv).join(", ")} (and optionally MODEL_ID=provider:model). A custom server needs MODEL_ID=custom:<model>.`,
     });
   }
-  return `${provider}:${DEFAULT_MODEL[provider]}`;
+  return `${provider}:${defaultModel(provider)}`;
 }
 
 /** Models a caller may pick per request (evals compare them). Always includes the default. */
@@ -285,14 +321,27 @@ export async function resolveChain(pinned?: string): Promise<ResolvedModel> {
   return chainModels(await Promise.all(ids.map((id) => resolveModel(id))));
 }
 
+const unavailable = (id: string, env: string) => new DomainError("LLM_UNAVAILABLE", `Genie's model ${id} is not available on this server.`, { hint: `Set ${env}.` });
+
+async function resolveCompatible(id: string, provider: string, name: string, endpoint: Endpoint): Promise<ResolvedModel> {
+  const baseURL = endpoint.baseUrl ?? process.env[endpoint.baseUrlEnv!];
+  if (!baseURL) throw unavailable(id, endpoint.baseUrlEnv!);
+  const apiKey = endpoint.keyEnv ? process.env[endpoint.keyEnv] : undefined;
+  if (!apiKey && endpoint.keyEnv && !endpoint.keyOptional) throw unavailable(id, endpoint.keyEnv);
+  const { createOpenAICompatible } = await import("@ai-sdk/openai-compatible");
+  return { id, provider, model: createOpenAICompatible({ name: provider, baseURL, apiKey })(name) };
+}
+
 export async function resolveModel(id: string = defaultModelId()): Promise<ResolvedModel> {
   const sep = id.indexOf(":");
-  const provider = id.slice(0, sep) as Provider;
+  const provider = id.slice(0, sep);
   const name = id.slice(sep + 1);
   if (sep < 1 || !PROVIDERS.includes(provider) || !name) throw new Error(`Model id must look like "provider:model", got "${id}"`);
-  const apiKey = process.env[KEY_ENV[provider]];
-  if (!apiKey) throw new DomainError("LLM_UNAVAILABLE", `Genie's model ${id} is not available on this server.`, { hint: `Set ${KEY_ENV[provider]}.` });
-  switch (provider) {
+  const endpoint = COMPATIBLE[provider];
+  if (endpoint) return resolveCompatible(id, provider, name, endpoint);
+  const apiKey = process.env[KEY_ENV[provider as NativeProvider]];
+  if (!apiKey) throw unavailable(id, KEY_ENV[provider as NativeProvider]);
+  switch (provider as NativeProvider) {
     case "openrouter": {
       const { createOpenRouter } = await import("@openrouter/ai-sdk-provider");
       // usage.include makes OpenRouter report the exact cost of each call (providerMetadata.openrouter.usage.cost).

@@ -59,6 +59,7 @@ describe("config", () => {
     expect(() => loadConfig({ GENIE_FALLBACK_MODELS: "groq:openai/gpt-oss-20b, groq:qwen/qwen3.8-27b" })).not.toThrow();
     expect(() => loadConfig({ GENIE_FALLBACK_MODELS: "groq:openai/gpt-oss-20b,gpt-oss" })).toThrow(/got "gpt-oss"[\s\S]*GENIE_FALLBACK_MODELS/);
     expect(() => loadConfig({ GENIE_FALLBACK_MODELS: "mystery:model" })).toThrow(/GENIE_FALLBACK_MODELS/);
+    expect(() => loadConfig({ MODEL_ID: "ollama:qwen3:8b", GENIE_ALLOWED_MODELS: "deepseek:deepseek-flash,custom:big-pickle" })).not.toThrow();
   });
 
   it.each([

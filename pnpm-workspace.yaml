@@ -2,3 +2,6 @@ allowBuilds:
   esbuild: true
   sharp: false
   unrs-resolver: false
+minimumReleaseAgeExclude:
+  - '@ai-sdk/openai-compatible@3.0.112'
+  - '@ai-sdk/provider-utils@5.0.99'
