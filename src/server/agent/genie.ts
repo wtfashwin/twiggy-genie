@@ -26,7 +26,7 @@ import { getProfileView, listOrders } from "@/server/services/orders";
 
 import { isAffirmation } from "./affirm";
 import { DAILY_LIMIT_FALLBACK_SECONDS, requestsLeft, resolveChain, type ResolvedModel } from "./models";
-import { CONTEXT_TAG, genieInstructions, MAX_CHAT_MESSAGES, turnContext } from "./policy";
+import { CONTEXT_TAG, defuseContextTag, genieInstructions, MAX_CHAT_MESSAGES, turnContext } from "./policy";
 import { compactTools, conversationText, selectModelTools } from "./diet";
 import { asksConfirmInText, awaitsYesFor, reconfirmAsked, CANCEL_PENDING, clarificationsUsed, lastUserText, loadPendingPreview, offeredChoices, pendingCancelFor, showsPlacedOrder, showsPreview, swapRequest, type PendingPreview } from "./state";
 
@@ -95,6 +95,8 @@ export interface GenieTurnOptions {
   /** Overrides GENIE_TURN_TIMEOUT_SECONDS; tests use it. */
   turnTimeoutMs?: number;
   onStats?: (stats: TurnStats) => void;
+  /** The site's address, for the join link start_group_order hands out. */
+  origin?: string;
 }
 
 const askUser = tool({
@@ -132,13 +134,13 @@ function cancelRequest(mcp: MCPClient, signal: AbortSignal) {
 }
 
 /** Genie talks to Twiggy through the same MCP tools as any client, served in-process for the session user. */
-async function connectMcp(userId: string): Promise<MCPClient> {
+async function connectMcp(userId: string, origin?: string): Promise<MCPClient> {
   return createMCPClient({
     name: "twiggy-genie",
     transport: {
       type: "http",
       url: "http://genie.internal/mcp",
-      fetch: async (input, init) => serveMcp(new Request(input, init), { userId, client: "genie" }),
+      fetch: async (input, init) => serveMcp(new Request(input, init), { userId, client: "genie", origin }),
     },
   });
 }
@@ -187,21 +189,20 @@ function reconfirmQuestion(error: ToolError, fallbackTotal: number): string {
   return `One more check before I place it: ${why.join(" and ") || `the total is ${total}`}. Do you still want to place this order? Reply yes to confirm.`;
 }
 
-/** Users cannot forge the server's context block: the tag is broken in every text they wrote. */
-const FORGED_TAG = new RegExp(`<(/?)${CONTEXT_TAG}`, "gi");
-const defuseContextTag = (text: string) => text.replace(FORGED_TAG, `<$1${CONTEXT_TAG}_user`);
-
 /** The preview_order result of a step, when that call succeeded. */
 function previewOf(step: { toolResults: ReadonlyArray<{ toolName: string; output: unknown }> }): CallResult | undefined {
   const hit = step.toolResults.find((r) => r.toolName === "preview_order" && !(r.output as CallResult).isError);
   return hit && (hit.output as CallResult);
 }
 
+/** Starting, joining or leaving a group changes who the cart belongs to, which voids a confirmation as an edit does. */
+const CART_CHANGING_TOOLS = new Set(["add_to_cart", "update_cart_item", "set_cart_constraints", "start_group_order", "join_group_order", "leave_group_order"]);
+
 /** True when the turn changed the cart's items or limits and no successful preview_order came after, so no preview on screen shows the cart as it now is. Changed limits void a confirmation too. */
 function cartChangedAfterPreview(steps: ReadonlyArray<{ toolResults: ReadonlyArray<{ toolName: string; output: unknown }> }>): boolean {
   const ok = steps.flatMap((s) => s.toolResults).filter((r) => !(r.output as CallResult).isError);
   const lastPreview = ok.findLastIndex((r) => r.toolName === "preview_order");
-  return ok.slice(lastPreview + 1).some((r) => r.toolName === "add_to_cart" || r.toolName === "update_cart_item" || r.toolName === "set_cart_constraints");
+  return ok.slice(lastPreview + 1).some((r) => CART_CHANGING_TOOLS.has(r.toolName));
 }
 
 /** The cancel_order result of a step: the question for the user, or why there is none. */
@@ -454,7 +455,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
   if (quotaWait !== undefined) {
     throw new DomainError("LLM_QUOTA_EXHAUSTED", "Genie's free model quota is used up for now.", { details: { retry_after_seconds: quotaWait } });
   }
-  const mcp = await connectMcp(opts.userId);
+  const mcp = await connectMcp(opts.userId, opts.origin);
 
   return createUIMessageStream({
     originalMessages: messages,
@@ -487,7 +488,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         // Every tool is compacted, so old tool results in the history shrink too; the model is offered only this turn's subset.
         const tools = { ...compactTools(modelTools), cancel_order: cancelRequest(mcp, signal), ask_user: askUser };
         const hasActiveOrder = latest !== undefined && latest.status !== "DELIVERED" && latest.status !== "CANCELLED";
-        const offered = selectModelTools(Object.keys(tools), { hasActiveOrder, text: conversationText(messages) });
+        const offered = selectModelTools(Object.keys(tools), { hasActiveOrder, hasGroup: cart.group !== undefined, text: conversationText(messages) });
         const context = turnContext({ profile, cart, pending, clarificationsUsed: asked, now: new Date(), highValueThresholdInr: rules.highValueThresholdInr });
         const modelMessages = await convertToModelMessages(historyForModel(messages), { tools, ignoreIncompleteToolCalls: true });
         // Only the newest user message carries the context; older turns stay byte-identical so the provider can cache them.

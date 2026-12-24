@@ -6,6 +6,7 @@ import { MAX_CHAT_MESSAGES, MAX_USER_MESSAGE_CHARS } from "@/server/agent/policy
 import { getConfig } from "@/server/config";
 import { errorResponse, json, rateLimited, readJson } from "@/server/http";
 import { evalRunnerAllowed } from "@/server/guard";
+import { originFromHeaders } from "@/server/public-site";
 import { authenticateRequest } from "@/server/services/auth";
 import { hitRateLimit } from "@/server/services/telemetry";
 
@@ -47,7 +48,7 @@ export async function POST(request: Request): Promise<Response> {
     const global = await hitRateLimit("chat:global", chatGlobal);
     if (!global.allowed) return rateLimited("Genie is busy right now. Try again in a few minutes.", global.retryAfterSeconds);
     const modelId = body.model;
-    const stream = await genieTurn({ userId: principal.userId, messages, modelId, abortSignal: request.signal });
+    const stream = await genieTurn({ userId: principal.userId, messages, modelId, abortSignal: request.signal, origin: originFromHeaders(request.headers, request.url) });
     return createUIMessageStreamResponse({ stream });
   } catch (error) {
     return errorResponse(error);
