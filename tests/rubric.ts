@@ -164,7 +164,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
           "isAffirmation",
         ],
       },
-      { id: "agent-2", claim: "At most one clarifying question per task", tests: ["Genie agent > allows one clarifying question per task, then removes ask_user"] },
+      { id: "agent-2", claim: "At most one clarifying question per task", tests: ["Genie agent > allows one clarifying question per task, then removes ask_user", "Genie agent > counts a question asked in the reply text as the one question, then removes ask_user"] },
       {
         id: "agent-3",
         claim: "Asks again above ₹2,000 or over budget, and places only on the second yes",

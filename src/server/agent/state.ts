@@ -2,6 +2,7 @@ import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import type { UIMessage } from "ai";
 
 import { AlternativesSchema, type Alternatives } from "@/core/alternatives";
+import { endsWithQuestion } from "@/core/question";
 import { getDb } from "@/server/db/client";
 import { carts, confirmations } from "@/server/db/schema";
 
@@ -120,9 +121,22 @@ const ANSWERED_BY_PART = ["preview_order", "place_order", "cancel_order", "ask_u
  */
 export function asksConfirmInText(messages: readonly UIMessage[]): boolean {
   const last = previewOnScreen(messages);
-  if (!last || toolParts(last).some((p) => ANSWERED_BY_PART.includes(p.toolName))) return false;
-  const text = (last.parts as Array<{ type: string; text?: string }>).map((p) => (p.type === "text" ? (p.text ?? "") : "")).join(" ");
+  return last !== undefined && !toolParts(last).some((p) => ANSWERED_BY_PART.includes(p.toolName)) && confirmsInText(last);
+}
+
+/** The words that ask the user to confirm or place an order. */
+function confirmsInText(message: UIMessage): boolean {
+  const text = (message.parts as Array<{ type: string; text?: string }>).map((p) => (p.type === "text" ? (p.text ?? "") : "")).join(" ");
   return /\b(confirm|reply yes|say yes|place (it|the order|this order))\b/i.test(text);
+}
+
+/**
+ * True when the message asks the user a clarifying question in plain text: it ends on a question, and holds none of the parts
+ * above and no request to confirm, which have their own gate. The question then uses up the one Genie may ask.
+ */
+export function askedInText(message: UIMessage): boolean {
+  const end = message.parts.at(-1) as { type: string; text?: string } | undefined;
+  return end?.type === "text" && !toolParts(message).some((p) => ANSWERED_BY_PART.includes(p.toolName)) && !confirmsInText(message) && endsWithQuestion(end.text ?? "");
 }
 
 /** True when the message on screen is the app's "Order placed" reply, so a "yes" after it has nothing left to answer. */
@@ -157,7 +171,7 @@ export function pendingCancelFor(messages: readonly UIMessage[]): string | undef
   return typeof id === "string" ? id : undefined;
 }
 
-/** Clarifying questions asked since the last placed or cancelled order. Genie gets one per task. */
+/** Clarifying questions asked, by ask_user or in plain text, since the last placed or cancelled order. Genie gets one per task. */
 export function clarificationsUsed(messages: readonly UIMessage[]): number {
   let count = 0;
   for (const m of messages) {
@@ -167,6 +181,7 @@ export function clarificationsUsed(messages: readonly UIMessage[]): number {
       if ((p.toolName === "place_order" && status === "PLACED") || (p.toolName === "cancel_order" && status === "CANCELLED")) count = 0;
       if (p.toolName === "ask_user") count += 1;
     }
+    if (askedInText(m)) count += 1;
   }
   return count;
 }

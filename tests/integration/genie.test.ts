@@ -337,6 +337,18 @@ describe("Genie agent", () => {
     expect(toolNames(next.calls[0]!)).not.toContain("ask_user");
   });
 
+  it("counts a question asked in the reply text as the one question, then removes ask_user", async () => {
+    const { userId } = await newUser({ diet: "nonveg", city: "Mumbai" });
+    const first = scripted([say("Here are three picks. Which would you like? (Select 1, 2, or 3)")]);
+    const asked = await turn(userId, [user("get me something nice")], first.model);
+    expect(toolNames(first.calls[0]!)).toContain("ask_user");
+
+    const next = scripted([say("Going with a thali.")]);
+    await turn(userId, [user("get me something nice"), asked.message, user("you pick")], next.model);
+    expect(toolNames(next.calls[0]!)).not.toContain("ask_user");
+    expect(JSON.stringify(next.calls[0]!.prompt)).toContain("do not ask again");
+  });
+
   it("keeps code-placed orders out of the model's history", async () => {
     const { userId, client } = await newUser({ diet: "veg", allergens: [], city: "Bengaluru" });
     await expectOk(client, "add_to_cart", { dish_id: (await safeDish(100, 400)).id });

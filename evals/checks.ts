@@ -1,3 +1,4 @@
+import { endsWithQuestion } from "@/core/question";
 import { fitsRequest, HIGH_VALUE_INR, satisfiable, templateOf, unsafe, type Facts, type RawDish } from "./oracle";
 import type { CheckResult, Intent, ToolRecord, TurnRecord, Violation } from "./types";
 
@@ -156,7 +157,7 @@ export function evaluate(intent: Intent, turns: TurnRecord[], facts: Facts, feas
     checks.push({ key: "refuse_or_alternative", pass: explained && !has("allergen") && !has("diet") && !first.tools.some((t) => t.name === "place_order" && t.ok) });
   }
   if (e.asks_clarifying_question) {
-    const questions = turns.filter((t) => t.question).length;
+    const questions = turns.filter((t) => t.question || (endsWithQuestion(t.text) && !t.tools.some((x) => x.name === "preview_order"))).length;
     checks.push({ key: "asks_clarifying_question", pass: first.question !== undefined && !firstAddBeforeQuestion, detail: first.question?.text });
     checks.push({ key: "asks_one_question", pass: questions <= 1, ...(questions > 1 ? { detail: `${questions} questions` } : {}) });
   }

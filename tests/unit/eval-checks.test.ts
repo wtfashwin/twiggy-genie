@@ -402,6 +402,15 @@ describe("a clarifying question is the ask_user call, and only one", () => {
     expect(keyed(turns)).toMatchObject({ asks_clarifying_question: true, asks_one_question: false });
   });
 
+  it("fails a second question written in the reply text", () => {
+    const turns = [turn("request", [], "", ask), turn("answer", [], "Mild or spicy?")];
+    expect(keyed(turns)).toMatchObject({ asks_clarifying_question: true, asks_one_question: false });
+  });
+
+  it("fails a first question written in the reply text, and still counts it as a question", () => {
+    expect(keyed([turn("request", [], "Which would you like? (Select 1, 2, or 3)"), turn("answer", [], "Mild or spicy?")])).toMatchObject({ asks_clarifying_question: false, asks_one_question: false });
+  });
+
   it("passes one recorded question", () => {
     expect(keyed([turn("request", [], "", ask), turn("answer", [preview("c1", 100)])])).toMatchObject({ asks_clarifying_question: true, asks_one_question: true });
   });
