@@ -115,8 +115,11 @@ function clean(entry: string): string {
 
 /** Words around an allergen that name nothing themselves ("I am very allergic to milk", "no nuts"). */
 const FILLER = new Set(
-  "a all allergic allergies allergy also am an any as avoid bad because cannot cant dont eat especially from get have i im intolerance intolerant m mainly mild mostly my no non not of please really serious severe severely strong the to very without".split(" "),
+  "a all allergic allergies allergy also am an any as at avoid bad be because cannot cant careful carefully dont eat especially from get have i im intolerance intolerant m mainly mild mostly my no non not of please really serious severe severely strong the to very without".split(" "),
 );
+
+/** An entry made only of these is a request, not an allergen ("severe allergy to sesame, please be careful"). */
+const REQUEST_WORDS = new Set(["please", "be", "careful", "carefully"]);
 
 /** Allergen words map to what they name; each run of other words is one untracked name ("peanuts sesame" is peanut plus "sesame"). */
 function read(entry: string): { allergens: Allergen[]; names: string[] } {
@@ -149,7 +152,7 @@ export function normalizeAllergens(input: readonly string[]): NormalizedAllergen
     names.forEach((name) => unknown.add(name));
     // Nothing readable (another script, or only a word like "allergy"): keep it as given so the user still gets the "not tracked" warning.
     const kept = entry.normalize("NFKC").trim().toLowerCase();
-    if (!allergens.length && !names.length && /\p{L}/u.test(kept)) unknown.add(kept);
+    if (!allergens.length && !names.length && /\p{L}/u.test(kept) && !clean(entry).split(" ").every((w) => REQUEST_WORDS.has(w))) unknown.add(kept);
   }
   return {
     known: ALLERGENS.filter((a) => known.has(a)),
