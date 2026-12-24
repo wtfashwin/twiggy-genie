@@ -9,6 +9,20 @@ export type Diet = (typeof DIETS)[number];
 export const VEG_TYPES = ["veg", "egg", "nonveg"] as const;
 export type VegType = (typeof VEG_TYPES)[number];
 
+/** A group order is open while friends can join and add, then closed (host ended it, or it expired) or placed. */
+export const GROUP_STATUSES = ["open", "closed", "placed"] as const;
+export type GroupStatus = (typeof GROUP_STATUSES)[number];
+
+export const GROUP_ROLES = ["host", "member"] as const;
+export type GroupRole = (typeof GROUP_ROLES)[number];
+
+export const GROUP_CLOSED_REASONS = ["host_closed", "expired", "placed"] as const;
+export type GroupClosedReason = (typeof GROUP_CLOSED_REASONS)[number];
+
+/** Members in one group, the host included. Equals the group_orders_max_members_chk literals. */
+export const GROUP_MEMBERS_MIN = 2;
+export const GROUP_MEMBERS_MAX = 10;
+
 export const CUISINES = [
   "Biryani",
   "Chinese",

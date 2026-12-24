@@ -14,6 +14,11 @@ export function newApiToken(): string {
   return `twg_${randomBytes(32).toString("base64url")}`;
 }
 
+/** The secret in a group order link: 256 random bits. Only its hash is stored. */
+export function newGroupToken(): string {
+  return `grp_${randomBytes(32).toString("base64url")}`;
+}
+
 export function sha256Hex(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }

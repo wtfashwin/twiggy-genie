@@ -57,6 +57,13 @@
       "when": 1797960686180,
       "tag": "0007_money_quantity_password_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798132802647,
+      "tag": "0008_group_orders",
+      "breakpoints": true
     }
   ]
 }

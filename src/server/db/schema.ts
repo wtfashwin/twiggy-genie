@@ -13,9 +13,10 @@ import {
   real,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
-import { ADDRESS_LINE_MAX, ALLERGENS, CITIES, CUISINES, DIETS, MAX_BUDGET_INR, VEG_TYPES, type Allergen, type Diet } from "../../core/constants";
+import { ADDRESS_LINE_MAX, ALLERGENS, CITIES, CUISINES, DIETS, GROUP_CLOSED_REASONS, GROUP_MEMBERS_MAX, GROUP_MEMBERS_MIN, GROUP_ROLES, GROUP_STATUSES, MAX_BUDGET_INR, VEG_TYPES, type Allergen, type Diet } from "../../core/constants";
 import type { EtaBreakdown } from "../../core/eta";
 import type { Schedule } from "../../core/simulator";
 
@@ -209,6 +210,69 @@ export const cartItems = pgTable(
     addedAt: ts("added_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.dishId] }), check("cart_items_qty_chk", sql`${t.qty} > 0`)],
+);
+
+/** A group order's own state. The cart being filled is the host's normal cart; members and who added what live in the two tables below. */
+export const groupOrders = pgTable(
+  "group_orders",
+  {
+    id: text("id").primaryKey(),
+    hostId: text("host_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** SHA-256 of the raw link token. Null once the link is revoked: nobody can join, members stay. */
+    tokenHash: text("token_hash").unique(),
+    status: text("status").notNull().default("open"),
+    maxMembers: integer("max_members").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    closedAt: ts("closed_at"),
+    closedReason: text("closed_reason"),
+  },
+  (t) => [
+    // A host runs one open group at a time.
+    uniqueIndex("group_orders_one_open_per_host_idx").on(t.hostId).where(sql`${t.status} = 'open'`),
+    index("group_orders_open_expiry_idx").on(t.expiresAt).where(sql`${t.status} = 'open'`),
+    index("group_orders_closed_idx").on(t.closedAt).where(sql`${t.status} <> 'open'`),
+    check("group_orders_status_chk", sql`${t.status} in (${literals(GROUP_STATUSES)})`),
+    check("group_orders_closed_reason_chk", sql`${t.closedReason} is null or ${t.closedReason} in (${literals(GROUP_CLOSED_REASONS)})`),
+    check("group_orders_max_members_chk", sql`${t.maxMembers} between ${sql.raw(String(GROUP_MEMBERS_MIN))} and ${sql.raw(String(GROUP_MEMBERS_MAX))}`),
+  ],
+);
+
+/** The user id is the key: a person is in at most one active group, host included. Rows go when the group ends or the member leaves. */
+export const groupMembers = pgTable(
+  "group_members",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groupOrders.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    joinedAt: ts("joined_at").notNull().defaultNow(),
+  },
+  (t) => [index("group_members_group_idx").on(t.groupId), check("group_members_role_chk", sql`${t.role} in (${literals(GROUP_ROLES)})`)],
+);
+
+/** Who added how many of a dish. For an open group, cart_items.qty of the host's cart is the sum of these rows per dish. */
+export const groupContributions = pgTable(
+  "group_contributions",
+  {
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groupOrders.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    dishId: text("dish_id")
+      .notNull()
+      .references(() => dishes.id),
+    qty: integer("qty").notNull(),
+    addedAt: ts("added_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.userId, t.dishId] }), check("group_contributions_qty_chk", sql`${t.qty} > 0`)],
 );
 
 export interface OrderLine {

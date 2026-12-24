@@ -1,6 +1,7 @@
 import * as z from "zod";
 
 import { isModelId } from "@/server/agent/models";
+import { GROUP_MEMBERS_MAX, GROUP_MEMBERS_MIN } from "@/core/constants";
 import { DEFAULT_RULES, type Rules } from "@/core/rules";
 
 /**
@@ -147,6 +148,12 @@ const EnvSchema = z.object({
   // Live order tracking (server-sent events). The stream must end before the route's 60 s limit.
   TRACKING_RECHECK_SECONDS: num(5, 1, 60),
   TRACKING_STREAM_SECONDS: int(50, 5, 55),
+  // Group orders: how long a link works, how many people fit, and limits on joining and sharing.
+  GROUP_LINK_TTL_MINUTES: int(120, 1, 1_440),
+  GROUP_MAX_MEMBERS: int(6, GROUP_MEMBERS_MIN, GROUP_MEMBERS_MAX),
+  RATE_LIMIT_GROUP_JOIN_USER: rate("20/10m"),
+  RATE_LIMIT_GROUP_JOIN_IP: rate("60/10m"),
+  RATE_LIMIT_GROUP_WRITE_USER: rate("20/10m"),
   // Telemetry and retention.
   TOOL_LOG_SAMPLE_RATE: num(1, 0, 1),
   RETENTION_TOOL_CALLS_DAYS: int(30, 1, 3_650),
@@ -201,7 +208,11 @@ export interface Config {
     signupEmail: RateLimit;
     passwordChangeUser: RateLimit;
     logoutAllUser: RateLimit;
+    groupJoinUser: RateLimit;
+    groupJoinIp: RateLimit;
+    groupWriteUser: RateLimit;
   };
+  group: { linkTtlMinutes: number; maxMembers: number };
   emailDns: { timeoutMs: number; cacheTtlMs: number; cacheMax: number };
   location: { cellRes: number; podRes: number };
   /** `url` is undefined when place search is switched off. */
@@ -260,7 +271,11 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       signupEmail: e.RATE_LIMIT_SIGNUP_EMAIL,
       passwordChangeUser: e.RATE_LIMIT_PASSWORD_CHANGE_USER,
       logoutAllUser: e.RATE_LIMIT_LOGOUT_ALL_USER,
+      groupJoinUser: e.RATE_LIMIT_GROUP_JOIN_USER,
+      groupJoinIp: e.RATE_LIMIT_GROUP_JOIN_IP,
+      groupWriteUser: e.RATE_LIMIT_GROUP_WRITE_USER,
     },
+    group: { linkTtlMinutes: e.GROUP_LINK_TTL_MINUTES, maxMembers: e.GROUP_MAX_MEMBERS },
     emailDns: { timeoutMs: e.EMAIL_DNS_TIMEOUT_MS, cacheTtlMs: e.EMAIL_DNS_CACHE_TTL_S * 1_000, cacheMax: e.EMAIL_DNS_CACHE_MAX },
     location: { cellRes: e.H3_CELL_RES, podRes: e.H3_POD_RES },
     geocoder: {
