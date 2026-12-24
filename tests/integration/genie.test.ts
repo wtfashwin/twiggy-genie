@@ -472,6 +472,55 @@ describe("Genie clarification count", () => {
   });
 });
 
+describe("Genie on any provider", () => {
+  const reply = (n: number): UIMessage => ({ id: `a-${n}`, role: "assistant", parts: [{ type: "text", text: `reply ${n}` }] });
+
+  it("starts the model's history on a user message when the cut lands on a reply", async () => {
+    const { userId } = await newUser({ diet: "veg", city: "Bengaluru" });
+    const max = getConfig().genie.maxHistoryMessages;
+    const list: UIMessage[] = [];
+    for (let i = 0; list.length < max + 1; i++) list.push(user(`ask ${i}`), reply(i));
+    list.push(user("latest"));
+    const { model, calls } = scripted([say("ok")]);
+    await turn(userId, list, model);
+    const roles = calls[0]!.prompt.filter((m) => m.role !== "system").map((m) => m.role);
+    expect(roles[0]).toBe("user");
+    expect(userTexts(calls[0]!).at(-1)![1]).toBe("latest");
+  });
+
+  it("writes a reply when the model ends a turn that used tools with no text", async () => {
+    const { userId } = await newUser({ diet: "veg", city: "Bengaluru" });
+    const quiet: StreamPart[] = [{ type: "finish", finishReason: { unified: "stop", raw: undefined }, usage }];
+    const { model } = scripted([callTool("search_restaurants", {}), quiet]);
+    const { text } = await turn(userId, [user("find food")], model);
+    expect(text).toContain("I didn't manage to write a reply");
+  });
+
+  it("writes a reply when the provider filters the content", async () => {
+    const { userId } = await newUser({ diet: "veg", city: "Bengaluru" });
+    const { model } = scripted([[{ type: "finish", finishReason: { unified: "content-filter", raw: undefined }, usage }]]);
+    const { text } = await turn(userId, [user("hi")], model);
+    expect(text).toContain("I didn't manage to write a reply");
+  });
+
+  it("adds nothing when an earlier step already wrote the reply", async () => {
+    const { userId } = await newUser({ diet: "veg", city: "Bengaluru" });
+    const quiet: StreamPart[] = [{ type: "finish", finishReason: { unified: "stop", raw: undefined }, usage }];
+    const { model } = scripted([[...say("Looking for spicy dishes now.").slice(0, 3), ...callTool("search_restaurants", {})], quiet]);
+    const { text } = await turn(userId, [user("find food")], model);
+    expect(text).toContain("Looking for spicy dishes now.");
+    expect(text).not.toContain("I didn't manage to write a reply");
+  });
+
+  it("adds nothing after a model error the user already sees", async () => {
+    const { userId } = await newUser({ diet: "veg", city: "Bengaluru" });
+    const { model } = scripted([[{ type: "error", error: new Error("upstream failed") }]]);
+    const { text, chunks } = await turn(userId, [user("hi")], model);
+    expect(chunks.some((c) => c.type === "error")).toBe(true);
+    expect(text).not.toContain("I didn't manage to write a reply");
+  });
+});
+
 const systemText = (options: CallOptions) => options.prompt.filter((m) => m.role === "system").map((m) => String(m.content)).join("\n");
 const userTexts = (options: CallOptions) =>
   options.prompt.filter((m) => m.role === "user").map((m) => (m.content as Array<{ type: string; text: string }>).map((p) => p.text));

@@ -420,6 +420,7 @@ const ALREADY_PLACED = "That order is already placed. Ask me for its status, or 
 const STALE_YES = "Nothing is waiting to be placed. Your cart changed or the summary ran out, so ask Genie for a new summary.";
 const CUT_SHORT = "I stopped before finishing: this request took more steps than I can take in one turn. Tell me what you'd like to change, or ask again with a smaller request.";
 const CUT_SHORT_WITH_SUMMARY = "I stopped before finishing: this request took more steps than I can take in one turn. Check the summary above, then reply yes to place it, or tell me what to change.";
+const NO_REPLY = "I didn't manage to write a reply to that. Try again, or say it another way.";
 const TOO_SLOW = "Genie took too long to answer. Check your cart and orders before trying again.";
 const untrackedCaution = (names: readonly string[]) =>
   `Twiggy's data does not track ${names.join(", ")}: check each dish for ${names.length > 1 ? "them" : "it"} before you reply yes.`;
@@ -430,7 +431,9 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
   const deadline = AbortSignal.timeout(opts.turnTimeoutMs ?? genie.turnTimeoutMs);
   const signal = opts.abortSignal ? AbortSignal.any([opts.abortSignal, deadline]) : deadline;
   const history = opts.messages.slice(-MAX_CHAT_MESSAGES);
-  const messages = history.slice(-genie.maxHistoryMessages);
+  const cut = history.slice(-genie.maxHistoryMessages);
+  // Some providers refuse a history that opens on a reply, and the cut can land on one.
+  const messages = cut.slice(Math.max(0, cut.findIndex((m) => m.role === "user")));
   const pending = await loadPendingPreview(opts.userId);
   const yes = isAffirmation(lastUserText(messages));
   // A tap on "Pick this instead" is not a yes; with no preview on screen it goes to the model like any message.
@@ -526,12 +529,14 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
           },
         }).getReader();
         let exhaustedFor: number | undefined;
+        let errorShown = false;
         for (let r = await reader.read(); !r.done; r = await reader.read()) {
           // A quota error becomes one clear reply below, not an error part.
           if (r.value.type === "error" && quotaError) {
             exhaustedFor = model.chain?.exhaustedFor() ?? DAILY_LIMIT_FALLBACK_SECONDS;
             continue;
           }
+          if (r.value.type === "error") errorShown = true;
           writer.write(r.value);
         }
         if (exhaustedFor !== undefined) {
@@ -578,6 +583,12 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         }
         if (cutShort && !previewFailed) writeText(writer, preview ? CUT_SHORT_WITH_SUMMARY : CUT_SHORT);
         const cancel = cancelOf(steps.at(-1)!);
+        // Not every provider ends a turn with words (a stop with no text, a content filter): the user still gets a reply.
+        // Words from an earlier step, or the error the user already sees, are that reply.
+        const silent =
+          !cutShort && !preview && !cancel && !previewFailed && !errorShown && finishReason !== "error" &&
+          !steps.some((s) => s.text.trim()) && !lastStep.toolCalls.some((c) => c.toolName === "ask_user");
+        if (silent) writeText(writer, NO_REPLY);
         if (cancel) writeText(writer, String(cancel.structuredContent?.message_for_user ?? errorOf(cancel).message ?? "I couldn't find that order."));
         const costs = steps.map((s) => (s.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined)?.usage?.cost);
         const known = costs.filter((c): c is number => typeof c === "number");
@@ -589,7 +600,7 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
         };
         opts.onStats?.(stats);
         writer.write({ type: "message-metadata", messageMetadata: metadataOf(stats) });
-        writer.write({ type: "finish", finishReason: preview || cancel || previewFailed || cutShort ? "stop" : finishReason });
+        writer.write({ type: "finish", finishReason: preview || cancel || previewFailed || cutShort || silent ? "stop" : finishReason });
       } finally {
         stopWaitStatus?.();
         await mcp.close();
