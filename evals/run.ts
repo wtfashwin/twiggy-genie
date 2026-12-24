@@ -4,11 +4,15 @@
  *   pnpm eval [--suite intents|scenarios] [--agent genie|bare] [--model provider:model]
  *             [--intents all|1-10|1,4,7] [--trials 1] [--concurrency 1|3] [--max-turns 5]
  *             [--base-url http://localhost:3100] [--readme]
- *             [--min-requests-left 8] [--resume evals/results/<run>.jsonl]
+ *             [--min-requests-left 8] [--max-requests N] [--resume evals/results/<run>.jsonl]
  *
  * --concurrency defaults to 1 for groq: models (8K tokens a minute fits about 2 requests a minute) and 3 otherwise.
  * When the model quota runs out, or fewer than --min-requests-left requests remain today, no new task starts,
  * running tasks finish, the summary is written, the resume command is printed and the exit code is 3.
+ * --max-requests N does the same after N model requests in this run, for providers that report no requests left.
+ * Requests left come only from x-ratelimit-remaining-requests; a provider that sends only a daily header
+ * (x-ratelimit-remaining-requests-day) is not read yet, so use --max-requests with it.
+ * A run stops, with its summary, when a model other than --model serves a turn. A model the server does not allow is a fatal error.
  * A fatal error also stops new tasks; the summary of the tasks that finished is always written, with the stop reason.
  * Errored tasks count as failures in the success rate. A task with no checks is an oracle error, never a pass.
  * --resume appends to that file, re-runs only errored or missing tasks, and needs the same suite, agent,
@@ -31,7 +35,7 @@ import { evaluate } from "./checks";
 import { bareSession, genieSession, HttpError, mintToken } from "./drivers";
 import { Facts, orderFeasible } from "./oracle";
 import { markdown, summarize, updateReadme, type Pricing, type RunMeta } from "./report";
-import { checkResume, defaultConcurrency, EXIT_QUOTA, latestRecords, pendingJobs, isQuota, QUOTA, readJsonl, resumeCommand, stopReason, writesReadme, type RunIdentity } from "./resume";
+import { budgetReason, checkResume, defaultConcurrency, EXIT_QUOTA, latestRecords, pendingJobs, isQuota, QUOTA, readJsonl, requestsMade, resumeCommand, stopReason, wrongModel, writesReadme, type RunIdentity } from "./resume";
 import { buildScenarios, readState, scenarioChecks, scriptedText, type Scenario } from "./scenarios";
 import { nextUserMessage } from "./simulator";
 import type { Intent, Session, TaskRecord, TurnRecord } from "./types";
@@ -50,6 +54,7 @@ const { values: args } = parseArgs({
     "base-url": { type: "string", default: process.env.TWIGGY_URL ?? "http://localhost:3000" },
     readme: { type: "boolean", default: false },
     "min-requests-left": { type: "string", default: "8" },
+    "max-requests": { type: "string" },
     resume: { type: "string" },
   },
 });
@@ -75,7 +80,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Setup problems (no LLM key, no eval key, bad token) fail every task the same way, so they stop the run. */
 
-const fatal = (error: unknown) => error instanceof HttpError && ["LLM_UNAVAILABLE", "FORBIDDEN", "UNAUTHORIZED"].includes(error.code ?? "");
+const fatal = (error: unknown) => error instanceof HttpError && ["LLM_UNAVAILABLE", "FORBIDDEN", "UNAUTHORIZED", "MODEL_NOT_ALLOWED"].includes(error.code ?? "");
 
 /** Retries rate limits and transient server errors. */
 async function retrying<T>(fn: () => Promise<T>): Promise<T> {
@@ -171,6 +176,9 @@ async function main() {
   console.log(`Running ${jobs.length} of ${allJobs.length} tasks (${agent}, ${modelLabel}) against ${base}`);
 
   const minLeft = Number(args["min-requests-left"]);
+  const maxRequests = args["max-requests"] === undefined ? undefined : Number(args["max-requests"]);
+  if (maxRequests !== undefined && !(Number.isInteger(maxRequests) && maxRequests > 0)) throw new Error(`--max-requests must be a whole number above 0, got "${args["max-requests"]}"`);
+  let requests = 0;
   const concurrency = args.concurrency ? Number(args.concurrency) : defaultConcurrency(model);
   const tasks = [...history];
   let stopped: string | undefined;
@@ -181,7 +189,8 @@ async function main() {
       const job = jobs[cursor++]!;
       const task = await runTask(job.intent, job.trial, facts, scenarios.find((s) => s.intent.id === job.intent.id));
       tasks.push(task);
-      stopped ??= stopReason(task, minLeft);
+      requests += requestsMade(task);
+      stopped ??= stopReason(task, minLeft) ?? budgetReason(requests, maxRequests) ?? wrongModel(task, model);
       appendFileSync(`${stem}.jsonl`, `${JSON.stringify(task)}\n`);
       const mark = task.error ? "ERR " : task.success ? "PASS" : "FAIL";
       const why =
@@ -201,7 +210,8 @@ async function main() {
   );
   const latest = latestRecords(tasks);
 
-  const priced = model ?? latest.flatMap((t) => t.turns).find((t) => t.modelId)?.modelId;
+  // Priced by the model that served the turns, which wrongModel stops a run from letting differ from --model.
+  const priced = latest.flatMap((t) => t.turns).find((t) => t.path !== "gate" && t.modelId)?.modelId ?? model;
   const pricing = priced ? pricingTable.models[priced] : undefined;
   const summary = summarize(pricing ? { ...meta, pricing } : meta, latest, stopped);
   const md = markdown(summary, latest);
@@ -218,6 +228,7 @@ async function main() {
 main().catch((error) => {
   const hint: Record<string, string> = {
     LLM_UNAVAILABLE: "Set a model key (for example OPENROUTER_API_KEY) on the server.",
+    MODEL_NOT_ALLOWED: "Add the model to GENIE_ALLOWED_MODELS on the server, or pick an allowed one.",
     FORBIDDEN: "Put the server's EVAL_RUNNER_KEY in .env.local for the runner.",
   };
   console.error(fatal(error) ? `Stopped: ${(error as HttpError).body}\n${hint[(error as HttpError).code!] ?? ""}`.trim() : error);

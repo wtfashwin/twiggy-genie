@@ -118,6 +118,7 @@ export function genieSession(base: string, token: string, opts: { model?: string
         ...(meta?.path ? { path: meta.path } : {}),
         ...(meta?.modelId ? { modelId: meta.modelId } : {}),
         ...(meta?.modelsUsed ? { modelsUsed: meta.modelsUsed } : {}),
+        ...(meta?.steps ? { steps: meta.steps } : {}),
         ...(meta?.rejectedRequests ? { rejectedRequests: meta.rejectedRequests } : {}),
         ...(meta?.requestsLeft !== undefined ? { requestsLeft: meta.requestsLeft } : {}),
         ...(meta?.errorCode ? { errorCode: meta.errorCode } : {}),
@@ -195,6 +196,7 @@ export async function bareSession(base: string, token: string, modelId: string):
         ...(result.totalUsage.outputTokens !== undefined ? { outputTokens: result.totalUsage.outputTokens } : {}),
         ...(result.totalUsage.inputTokenDetails.cacheReadTokens !== undefined ? { cachedInputTokens: result.totalUsage.inputTokenDetails.cacheReadTokens } : {}),
         modelId,
+        steps: result.steps.length,
         ...(costs.length > 0 ? { costUsd: costs.reduce((a, b) => a + b, 0) } : {}),
       };
     },

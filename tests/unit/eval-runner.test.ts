@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { genieSession } from "../../evals/drivers";
 import { markdown, quantile, servedBy, summarize, turnCostUsd, type Pricing, type RunMeta } from "../../evals/report";
-import { checkResume, defaultConcurrency, isQuota, latestRecords, readJsonl, pendingJobs, QUOTA, resumeCommand, stopReason, writesReadme, type RunIdentity } from "../../evals/resume";
+import { checkResume, defaultConcurrency, isQuota, latestRecords, readJsonl, pendingJobs, QUOTA, resumeCommand, stopReason, writesReadme, requestsMade, budgetReason, wrongModel, type RunIdentity } from "../../evals/resume";
 import type { TaskRecord, TurnRecord } from "../../evals/types";
 
 const turn = (extra: Partial<TurnRecord> = {}): TurnRecord => ({ user: "u", act: "request", text: "", tools: [], latencyMs: 1000, ...extra });
@@ -101,15 +101,59 @@ describe("cost", () => {
     expect(s.tokens.cached).toBe(400);
     expect(s.cost?.estimated).toBe(true);
     expect(markdown(s, tasks)).toContain("1,000 in, 400 of them cached / 100 out tokens");
-    expect(markdown(s, tasks)).toContain("at Groq on-demand prices; free tier, $0 spent");
+    expect(markdown(s, tasks)).toContain("estimated at list prices, source: s");
     expect(markdown(s, tasks)).not.toContain("rejected");
   });
 
   it("discloses requests Groq rejected, whose tokens are missing from the counts", () => {
-    const tasks = [task(1, 1, { turns: [turn({ inputTokens: 1000, outputTokens: 100, rejectedRequests: 2 }), turn({ rejectedRequests: 1 })] })];
+    const tasks = [task(1, 1, { turns: [turn({ modelId: "groq:openai/gpt-oss-120b", inputTokens: 1000, outputTokens: 100, rejectedRequests: 2 }), turn({ rejectedRequests: 1 })] })];
     const s = summarize(meta, tasks);
     expect(s.rejectedRequests).toBe(3);
-    expect(markdown(s, tasks)).toContain("| Model requests Groq rejected and Genie re-sent | 3 (billed against the quota; their tokens are not in the counts above) |");
+    expect(markdown(s, tasks)).toContain("| Model requests groq rejected and Genie re-sent | 3 (billed against the quota; their tokens are not in the counts above) |");
+  });
+});
+
+describe("report labels", () => {
+  const pricing: Pricing = { inputPerMTokUsd: 1, cachedInputPerMTokUsd: 1, outputPerMTokUsd: 1, source: "https://example.test/prices" };
+  const meta: RunMeta = { agent: "genie", model: "mistral:large", baseUrl: "b", gitSha: "g", datasetSha256: "d", startedAt: "2026-12-22T00:00:00Z", trials: 1, maxUserTurns: 5, pricing };
+
+  it("names the pricing source and the served provider, not Groq", () => {
+    const tasks = [task(1, 1, { turns: [turn({ modelId: "mistral:large", inputTokens: 10, outputTokens: 5, rejectedRequests: 1 })] })];
+    const md = markdown(summarize(meta, tasks), tasks);
+    expect(md).toContain("estimated at list prices, source: https://example.test/prices");
+    expect(md).toContain("Model requests mistral rejected");
+    expect(md).not.toMatch(/Groq|free tier/);
+  });
+
+  it("keeps an unpriced model as not reported", () => {
+    const tasks = [task(1, 1, { turns: [turn({ modelId: "mistral:large", inputTokens: 10, outputTokens: 5 })] })];
+    expect(markdown(summarize({ ...meta, pricing: undefined }, tasks), tasks)).toContain("not reported by provider");
+  });
+});
+
+describe("request budget", () => {
+  it("counts model requests: one per step of a model turn plus rejected re-sends, none for gate turns", () => {
+    const t = task(1, 1, { turns: [turn(), turn({ path: "gate" }), turn({ rejectedRequests: 2 })] });
+    expect(requestsMade(t)).toBe(4);
+    expect(requestsMade(task(1, 1, { turns: [turn({ steps: 3 }), turn({ steps: 2, rejectedRequests: 1 })] }))).toBe(6);
+  });
+
+  it("stops once the budget is spent, and never without one", () => {
+    expect(budgetReason(9, 10)).toBeUndefined();
+    expect(budgetReason(10, 10)).toMatch(/10 requests.*--max-requests 10/);
+    expect(budgetReason(1000, undefined)).toBeUndefined();
+  });
+});
+
+describe("served model", () => {
+  it("flags a turn served by a model other than the one requested", () => {
+    expect(wrongModel(task(1, 1, { turns: [turn({ modelId: "a:x", modelsUsed: ["b:y"] })] }), "a:x")).toMatch(/b:y.*a:x/);
+    expect(wrongModel(task(1, 1, { turns: [turn({ modelId: "b:y" })] }), "a:x")).toMatch(/b:y/);
+  });
+
+  it("accepts the requested model, gate turns and an unset request", () => {
+    expect(wrongModel(task(1, 1, { turns: [turn({ modelId: "a:x", modelsUsed: ["a:x"] }), turn({ path: "gate", modelId: "z:z" })] }), "a:x")).toBeUndefined();
+    expect(wrongModel(task(1, 1, { turns: [turn({ modelId: "b:y" })] }), undefined)).toBeUndefined();
   });
 });
 

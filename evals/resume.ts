@@ -71,6 +71,24 @@ export function stopReason(task: TaskRecord, minRequestsLeft: number): string | 
   if (left !== undefined && left < minRequestsLeft) return `only ${left} requests left today (--min-requests-left ${minRequestsLeft})`;
 }
 
+/** Model requests a task made: one per step of each model turn (one when a record has no step count), plus the rejected ones Genie re-sent. Gate turns make none. */
+export const requestsMade = (task: TaskRecord) => task.turns.reduce((n, t) => n + (t.path === "gate" ? 0 : (t.steps ?? 1)) + (t.rejectedRequests ?? 0), 0);
+
+/** The client-side stop for a provider that reports no requests left. */
+export function budgetReason(used: number, max: number | undefined): string | undefined {
+  if (max !== undefined && used >= max) return `${used} requests made (--max-requests ${max})`;
+}
+
+/** Set when a model turn was served by a model other than the requested one, which would mislabel the run. */
+export function wrongModel(task: TaskRecord, requested: string | undefined): string | undefined {
+  if (!requested) return undefined;
+  for (const t of task.turns) {
+    if (t.path === "gate") continue;
+    const other = (t.modelsUsed ?? (t.modelId ? [t.modelId] : [])).find((m) => m !== requested);
+    if (other) return `served by ${other}, not the requested ${requested}`;
+  }
+}
+
 /** An unset model is the server default, which is Groq. Groq allows about 2 requests a minute with these prompts, so more workers only wait. */
 export const defaultConcurrency = (model: string | undefined) => (!model || model.startsWith("groq:") ? 1 : 3);
 

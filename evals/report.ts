@@ -108,6 +108,12 @@ export function servedBy(tasks: TaskRecord[]): string {
   return [...turns].map(([m, n]) => `${m} (${n})`).join(", ") || "n/a";
 }
 
+/** The provider that served the model turns, else the one named by --model. */
+function provider(s: Summary, tasks: TaskRecord[]): string {
+  const served = tasks.flatMap((t) => t.turns).find((t) => t.path !== "gate" && t.modelId)?.modelId ?? s.meta.model;
+  return served.includes(":") ? served.slice(0, served.indexOf(":")) : "the provider";
+}
+
 export function markdown(s: Summary, tasks: TaskRecord[]): string {
   const lines = [
     `**${s.meta.agent} · ${s.meta.model}** · ${s.tasks} tasks (${s.meta.trials} trial${s.meta.trials === 1 ? "" : "s"}) · commit \`${s.meta.gitSha}\` · ${s.meta.startedAt.slice(0, 16).replace("T", " ")} UTC`,
@@ -122,8 +128,8 @@ export function markdown(s: Summary, tasks: TaskRecord[]): string {
     `| Latency per model turn p50 / p95 | ${seconds(s.latencyMs.modelTurn)} |`,
     `| Latency per gate turn p50 / p95 | ${seconds(s.latencyMs.gateTurn)} |`,
     `| Latency per task p50 / p95 | ${seconds(s.latencyMs.task)} |`,
-    `| Cost | ${s.cost ? `$${s.cost.totalUsd.toFixed(4)} total, $${s.cost.perTaskUsd.toFixed(5)} per task${s.cost.estimated ? " (at Groq on-demand prices; free tier, $0 spent)" : ""}` : "not reported by provider"} (${s.tokens.input.toLocaleString("en-US")} in, ${s.tokens.cached.toLocaleString("en-US")} of them cached / ${s.tokens.output.toLocaleString("en-US")} out tokens) |`,
-    ...(s.rejectedRequests ? [`| Model requests Groq rejected and Genie re-sent | ${s.rejectedRequests} (billed against the quota; their tokens are not in the counts above) |`] : []),
+    `| Cost | ${s.cost ? `$${s.cost.totalUsd.toFixed(4)} total, $${s.cost.perTaskUsd.toFixed(5)} per task${s.cost.estimated ? ` (estimated at list prices, source: ${s.meta.pricing?.source ?? "none"})` : ""}` : "not reported by provider"} (${s.tokens.input.toLocaleString("en-US")} in, ${s.tokens.cached.toLocaleString("en-US")} of them cached / ${s.tokens.output.toLocaleString("en-US")} out tokens) |`,
+    ...(s.rejectedRequests ? [`| Model requests ${provider(s, tasks)} rejected and Genie re-sent | ${s.rejectedRequests} (billed against the quota; their tokens are not in the counts above) |`] : []),
     "",
     "| Check | Pass rate |",
     "|---|---|",
