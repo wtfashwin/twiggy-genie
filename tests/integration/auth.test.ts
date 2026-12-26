@@ -2,14 +2,14 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { eq } from "drizzle-orm";
 
-import { MAX_BUDGET_INR } from "@/core/constants";
+import { ALLERGENS, CITIES, DIETS, MAX_BUDGET_INR } from "@/core/constants";
 
 import { getConfig, resetConfig } from "@/server/config";
 import { getDb } from "@/server/db/client";
 import { apiTokens, users } from "@/server/db/schema";
 import { sha256Hex } from "@/server/ids";
 
-import { evalTokenResponse, mintToken, setupDb } from "./helpers";
+import { connect, evalTokenResponse, expectOk, mintToken, setupDb } from "./helpers";
 
 const BASE = "http://twiggy.test";
 
@@ -191,6 +191,21 @@ describe("web auth", () => {
     ]);
     expect(refused.map((res) => res.status)).toEqual([403, 403, 403, 403]);
     expect((await r.profile.GET(req("/api/profile", { headers }))).status).toBe(200);
+  });
+});
+
+describe("the grader token", () => {
+  const cases = DIETS.flatMap((diet) => CITIES.map((city) => ({ diet, city })));
+
+  it.each(cases)("hands the MCP profile tool the $diet diet in $city exactly as minted", async ({ diet, city }) => {
+    const allergens = [...ALLERGENS].slice(0, 2);
+    const client = await connect(await mintToken({ diet, allergens, city, budget: 500 }));
+    try {
+      const profile = await expectOk<{ diet: string; allergens: string[]; city: string; budget_inr?: number }>(client, "get_profile");
+      expect({ diet: profile.diet, allergens: profile.allergens, city: profile.city, budget: profile.budget_inr }).toEqual({ diet, allergens, city, budget: 500 });
+    } finally {
+      await client.close();
+    }
   });
 });
 
