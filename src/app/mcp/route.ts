@@ -1,11 +1,11 @@
 import { connection } from "next/server";
 
 import { getConfig } from "@/server/config";
-import { capBody, json, MAX_BODY_BYTES, payloadTooLarge, rateLimited } from "@/server/http";
+import { capBody, clientIp, json, MAX_BODY_BYTES, payloadTooLarge, rateLimited } from "@/server/http";
 import { originFromHeaders } from "@/server/public-site";
 import { sseResponses } from "@/server/mcp/sse";
 import { serveMcp, type McpPrincipal } from "@/server/mcp/handler";
-import { hitRateLimit } from "@/server/services/telemetry";
+import { hitRateLimit, peekRateLimit } from "@/server/services/telemetry";
 import { verifyApiToken } from "@/server/services/tokens";
 
 export const maxDuration = 60;
@@ -42,10 +42,20 @@ async function authenticate(request: Request): Promise<McpPrincipal | undefined>
   return { userId: verified.userId, client: verified.tokenId, token: match[1]!, origin: originFromHeaders(request.headers, request.url) };
 }
 
-/** The caller, or the 401 / 429 that turns them away. */
+/**
+ * The caller, or the 401 / 429 that turns them away. Failed authentications count against the client
+ * address, and an address over that budget is refused before any token lookup; valid tokens never count.
+ */
 async function admit(request: Request): Promise<McpPrincipal | Response> {
+  const failures = `mcp-auth-failure:${clientIp(request)}`;
+  const rule = getConfig().rateLimits.mcpAuthFailureIp;
+  const refused = await peekRateLimit(failures, rule);
+  if (!refused.allowed) return rateLimited("Too many failed authentications. Check the token and retry later.", refused.retryAfterSeconds);
   const principal = await authenticate(request);
-  if (!principal) return unauthorized();
+  if (!principal) {
+    await hitRateLimit(failures, rule);
+    return unauthorized();
+  }
   const limit = await hitRateLimit(`mcp:${principal.client}`, getConfig().rateLimits.mcpToken);
   return limit.allowed ? principal : rateLimited("Too many requests for this token. Slow down and retry.", limit.retryAfterSeconds);
 }

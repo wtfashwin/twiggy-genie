@@ -115,6 +115,7 @@ const EnvSchema = z.object({
   RATE_LIMIT_EVAL_TOKEN_IP: rate("120/1m"),
   RATE_LIMIT_ADMIN_IP: rate("30/1m"),
   RATE_LIMIT_MCP_TOKEN: rate("240/1m"),
+  RATE_LIMIT_MCP_AUTH_FAILURE_IP: rate("30/1m"),
   RATE_LIMIT_CHAT_USER: rate("40/10m"),
   RATE_LIMIT_CHAT_GLOBAL: rate("1500/1h"),
   RATE_LIMIT_SEARCH_INDEX_USER: rate("30/1m"),
@@ -199,6 +200,7 @@ export interface Config {
     evalTokenIp: RateLimit;
     adminIp: RateLimit;
     mcpToken: RateLimit;
+    mcpAuthFailureIp: RateLimit;
     chatUser: RateLimit;
     chatGlobal: RateLimit;
     searchIndexUser: RateLimit;
@@ -262,6 +264,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       evalTokenIp: e.RATE_LIMIT_EVAL_TOKEN_IP,
       adminIp: e.RATE_LIMIT_ADMIN_IP,
       mcpToken: e.RATE_LIMIT_MCP_TOKEN,
+      mcpAuthFailureIp: e.RATE_LIMIT_MCP_AUTH_FAILURE_IP,
       chatUser: e.RATE_LIMIT_CHAT_USER,
       chatGlobal: e.RATE_LIMIT_CHAT_GLOBAL,
       searchIndexUser: e.RATE_LIMIT_SEARCH_INDEX_USER,

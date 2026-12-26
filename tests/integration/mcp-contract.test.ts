@@ -118,6 +118,50 @@ describe("MCP transport and auth", () => {
     }
   });
 
+  it("refuses an address with 429 once its failed authentications pass the budget", async () => {
+    process.env.RATE_LIMIT_MCP_AUTH_FAILURE_IP = "3/1m";
+    process.env.TRUST_PROXY = "1";
+    resetConfig();
+    try {
+      const { POST } = await import("@/app/mcp/route");
+      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      const send = (auth?: string) => {
+        const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json, text/event-stream", "x-real-ip": "203.0.113.7" };
+        if (auth) headers.authorization = auth;
+        return POST(new Request("http://twiggy.test/mcp", { method: "POST", headers, body }));
+      };
+      const statuses: number[] = [];
+      for (let i = 0; i < 6; i++) statuses.push((await send(`Bearer unknown-${i}`)).status);
+      expect(statuses.slice(0, 3)).toEqual([401, 401, 401]);
+      const limited = await send("Bearer unknown-last");
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    } finally {
+      delete process.env.RATE_LIMIT_MCP_AUTH_FAILURE_IP;
+      delete process.env.TRUST_PROXY;
+      resetConfig();
+    }
+  });
+
+  it("does not count valid tokens against the failed-authentication budget", async () => {
+    process.env.RATE_LIMIT_MCP_AUTH_FAILURE_IP = "2/1m";
+    process.env.TRUST_PROXY = "1";
+    resetConfig();
+    try {
+      const { POST } = await import("@/app/mcp/route");
+      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      for (let i = 0; i < 6; i++) {
+        const token = await mintToken({ diet: "veg", city: "Pune" });
+        const headers = { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream", "x-real-ip": "203.0.113.8" };
+        expect((await POST(new Request("http://twiggy.test/mcp", { method: "POST", headers, body }))).status).toBe(200);
+      }
+    } finally {
+      delete process.env.RATE_LIMIT_MCP_AUTH_FAILURE_IP;
+      delete process.env.TRUST_PROXY;
+      resetConfig();
+    }
+  });
+
   it("lists the 18 tools, each with typed input and output schemas and no address parameter", async () => {
     const client = await user({ diet: "veg" });
     const { tools } = await client.listTools();

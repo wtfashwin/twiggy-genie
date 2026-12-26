@@ -33,8 +33,25 @@ export async function hitRateLimit(key: string, rule: RateLimit): Promise<RateLi
       coalesce((select count from ${rateLimits} where key = ${key} and window_start = ${new Date(start - windowMs)}), 0) as previous
     from hit
   `)) as { rows: Array<{ current: number; previous: number }> };
-  const current = Number(rows[0]?.current ?? 0);
-  const previous = Number(rows[0]?.previous ?? 0);
+  return verdict(Number(rows[0]?.current ?? 0), Number(rows[0]?.previous ?? 0), rule, elapsed);
+}
+
+/** Whether a key is already over its limit, without counting this look: a read only. */
+export async function peekRateLimit(key: string, rule: RateLimit): Promise<RateLimitResult> {
+  const db = await getDb();
+  const now = Date.now();
+  const start = Math.floor(now / rule.windowMs) * rule.windowMs;
+  const { rows } = (await db.execute(sql`
+    select
+      coalesce(sum(count) filter (where window_start = ${new Date(start)}), 0) as current,
+      coalesce(sum(count) filter (where window_start = ${new Date(start - rule.windowMs)}), 0) as previous
+    from ${rateLimits}
+    where key = ${key} and window_start >= ${new Date(start - rule.windowMs)}
+  `)) as { rows: Array<{ current: number; previous: number }> };
+  return verdict(Number(rows[0]?.current ?? 0), Number(rows[0]?.previous ?? 0), rule, now - start);
+}
+
+function verdict(current: number, previous: number, { windowMs, limit }: RateLimit, elapsed: number): RateLimitResult {
   const allowed = previous * (1 - elapsed / windowMs) + current <= limit;
   // Solving previous x (1 - (elapsed + t)/windowMs) + current <= limit for t gives the wait below;
   // with no previous hits, or a current count over the limit, only the window's end helps.
