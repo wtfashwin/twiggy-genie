@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, it, vi } from "vitest";
 
 import { expectGroupInvariant, person, pickMenu, type Menu, type Person } from "./group-helpers";
 import { expectOk, setupDb } from "./helpers";
