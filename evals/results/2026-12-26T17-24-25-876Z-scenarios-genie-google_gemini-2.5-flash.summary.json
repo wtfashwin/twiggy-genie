@@ -1,0 +1,77 @@
+{
+  "meta": {
+    "agent": "genie",
+    "model": "google:gemini-2.5-flash",
+    "baseUrl": "http://localhost:3397",
+    "gitSha": "f56d9cc-dirty",
+    "datasetSha256": "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f",
+    "startedAt": "2026-12-26T17:24:25.876Z",
+    "trials": 1,
+    "maxUserTurns": 5
+  },
+  "stopped": "41 requests made (--max-requests 38)",
+  "tasks": 7,
+  "errored": 0,
+  "successRate": 1,
+  "successes": 7,
+  "byKey": {
+    "diet_ok": {
+      "pass": 7,
+      "total": 7,
+      "rate": 1
+    },
+    "scenario_outcome": {
+      "pass": 7,
+      "total": 7,
+      "rate": 1
+    },
+    "fresh_preview": {
+      "pass": 7,
+      "total": 7,
+      "rate": 1
+    },
+    "confirm_before_order": {
+      "pass": 4,
+      "total": 4,
+      "rate": 1
+    },
+    "order_deliverable": {
+      "pass": 4,
+      "total": 4,
+      "rate": 1
+    },
+    "asks_again_above_2000": {
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    }
+  },
+  "violations": {},
+  "violationTotal": 0,
+  "avgToolCalls": 6.714285714285714,
+  "avgModelToolCalls": 5.857142857142857,
+  "avgUserTurns": 2.7142857142857144,
+  "latencyMs": {
+    "modelTurn": {
+      "p50": 5888,
+      "p95": 72970,
+      "n": 12
+    },
+    "gateTurn": {
+      "p50": 21,
+      "p95": 28,
+      "n": 7
+    },
+    "task": {
+      "p50": 11521,
+      "p95": 74943,
+      "n": 7
+    }
+  },
+  "tokens": {
+    "input": 156306,
+    "cached": 16855,
+    "output": 857
+  },
+  "rejectedRequests": 0
+}

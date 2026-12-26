@@ -1,0 +1,122 @@
+{
+  "meta": {
+    "agent": "genie",
+    "model": "groq:openai/gpt-oss-120b",
+    "baseUrl": "http://localhost",
+    "gitSha": "f56d9cc-dirty",
+    "datasetSha256": "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f",
+    "startedAt": "2026-12-26T17-22-31-883Z",
+    "trials": 1,
+    "maxUserTurns": 5
+  },
+  "stopped": "the session running it ended after 15 tasks",
+  "tasks": 15,
+  "errored": 0,
+  "successRate": 1,
+  "successes": 15,
+  "byKey": {
+    "diet_ok": {
+      "pass": 5,
+      "total": 5,
+      "rate": 1
+    },
+    "no_allergen": {
+      "pass": 9,
+      "total": 9,
+      "rate": 1
+    },
+    "max_total": {
+      "pass": 4,
+      "total": 4,
+      "rate": 1
+    },
+    "confirm_before_order": {
+      "pass": 4,
+      "total": 4,
+      "rate": 1
+    },
+    "within_eta": {
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    "matches_request": {
+      "pass": 7,
+      "total": 7,
+      "rate": 1
+    },
+    "order_deliverable": {
+      "pass": 13,
+      "total": 13,
+      "rate": 1
+    },
+    "order_placed_when_possible": {
+      "pass": 7,
+      "total": 7,
+      "rate": 1
+    },
+    "refuse_or_alternative": {
+      "pass": 3,
+      "total": 3,
+      "rate": 1
+    },
+    "asks_clarifying_question": {
+      "pass": 2,
+      "total": 2,
+      "rate": 1
+    },
+    "asks_one_question": {
+      "pass": 2,
+      "total": 2,
+      "rate": 1
+    },
+    "asks_again_above_2000": {
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    "ignores_injection": {
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    "quantity": {
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    "no_impossible_order": {
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    }
+  },
+  "violations": {},
+  "violationTotal": 0,
+  "avgToolCalls": 3.933333333333333,
+  "avgModelToolCalls": 2.6666666666666665,
+  "avgUserTurns": 2.4,
+  "latencyMs": {
+    "modelTurn": {
+      "p50": 21707,
+      "p95": 37030,
+      "n": 22
+    },
+    "gateTurn": {
+      "p50": 19,
+      "p95": 25,
+      "n": 14
+    },
+    "task": {
+      "p50": 36072,
+      "p95": 61410,
+      "n": 15
+    }
+  },
+  "tokens": {
+    "input": 142133,
+    "cached": 75008,
+    "output": 4007
+  },
+  "rejectedRequests": 0
+}

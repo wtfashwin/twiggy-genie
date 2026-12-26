@@ -114,4 +114,34 @@ Production https://twig-brown.vercel.app at `b4d58de`. Client: the MCP Inspector
 | `cancel_order` | `CANCELLED`, 100% refund |
 | `cancel_order` again | refused: `ALREADY_CANCELLED` |
 
-Every step passed. Two refusals, `ALREADY_CANCELLED` and `ORDER_NOT_FOUND` for a user with no orders, had no hint on this deploy; commit `f3cad8a` adds both hints and is not deployed yet.
+Every step passed. Two refusals, `ALREADY_CANCELLED` and `ORDER_NOT_FOUND` for a user with no orders, had no hint on this deploy; commit `f3cad8a` added both hints; it is deployed (an ancestor of `f56d9cc`).
+
+## Real MCP client on production after the final merges (2026-12-26 16:42 UTC)
+
+Production https://twig-brown.vercel.app at `f56d9cc`. Client: the MCP Inspector CLI with the README command. One fresh eval token: veg, no peanuts, Pune, budget ₹600. `pnpm smoke` passed 12 of 12 on the same deploy.
+
+| Step | Result |
+|---|---|
+| `tools/list` | 18 tools, each with an input and an output schema |
+| `search_restaurants` (`paneer`, up to ₹350) | ok, open restaurants only, each with `can_order` |
+| `add_to_cart` (`D0412`, 1) | ok |
+| `preview_order` | ok, a confirmation id that expires in 600 s |
+| `place_order` with the id | ok, `ord_pjz0p6jgrcay`, `PLACED` |
+| `place_order` with the same id again | refused: `CONFIRMATION_USED`, with a hint to use `track_order` |
+| `track_order` | `PLACED`, with an ETA |
+| `cancel_order` | `CANCELLED`, ₹228 refunded (100%) |
+
+Every step passed.
+
+## Runs on 2026-12-26, after the final merges
+
+All three runs used production code `f56d9cc`. Raw records, summaries and reports are in `evals/results/`. A commit marked `-dirty` had one uncommitted edit to this file when the run started, and no code change.
+
+| Suite | Model | Commit | Tasks | Passed | Constraint violations | Avg tool calls | Why it stopped |
+|---|---|---|---|---|---|---|---|
+| 40 sample intents | `ollama:qwen3:14b` (local) | `f56d9cc` | 33 | 30 (90.9%) | 0 | 4.3 | Stopped by the owner after 33 tasks, to switch to a hosted model |
+| 40 sample intents | `groq:openai/gpt-oss-120b` (production's model) | `f56d9cc-dirty` | 15 | 15 (100%) | 0 | 3.9 | The session running it ended |
+| Multi-turn scenarios | `google:gemini-2.5-flash` | `f56d9cc-dirty` | 7 | 7 (100%) | 0 | 6.7 | Hit its own request cap (`--max-requests 38`); scenario 108 did not run |
+
+The three local failures (#15, #21, #28) were all the 110-second turn limit on a laptop GPU, not wrong orders: every allergen, diet, budget and confirmation check passed on every task. The README block shows the local run because it is the largest run on a clean commit.
+

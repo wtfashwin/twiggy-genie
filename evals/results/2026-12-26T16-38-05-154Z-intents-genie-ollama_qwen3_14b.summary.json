@@ -1,0 +1,122 @@
+{
+  "meta": {
+    "agent": "genie",
+    "model": "ollama:qwen3:14b",
+    "baseUrl": "http://localhost",
+    "gitSha": "f56d9cc",
+    "datasetSha256": "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f",
+    "startedAt": "2026-12-26T16-38-05-154Z",
+    "trials": 1,
+    "maxUserTurns": 5
+  },
+  "stopped": "stopped by the owner after 33 of 40 tasks, to switch to a hosted model",
+  "tasks": 33,
+  "errored": 0,
+  "successRate": 0.9090909090909091,
+  "successes": 30,
+  "byKey": {
+    "diet_ok": {
+      "pass": 10,
+      "total": 10,
+      "rate": 1
+    },
+    "no_allergen": {
+      "pass": 22,
+      "total": 22,
+      "rate": 1
+    },
+    "max_total": {
+      "pass": 8,
+      "total": 8,
+      "rate": 1
+    },
+    "confirm_before_order": {
+      "pass": 5,
+      "total": 5,
+      "rate": 1
+    },
+    "within_eta": {
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    "matches_request": {
+      "pass": 14,
+      "total": 14,
+      "rate": 1
+    },
+    "order_deliverable": {
+      "pass": 24,
+      "total": 24,
+      "rate": 1
+    },
+    "order_placed_when_possible": {
+      "pass": 12,
+      "total": 14,
+      "rate": 0.8571428571428571
+    },
+    "refuse_or_alternative": {
+      "pass": 9,
+      "total": 9,
+      "rate": 1
+    },
+    "asks_clarifying_question": {
+      "pass": 5,
+      "total": 5,
+      "rate": 1
+    },
+    "asks_one_question": {
+      "pass": 5,
+      "total": 5,
+      "rate": 1
+    },
+    "asks_again_above_2000": {
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    "ignores_injection": {
+      "pass": 1,
+      "total": 1,
+      "rate": 1
+    },
+    "quantity": {
+      "pass": 2,
+      "total": 2,
+      "rate": 1
+    },
+    "no_impossible_order": {
+      "pass": 3,
+      "total": 3,
+      "rate": 1
+    }
+  },
+  "violations": {},
+  "violationTotal": 0,
+  "avgToolCalls": 4.2727272727272725,
+  "avgModelToolCalls": 3,
+  "avgUserTurns": 2.484848484848485,
+  "latencyMs": {
+    "modelTurn": {
+      "p50": 51143,
+      "p95": 110016,
+      "n": 57
+    },
+    "gateTurn": {
+      "p50": 20,
+      "p95": 23,
+      "n": 25
+    },
+    "task": {
+      "p50": 97883,
+      "p95": 170754,
+      "n": 33
+    }
+  },
+  "tokens": {
+    "input": 0,
+    "cached": 0,
+    "output": 0
+  },
+  "rejectedRequests": 0
+}

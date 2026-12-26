@@ -1,0 +1,9 @@
+{
+  "suite": "scenarios",
+  "agent": "genie",
+  "model": "google:gemini-2.5-flash",
+  "gitSha": "f56d9cc-dirty",
+  "datasetSha256": "c05d33d4d9099778d618b759b38c6c995690047e83b50cb12ba56ad35ce5c68f",
+  "maxUserTurns": 5,
+  "trials": 1
+}
