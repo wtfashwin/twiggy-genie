@@ -228,10 +228,12 @@ function historyForModel(messages: UIMessage[]): UIMessage[] {
       ? m
       : {
           ...m,
-          parts: m.parts.filter((p) => {
-            const part = p as { type: string; toolName?: string };
-            return part.type !== "tool-place_order" && !(part.type === "dynamic-tool" && part.toolName === "place_order");
-          }),
+          parts: m.parts
+            .filter((p) => {
+              const part = p as { type: string; toolName?: string };
+              return part.type !== "tool-place_order" && !(part.type === "dynamic-tool" && part.toolName === "place_order");
+            })
+            .map((p) => (p.type === "text" ? { ...p, text: defuseContextTag(p.text) } : p)),
         },
   );
 }

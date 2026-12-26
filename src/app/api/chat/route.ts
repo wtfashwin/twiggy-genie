@@ -2,7 +2,7 @@ import { createUIMessageStreamResponse, type UIMessage } from "ai";
 
 import { genieTurn } from "@/server/agent/genie";
 import { allowedModelIds } from "@/server/agent/models";
-import { MAX_CHAT_MESSAGES, MAX_USER_MESSAGE_CHARS } from "@/server/agent/policy";
+import { MAX_ASSISTANT_MESSAGE_CHARS, MAX_CHAT_MESSAGES, MAX_USER_MESSAGE_CHARS } from "@/server/agent/policy";
 import { getConfig } from "@/server/config";
 import { errorResponse, json, rateLimited, readJson } from "@/server/http";
 import { evalRunnerAllowed } from "@/server/guard";
@@ -33,9 +33,15 @@ export async function POST(request: Request): Promise<Response> {
     if (messages.some((m) => !m.parts.every(wellFormed))) {
       return json({ error: { code: "INVALID_INPUT", message: "Every part needs a type, and a text part needs text." } }, 400);
     }
-    const longest = Math.max(0, ...messages.filter((m) => m.role === "user").map((m) => m.parts.reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0)));
-    if (longest > MAX_USER_MESSAGE_CHARS) {
-      return json({ error: { code: "INVALID_INPUT", message: `A message can be at most ${MAX_USER_MESSAGE_CHARS} characters.` } }, 400);
+    // The chat UI sends only user and assistant turns; a system turn from a client would reach the model as instructions.
+    if (messages.some((m) => m.role !== "user" && m.role !== "assistant")) {
+      return json({ error: { code: "INVALID_INPUT", message: "A message role must be user or assistant." } }, 400);
+    }
+    const textLength = (m: UIMessage) => m.parts.reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0);
+    const limitOf = (m: UIMessage) => (m.role === "user" ? MAX_USER_MESSAGE_CHARS : MAX_ASSISTANT_MESSAGE_CHARS);
+    const tooLong = messages.find((m) => textLength(m) > limitOf(m));
+    if (tooLong) {
+      return json({ error: { code: "INVALID_INPUT", message: `A ${tooLong.role} message can be at most ${limitOf(tooLong)} characters.` } }, 400);
     }
     // A model that is not allowed is refused, never swapped for the default: the caller would otherwise credit the wrong model.
     if (body.model !== undefined && !allowedModelIds().includes(body.model)) {
