@@ -18,7 +18,8 @@ vi.mock("react", async (importOriginal) => ({
   useEffect: (fn: () => void) => void fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: () => undefined }) }));
-vi.mock("@/components/api", () => ({ api: vi.fn(), ApiError: class extends Error {} }));
+// The sign-up page asks whether a session is live; here it never answers, so the form stays.
+vi.mock("@/components/api", () => ({ api: vi.fn(() => new Promise(() => undefined)), ApiError: class extends Error {} }));
 
 import { FoodFields } from "@/components/profile-fields";
 import SignupPage from "@/app/signup/page";

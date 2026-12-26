@@ -10,6 +10,7 @@ import { nextQuery, safeNextPath } from "@/components/group-join";
 import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
 import { ErrorRegion } from "@/components/use-focus";
+import { useLeaveIfSignedIn } from "@/components/use-me";
 
 export default function LoginPage() {
   // useSearchParams needs a Suspense boundary so the page can still be built ahead of time.
@@ -27,6 +28,7 @@ function LoginForm() {
   const [email, setEmail] = useState(params.get("email") ?? "");
   /** `?next=` returns the user to the page they came for, such as a group order link. Only a path on this site counts. */
   const next = safeNextPath(params.get("next"));
+  useLeaveIfSignedIn();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);

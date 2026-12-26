@@ -11,6 +11,7 @@ import { safeNextPath } from "@/components/group-join";
 import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Field, Input } from "@/components/ui";
 import { ErrorRegion, useFocusWhen } from "@/components/use-focus";
+import { useLeaveIfSignedIn } from "@/components/use-me";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
 
 /** Where a new account lands: the profile page in its welcome state. */
@@ -49,6 +50,7 @@ export default function SignupPage() {
   const emailRef = useRef<HTMLInputElement>(null);
   // The hint appears after Create account is pressed, so focus follows it to its fix button.
   const fixRef = useFocusWhen<HTMLButtonElement>(emailFix);
+  useLeaveIfSignedIn();
 
   async function submit() {
     const fix = holdForEmailFix(email, emailFix);
