@@ -47,6 +47,19 @@ export function normalizeText(text: string): string {
   return text.normalize("NFKC").replace(INVISIBLE, "");
 }
 
+/** Cyrillic and Greek letters that look like Latin ones, which NFKC leaves alone, paired with the Latin letter they imitate. */
+const LOOK_ALIKES = new Map(
+  Object.entries({
+    "аеорсхуіјѕԁһԛԝӏ": "aeopcxyijsdhqwl",
+    "АВЕКМНОРСТХУІЈЅ": "ABEKMHOPCTXYIJS",
+    "αεικνορτυχ": "aeikvoptux",
+    "ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ": "ABEZHIKMNOPTYX",
+  }).flatMap(([from, to]) => [...from].map((ch, i) => [ch, to[i]] as const)),
+);
+
+/** The text as the rules should read it: look-alike letters written as the Latin ones they imitate. Only for matching, never for what is kept. */
+const foldLookAlikes = (text: string) => text.replace(/[\u0370-\u03FF\u0400-\u04FF\u0500-\u052F]/g, (ch) => LOOK_ALIKES.get(ch) ?? ch);
+
 export interface SanitizedText {
   /** The text with flagged sentences removed. */
   clean: string;
@@ -75,7 +88,7 @@ export function sanitizeText(text: string): SanitizedText {
   const flags = new Set<string>();
   for (const raw of splitSentences(normalizeText(text))) {
     const sentence = collapse(raw);
-    const scan = collapse(joinSpelledOut(raw));
+    const scan = collapse(foldLookAlikes(joinSpelledOut(raw)));
     const hit = sentence.length > MAX_SENTENCE_LENGTH ? ["overlong"] : RULES.filter(([, pattern]) => pattern.test(scan)).map(([flag]) => flag);
     if (hit.length > 0) {
       removed.push(sentence);
