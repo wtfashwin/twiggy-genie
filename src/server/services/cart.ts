@@ -278,9 +278,11 @@ function assertWithinConstraints(cat: Catalogue, ctx: UserContext, restaurant: R
   const limit = ctx.constraints.maxTotalInr;
   if (limit !== undefined && total > limit) {
     if (friend) throw hostLimit();
-    throw new DomainError("CONSTRAINT_VIOLATION", `That would make the total ₹${total}, above the user's limit of ₹${limit} for this order.`, {
-      hint: "Pick a cheaper dish or a smaller quantity, or ask the user whether to raise the limit.",
-      details: { total_inr: total, max_total_inr: limit },
+    // The amount over is what the next pick must shed; without it a model retries a dish of the same price.
+    const over = total - limit;
+    throw new DomainError("CONSTRAINT_VIOLATION", `That would make the total ₹${total}, ₹${over} over the user's limit of ₹${limit} for this order.`, {
+      hint: `Cut at least ₹${over} from the order with a cheaper dish or a smaller quantity, or ask the user whether to raise the limit.`,
+      details: { total_inr: total, max_total_inr: limit, over_by_inr: over },
     });
   }
   const etaLimit = ctx.constraints.maxEtaMinutes;
