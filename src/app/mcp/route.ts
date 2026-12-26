@@ -5,7 +5,7 @@ import { capBody, clientIp, json, MAX_BODY_BYTES, payloadTooLarge, rateLimited }
 import { originFromHeaders } from "@/server/public-site";
 import { sseResponses } from "@/server/mcp/sse";
 import { serveMcp, type McpPrincipal } from "@/server/mcp/handler";
-import { hitRateLimit, peekRateLimit } from "@/server/services/telemetry";
+import { hitRateLimit } from "@/server/services/telemetry";
 import { verifyApiToken } from "@/server/services/tokens";
 
 export const maxDuration = 60;
@@ -44,17 +44,14 @@ async function authenticate(request: Request): Promise<McpPrincipal | undefined>
 
 /**
  * The caller, or the 401 / 429 that turns them away. Failed authentications count against the client
- * address, and an address over that budget is refused before any token lookup; valid tokens never count.
+ * address, and once it is over that budget its failures get 429 instead of 401. Valid tokens are never
+ * counted or refused here, whatever the address has done: without a trusted proxy every caller shares one address.
  */
 async function admit(request: Request): Promise<McpPrincipal | Response> {
-  const failures = `mcp-auth-failure:${clientIp(request)}`;
-  const rule = getConfig().rateLimits.mcpAuthFailureIp;
-  const refused = await peekRateLimit(failures, rule);
-  if (!refused.allowed) return rateLimited("Too many failed authentications. Check the token and retry later.", refused.retryAfterSeconds);
   const principal = await authenticate(request);
   if (!principal) {
-    await hitRateLimit(failures, rule);
-    return unauthorized();
+    const failure = await hitRateLimit(`mcp-auth-failure:${clientIp(request)}`, getConfig().rateLimits.mcpAuthFailureIp);
+    return failure.allowed ? unauthorized() : rateLimited("Too many failed authentications. Check the token and retry later.", failure.retryAfterSeconds);
   }
   const limit = await hitRateLimit(`mcp:${principal.client}`, getConfig().rateLimits.mcpToken);
   return limit.allowed ? principal : rateLimited("Too many requests for this token. Slow down and retry.", limit.retryAfterSeconds);

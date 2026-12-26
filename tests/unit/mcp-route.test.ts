@@ -8,10 +8,7 @@ vi.mock("@/server/services/tokens", () => ({
     return { userId: "u", tokenId: "t" };
   },
 }));
-vi.mock("@/server/services/telemetry", () => ({
-  hitRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
-  peekRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
-}));
+vi.mock("@/server/services/telemetry", () => ({ hitRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }) }));
 vi.mock("@/server/mcp/handler", () => ({
   // Stands in for the SDK transport: reads the whole body.
   serveMcp: async (request: Request) => new Response(String((await request.arrayBuffer()).byteLength)),

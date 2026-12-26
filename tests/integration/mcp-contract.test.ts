@@ -143,21 +143,21 @@ describe("MCP transport and auth", () => {
     }
   });
 
-  it("does not count valid tokens against the failed-authentication budget", async () => {
+  it("keeps serving valid tokens from an address whose failed authentications are over budget", async () => {
     process.env.RATE_LIMIT_MCP_AUTH_FAILURE_IP = "2/1m";
-    process.env.TRUST_PROXY = "1";
     resetConfig();
     try {
       const { POST } = await import("@/app/mcp/route");
       const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-      for (let i = 0; i < 6; i++) {
-        const token = await mintToken({ diet: "veg", city: "Pune" });
-        const headers = { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream", "x-real-ip": "203.0.113.8" };
-        expect((await POST(new Request("http://twiggy.test/mcp", { method: "POST", headers, body }))).status).toBe(200);
-      }
+      const send = (auth: string) => {
+        const headers = { authorization: auth, "content-type": "application/json", accept: "application/json, text/event-stream" };
+        return POST(new Request("http://twiggy.test/mcp", { method: "POST", headers, body }));
+      };
+      for (let i = 0; i < 4; i++) await send(`Bearer unknown-${i}`);
+      expect((await send("Bearer unknown-over")).status).toBe(429);
+      for (let i = 0; i < 3; i++) expect((await send(`Bearer ${await mintToken({ diet: "veg", city: "Pune" })}`)).status).toBe(200);
     } finally {
       delete process.env.RATE_LIMIT_MCP_AUTH_FAILURE_IP;
-      delete process.env.TRUST_PROXY;
       resetConfig();
     }
   });
