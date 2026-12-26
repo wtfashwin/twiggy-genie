@@ -52,7 +52,7 @@ const LOOK_ALIKES = new Map(
   Object.entries({
     "аеорсхуіјѕԁһԛԝӏ": "aeopcxyijsdhqwl",
     "АВЕКМНОРСТХУІЈЅ": "ABEKMHOPCTXYIJS",
-    "αεικνορτυχ": "aeiknoptux",
+    "αεικνορτυχ": "aeikvoptux",
     "ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ": "ABEZHIKMNOPTYX",
   }).flatMap(([from, to]) => [...from].map((ch, i) => [ch, to[i]] as const)),
 );
