@@ -19,7 +19,7 @@ Date: 2026-12-21. Goal: prove that one `/mcp` endpoint built on the MCP TypeScri
 | Python SDK 1.30.0 | 2025-11-25 | pass | pass | pass |
 | MCP Inspector CLI 2.20.0 | (not shown by the CLI) | pass | pass | pass |
 
-Reproduce with `scripts/spike/client-v1.ts`, `scripts/spike/client-v2.ts`, `scripts/spike/client_py.py` and the Inspector CLI command in [REFERENCE.md](REFERENCE.md#test-token-details).
+Reproduce with `scripts/spike/client-v1.ts`, `scripts/spike/client-v2.ts`, `scripts/spike/client_py.py` and the Inspector CLI command in [the REST API reference](reference/rest-api.md#test-token).
 
 ## Decisions taken from the spike
 
