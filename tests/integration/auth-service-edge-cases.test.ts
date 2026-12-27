@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { PASSWORD_MIN_LENGTH } from "@/core/constants";
+import { getConfig } from "@/server/config";
 import { getDb, type Db } from "@/server/db/client";
 import { sessions, users } from "@/server/db/schema";
 import { sha256Hex } from "@/server/ids";
@@ -62,14 +63,18 @@ describe("logOut", () => {
 describe("changePassword without knowing the current session", () => {
   it("signs out every session, since none is the one in use", async () => {
     const { userId, session, pw } = await newAccount();
-    expect(session).toBeTruthy();
+    const [row] = await db.select().from(sessions).where(eq(sessions.idHash, sha256Hex(session)));
+    expect(row!.userId).toBe(userId);
+    const lifetime = row!.expiresAt.getTime() - Date.now();
+    expect(lifetime).toBeLessThanOrEqual(getConfig().sessionTtlMs);
+    expect(lifetime).toBeGreaterThan(getConfig().sessionTtlMs - 60_000);
     await changePassword(userId, undefined, { current_password: pw, new_password: password("second") });
     expect(await sessionCount(userId)).toBe(0);
   });
 
   it("keeps the session in use and ends the others when it is known", async () => {
     const { userId, session, pw } = await newAccount();
-    await db.insert(sessions).values({ idHash: sha256Hex(`other-${randomUUID()}`), userId, expiresAt: new Date(Date.now() + 60_000) });
+    await db.insert(sessions).values({ idHash: sha256Hex(`other-${randomUUID()}`), userId, expiresAt: new Date(Date.now() + getConfig().sessionTtlMs) });
     await changePassword(userId, session, { current_password: pw, new_password: password("second") });
     const left = await db.select().from(sessions).where(eq(sessions.userId, userId));
     expect(left.map((s) => s.idHash)).toEqual([sha256Hex(session)]);

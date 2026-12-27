@@ -134,14 +134,18 @@ describe("search wording", () => {
     const only = (keep: (spice: number) => boolean) => [...byWord].find(([w, ds]) => /^[a-z]+$/.test(w) && ds.every((d) => keep(d.spiceLevel)))?.[0];
     const notHot = only((s) => s < 3);
     const notMild = only((s) => s > 2);
-    for (const [food, spice] of [[notHot, "spicy"], [notMild, "mild"]] as const) {
-      if (!food) continue;
+    const contradicted = [[notHot, "spicy"], [notMild, "mild"]].filter((pair): pair is [string, string] => pair[0] !== undefined);
+    expect(contradicted.length).toBeGreaterThan(0);
+    for (const [food, spice] of contradicted) {
+      const dishes = byWord.get(food)!;
+      expect(dishes.length).toBeGreaterThan(0);
+      expect(dishes.every((d) => (spice === "spicy" ? d.spiceLevel < 3 : d.spiceLevel > 2))).toBe(true);
       const plain = run(cat, user, { query: food });
       const asked = run(cat, user, { query: `${spice} ${food}` });
+      expect(plain.results.length).toBeGreaterThan(0);
       expect(asked.results.map((h) => h.restaurant_id)).toEqual(plain.results.map((h) => h.restaurant_id));
       expect(asked.notes.some((n) => n.includes(spice))).toBe(true);
     }
-    expect(notHot ?? notMild).toBeDefined();
   });
 
   it("keeps only Jain-friendly vegetarian dishes for a Jain request", () => {

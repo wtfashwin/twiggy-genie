@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { CITIES } from "@/core/constants";
 import { getConfig, resetConfig } from "@/server/config";
 import { addToCart } from "@/server/services/cart";
 import { getCatalogue } from "@/server/services/catalogue";
@@ -8,6 +9,8 @@ import * as orders from "@/server/services/orders";
 import { verifyApiToken } from "@/server/services/tokens";
 
 import { mintToken, setupDb } from "./helpers";
+
+const [homeCity] = CITIES;
 
 beforeAll(async () => {
   await setupDb();
@@ -22,10 +25,10 @@ afterEach(() => {
 
 /** A user with one placed order. */
 async function placedOrder() {
-  const token = await mintToken({ diet: "nonveg", city: "Pune" });
+  const token = await mintToken({ diet: "nonveg", city: homeCity });
   const { userId } = (await verifyApiToken(token))!;
   const cat = await getCatalogue();
-  const dish = [...cat.dishes.values()].find((d) => cat.restaurants.get(d.restaurantId)!.city === "Pune" && cat.restaurants.get(d.restaurantId)!.isOpen)!;
+  const dish = [...cat.dishes.values()].find((d) => cat.restaurants.get(d.restaurantId)!.city === homeCity && cat.restaurants.get(d.restaurantId)!.isOpen)!;
   await addToCart(userId, { dishId: dish.id, quantity: 1 });
   const { confirmation_id } = await previewOrder(userId);
   const { order_id } = await placeOrder(userId, { confirmationId: confirmation_id });

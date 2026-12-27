@@ -20,8 +20,8 @@ afterEach(async () => {
   globalThis.__twiggyDb = undefined;
   if (open) {
     const db = (await open.catch(() => undefined)) as (Db & { $client?: { end?: () => Promise<void>; close?: () => Promise<void> } }) | undefined;
-    await db?.$client?.end?.().catch(() => undefined);
-    await db?.$client?.close?.().catch(() => undefined);
+    await db?.$client?.end?.();
+    await db?.$client?.close?.();
   }
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -82,12 +82,13 @@ describe("the embedded database", () => {
     vi.stubEnv("DATABASE_URL", "pglite://memory");
     const db = await getDb();
     expect(driverOf(db)).toBe("pglite");
-    const [first] = await db.select().from(restaurants).limit(1);
-    expect(first).toBeDefined();
+    const seeded = await db.select().from(restaurants).limit(1);
+    expect(seeded.length).toBeGreaterThan(0);
+    const first = seeded[0]!;
     const { ensureCatalogue } = await import("@/server/db/seed");
-    await db.update(restaurants).set({ name: "Renamed by hand" }).where(eq(restaurants.id, first!.id));
+    await db.update(restaurants).set({ name: "Renamed by hand" }).where(eq(restaurants.id, first.id));
     await ensureCatalogue(db);
-    expect((await db.select().from(restaurants).where(eq(restaurants.id, first!.id)))[0]!.name).toBe("Renamed by hand");
+    expect((await db.select().from(restaurants).where(eq(restaurants.id, first.id)))[0]!.name).toBe("Renamed by hand");
   }, SLOW);
 
   it("keeps its data in .data/pglite when no address is set", async () => {

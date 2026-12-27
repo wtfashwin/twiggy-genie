@@ -2,12 +2,15 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { buildCatalogue } from "@/core/catalogue";
+import { CITIES } from "@/core/constants";
 import { getDb } from "@/server/db/client";
 import { orders } from "@/server/db/schema";
 import { getCatalogue } from "@/server/services/catalogue";
 import { verifyApiToken } from "@/server/services/tokens";
 
 import { connect, expectError, expectOk, mintToken, setupDb } from "./helpers";
+
+const [city] = CITIES;
 
 beforeAll(async () => {
   await setupDb();
@@ -17,11 +20,11 @@ afterEach(() => {
 });
 
 async function userWithOrder() {
-  const token = await mintToken({ diet: "nonveg", city: "Bengaluru" });
+  const token = await mintToken({ diet: "nonveg", city });
   const { userId } = (await verifyApiToken(token))!;
   const client = await connect(token);
   const cat = await getCatalogue();
-  const dish = [...cat.dishes.values()].find((d) => cat.restaurants.get(d.restaurantId)!.city === "Bengaluru" && cat.restaurants.get(d.restaurantId)!.isOpen && d.priceInr < 300)!;
+  const dish = [...cat.dishes.values()].find((d) => cat.restaurants.get(d.restaurantId)!.city === city && cat.restaurants.get(d.restaurantId)!.isOpen && d.priceInr < 300)!;
   await expectOk(client, "add_to_cart", { dish_id: dish.id });
   const preview = await expectOk<{ confirmation_id: string }>(client, "preview_order");
   const placed = await expectOk<{ order_id: string }>(client, "place_order", { confirmation_id: preview.confirmation_id });
@@ -35,7 +38,9 @@ describe("a cancelled order whose refund was never recorded", () => {
     const db = await getDb();
     await db.update(orders).set({ refundInr: null }).where(eq(orders.userId, userId));
     const tracked = await expectOk<{ cancelled_at?: string; refund_inr?: number }>(client, "track_order", { order_id: orderId });
-    expect(tracked.cancelled_at).toBeTruthy();
+    const [stored] = await db.select({ cancelledAt: orders.cancelledAt }).from(orders).where(eq(orders.userId, userId));
+    expect(stored!.cancelledAt).toBeInstanceOf(Date);
+    expect(tracked.cancelled_at).toBe(stored!.cancelledAt!.toISOString());
     expect(tracked.refund_inr).toBe(0);
     const again = await expectError(client, "cancel_order", { order_id: orderId });
     expect(again.code).toBe("ALREADY_CANCELLED");

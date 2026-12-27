@@ -117,7 +117,7 @@ describe("resolving models by provider", () => {
     const hint = (refusal as { hint?: string }).hint ?? "";
     expect(refusal).toMatchObject({ code: "LLM_UNAVAILABLE" });
     const env = /^Set ([A-Z_]+)\.$/.exec(hint)?.[1];
-    expect(env).toBeDefined();
+    expect(env).toBe(envs.find((k) => k.startsWith(provider.toUpperCase())));
     vi.stubEnv(env!, "k-test");
     const resolved = await resolveModel(`${provider}:${name}`);
     expect(resolved).toMatchObject({ id: `${provider}:${name}`, provider });

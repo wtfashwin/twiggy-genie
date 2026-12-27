@@ -12,6 +12,8 @@ import { createEvalUser, normalizeProfile } from "@/server/services/users";
 
 import { setupDb } from "./helpers";
 
+const [homeCity] = CITIES;
+
 let db: Db;
 beforeAll(async () => {
   await setupDb();
@@ -19,7 +21,7 @@ beforeAll(async () => {
 });
 
 type Profile = { diet?: string; allergens?: string[]; city?: string };
-const newUser = async (profile: Profile = {}) => (await createEvalUser(normalizeProfile({ diet: "nonveg", city: "Pune", ...profile }))).userId;
+const newUser = async (profile: Profile = {}) => (await createEvalUser(normalizeProfile({ diet: "nonveg", city: homeCity, ...profile }))).userId;
 
 /** Dishes of one open restaurant in `city`, cheapest first, that a user with no restrictions may order. */
 async function menuIn(city: string) {
@@ -46,7 +48,7 @@ describe("cart fingerprints and views of limits", () => {
 
 describe("limits for one order", () => {
   it("merges allergens named in separate calls and names the cart dish that now conflicts", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(homeCity);
     const withAllergen = dishes.find((d) => d.allergens.length > 0)!;
     const userId = await newUser();
     await addToCart(userId, { dishId: withAllergen.id, quantity: 1 });
@@ -68,7 +70,7 @@ describe("limits for one order", () => {
   });
 
   it("refuses a dish that would push the delivery time past the limit, with the times", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(homeCity);
     const userId = await newUser();
     const limit = 1;
     await setCartConstraints(userId, { maxEtaMinutes: limit });
@@ -78,7 +80,7 @@ describe("limits for one order", () => {
   });
 
   it("notes in the cart view that the delivery time is above a limit set after the dish was added", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(homeCity);
     const userId = await newUser();
     await addToCart(userId, { dishId: dishes[0]!.id, quantity: 1 });
     await setCartConstraints(userId, { maxEtaMinutes: 1 });
@@ -87,10 +89,10 @@ describe("limits for one order", () => {
   });
 
   it("notes that the restaurant no longer delivers to a user who moved to another city", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(homeCity);
     const userId = await newUser();
     await addToCart(userId, { dishId: dishes[0]!.id, quantity: 1 });
-    const elsewhere = CITIES.find((c) => c !== "Pune")!;
+    const elsewhere = CITIES.find((c) => c !== homeCity)!;
     await updateProfile(userId, { city: elsewhere });
     const view = await viewCart(userId);
     expect(view.restaurant?.can_order).toBe(false);
@@ -102,17 +104,17 @@ describe("adding a dish from a restaurant that does not deliver to the user", ()
   it("is refused with the user's city named, not the host's address", async () => {
     const cat = await getCatalogue();
     const userId = await newUser();
-    const faraway = [...cat.restaurants.values()].find((r) => r.city !== "Pune" && r.isOpen && (cat.dishesByRestaurant.get(r.id) ?? []).length > 0)!;
+    const faraway = [...cat.restaurants.values()].find((r) => r.city !== homeCity && r.isOpen && (cat.dishesByRestaurant.get(r.id) ?? []).length > 0)!;
     const error = await addToCart(userId, { dishId: cat.dishesByRestaurant.get(faraway.id)![0]!.id, quantity: 1 }).catch((e: unknown) => e);
     expect(error).toMatchObject({ code: "OUT_OF_DELIVERY_AREA" });
-    expect((error as Error).message).toContain("Pune");
+    expect((error as Error).message).toContain(homeCity);
     expect((error as Error).message).not.toMatch(/host/);
   });
 });
 
 describe("changing a cart", () => {
   it("refuses to change a dish that is not in the cart and points to add_to_cart", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(homeCity);
     const userId = await newUser();
     const error = await updateCartItem(userId, { dishId: dishes[0]!.id, quantity: 2 }).catch((e: unknown) => e);
     expect(error).toMatchObject({ code: "NOT_IN_CART" });
@@ -120,7 +122,7 @@ describe("changing a cart", () => {
   });
 
   it("changes one dish's quantity and leaves the other dishes as they were", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(homeCity);
     const [a, b] = dishes;
     const userId = await newUser();
     await addToCart(userId, { dishId: a!.id, quantity: 1 });
@@ -130,12 +132,12 @@ describe("changing a cart", () => {
   });
 
   it("names a restaurant-less cart 'another restaurant' when it holds dishes but no restaurant", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(homeCity);
     const userId = await newUser();
     await db.insert(carts).values({ userId }).onConflictDoNothing();
     await db.insert(cartItems).values({ userId, dishId: dishes[0]!.id, qty: 1 });
     const cat = await getCatalogue();
-    const otherRestaurant = [...cat.restaurants.values()].find((r) => r.city === "Pune" && r.isOpen && r.id !== dishes[0]!.restaurantId && (cat.dishesByRestaurant.get(r.id) ?? []).length > 0)!;
+    const otherRestaurant = [...cat.restaurants.values()].find((r) => r.city === homeCity && r.isOpen && r.id !== dishes[0]!.restaurantId && (cat.dishesByRestaurant.get(r.id) ?? []).length > 0)!;
     const error = await addToCart(userId, { dishId: cat.dishesByRestaurant.get(otherRestaurant.id)![0]!.id, quantity: 1 }).catch((e: unknown) => e);
     expect(error).toMatchObject({ code: "CART_RESTAURANT_CONFLICT" });
     expect((error as Error).message).toMatch(/another restaurant/);
@@ -146,14 +148,14 @@ describe("changing a cart", () => {
 
 describe("group helpers fed a cart the group knows nothing about", () => {
   it("adds no warning for a dish nobody in the group is recorded as adding", async () => {
-    const { dishes, cat } = await menuIn("Pune");
+    const { dishes, cat } = await menuIn(homeCity);
     const userId = await newUser();
     const ctx = await loadUserContext(db, userId);
     expect(groupWarnings(cat, ctx, [{ dishId: dishes[0]!.id, qty: 1 }] as never, new Map())).toEqual([]);
   });
 
   it("shows nobody as having added a dish the group's view does not list", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(homeCity);
     const line = { dish_id: dishes[0]!.id, name: dishes[0]!.name, qty: 1 } as never;
     const scope = { view: { items: [] } } as never;
     expect(groupLines([line], scope)).toEqual([{ ...(line as object), added_by: [] }]);

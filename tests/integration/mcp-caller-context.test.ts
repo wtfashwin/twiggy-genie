@@ -1,10 +1,16 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { INTERNAL_ERROR } from "@modelcontextprotocol/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { CITIES } from "@/core/constants";
+import { HTTP_STATUS, type ErrorCode } from "@/server/errors";
 import { serveMcp } from "@/server/mcp/handler";
 import { verifyApiToken } from "@/server/services/tokens";
 
 import { call, connect, expectError, expectOk, mintToken, setupDb } from "./helpers";
+
+const INTERNAL: ErrorCode = "INTERNAL";
+const [city] = CITIES;
 
 beforeAll(async () => {
   await setupDb();
@@ -23,7 +29,7 @@ async function connectWithoutOrigin(token: string): Promise<Client> {
 
 describe("cart limits that name an allergen Twiggy does not track", () => {
   it("are refused, naming the allergen, and nothing is saved", async () => {
-    const client = await connect(await mintToken({ diet: "veg", city: "Pune" }));
+    const client = await connect(await mintToken({ diet: "veg", city }));
     const unknown = "unobtainium";
     const error = await expectError(client, "set_cart_constraints", { exclude_allergens: [unknown] });
     expect(error.code).toBe("INVALID_INPUT");
@@ -35,7 +41,7 @@ describe("cart limits that name an allergen Twiggy does not track", () => {
 
 describe("group links for a caller without a site address", () => {
   it("cannot get a join link, and is told why", async () => {
-    const token = await mintToken({ diet: "nonveg", city: "Pune" });
+    const token = await mintToken({ diet: "nonveg", city });
     const hosted = await connect(token);
     const started = await call(hosted, "start_group_order", {});
     expect(started.ok).toBe(true);
@@ -43,17 +49,17 @@ describe("group links for a caller without a site address", () => {
     const anonymous = await connectWithoutOrigin(token);
     const shared = await call(anonymous, "share_group_order", {});
     expect(shared.ok).toBe(false);
-    if (!shared.ok) expect(shared.error.code).toBe("INTERNAL");
+    expect(shared).toMatchObject({ ok: false, error: { code: INTERNAL } });
 
     const revoked = await call(anonymous, "share_group_order", { revoke_only: true });
     expect(revoked.ok).toBe(true);
   });
 
   it("cannot start a group, and is told why", async () => {
-    const anonymous = await connectWithoutOrigin(await mintToken({ diet: "nonveg", city: "Pune" }));
+    const anonymous = await connectWithoutOrigin(await mintToken({ diet: "nonveg", city }));
     const out = await call(anonymous, "start_group_order", {});
     expect(out.ok).toBe(false);
-    if (!out.ok) expect(out.error.code).toBe("INTERNAL");
+    expect(out).toMatchObject({ ok: false, error: { code: INTERNAL } });
   });
 });
 
@@ -66,7 +72,7 @@ describe("callers the server cannot fully identify", () => {
     });
 
   it("is served as the generic api client in the tool-call log when it names none", async () => {
-    const token = await mintToken({ diet: "veg", city: "Pune" });
+    const token = await mintToken({ diet: "veg", city });
     const { userId } = (await verifyApiToken(token))!;
     const telemetry = await import("@/server/services/telemetry");
     const log = vi.spyOn(telemetry, "logToolCall").mockImplementation(() => undefined);
@@ -81,8 +87,13 @@ describe("callers the server cannot fully identify", () => {
   });
 
   it("is refused when no user is attached to the request", async () => {
-    const response = await serveMcp(listTools(), { userId: undefined as never, client: "x" }).catch((error: unknown) => error);
-    const failed = response instanceof Error || (response instanceof Response && (response.status >= 400 || (await response.text()).includes("error")));
-    expect(failed).toBe(true);
+    const log = vi.spyOn(await import("@/server/services/telemetry"), "logToolCall").mockImplementation(() => undefined);
+    const response = await serveMcp(listTools(), { userId: undefined as never, client: "x" });
+    const body = (await response.json()) as { error?: { code: number }; result?: unknown };
+    expect(response.status).toBe(HTTP_STATUS.INTERNAL);
+    expect(body.error?.code).toBe(INTERNAL_ERROR);
+    expect(body.result).toBeUndefined();
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 });

@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CITIES } from "@/core/constants";
 import { resetConfig } from "@/server/config";
 import { resetGeocoder, searchPlaces, type PlaceQuery } from "@/server/services/geocoder";
 
+const [homeCity] = CITIES;
+
 const BOX = { minLat: 12.7, maxLat: 13.2, minLng: 77.4, maxLng: 77.8 };
-const query = (over: Partial<PlaceQuery> = {}): PlaceQuery => ({ q: "Somewhere", city: "Bengaluru", centre: { lat: 12.97, lng: 77.59 }, box: BOX, ...over });
+const query = (over: Partial<PlaceQuery> = {}): PlaceQuery => ({ q: "Somewhere", city: homeCity, centre: { lat: 12.97, lng: 77.59 }, box: BOX, ...over });
 const inside = { lat: (BOX.minLat + BOX.maxLat) / 2, lng: (BOX.minLng + BOX.maxLng) / 2 };
 
 const place = (properties: Record<string, string>) => ({
@@ -40,9 +43,9 @@ describe("labels built from what the provider knows about a place", () => {
   });
 
   it("does not repeat a part that appears twice", async () => {
-    vi.mocked(fetch).mockResolvedValue(answer([place({ name: "Bengaluru", city: "Bengaluru" })]));
-    const { results } = await searchPlaces(query({ city: "Bengaluru" }));
-    expect(results[0]!.label).toBe("Bengaluru");
+    vi.mocked(fetch).mockResolvedValue(answer([place({ name: homeCity, city: homeCity })]));
+    const { results } = await searchPlaces(query({ city: homeCity }));
+    expect(results[0]!.label).toBe(homeCity);
   });
 });
 
