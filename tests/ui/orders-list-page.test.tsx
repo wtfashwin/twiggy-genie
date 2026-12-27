@@ -99,7 +99,7 @@ describe("orders page", () => {
       return { orders };
     });
     await mountPage();
-    const alert = screen.getByRole("alert");
+    const alert = (await screen.findByRole("alert"));
     expect(document.activeElement).toBe(alert);
     await userEvent.setup().click(retry());
     expect(screen.queryByRole("alert")).toBeNull();

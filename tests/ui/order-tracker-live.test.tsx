@@ -73,7 +73,7 @@ describe("live order card", () => {
     render(<OrderTracker orderId={ORDER} />);
     const message = "tracking is down";
     await flush(() => source().emit("error", new MessageEvent("error", { data: JSON.stringify({ message }) })));
-    expect(screen.getByRole("alert").textContent).toBe(message);
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
     await status(source(), orderView());
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -141,7 +141,7 @@ describe("cancelling from the card", () => {
     await status(source(), orderView());
     await click(button(/^Cancel/));
     await click(lastButton());
-    expect(screen.getByRole("alert").textContent).toBe(reason);
+    expect((await screen.findByRole("alert")).textContent).toBe(reason);
     await status(source(), orderView({ status: "OUT_FOR_DELIVERY" }));
     expect(screen.queryByRole("alert")).toBeNull();
   });

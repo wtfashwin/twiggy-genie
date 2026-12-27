@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,7 @@ vi.mock("@/components/api", async (orig) => ({ ...(await orig<typeof import("@/c
 
 import ConnectPage from "@/app/connect/page";
 import { api } from "@/components/api";
+import { FALLBACK_ERRORS } from "@/components/form-errors";
 
 import { deferred, fakeApi, type Handler } from "./support/fake-api";
 import { me } from "./support/fixtures";
@@ -110,9 +111,9 @@ describe("connect page: token list", () => {
     const alert = screen.getByRole("alert");
     expect(alert.textContent!.length).toBeGreaterThan(0);
     await user().click(within(alert).getByRole("button"));
+    await screen.findByText("Back again");
     expect(calls).toBe(2);
-    expect(document.body.textContent).toContain("Back again");
-    expect(screen.queryAllByRole("alert")).toHaveLength(0);
+    await waitFor(() => expect(screen.queryAllByRole("alert")).toHaveLength(0));
   });
 
   it("a list that arrives after leaving the page is ignored", async () => {
@@ -183,9 +184,9 @@ describe("connect page: creating and revoking", () => {
     await u.click(createButton());
     const post = vi.mocked(api).mock.calls.find(([p, c]) => p === "/api/tokens" && c?.method === "POST")!;
     expect(post[1]).toMatchObject({ body: { label } });
-    expect(Array.from(document.querySelectorAll("code")).some((c) => c.textContent === created)).toBe(true);
+    await waitFor(() => expect(Array.from(document.querySelectorAll("code")).some((c) => c.textContent === created)).toBe(true));
     expect(snippets().every((s) => s.includes(created))).toBe(true);
-    expect(screen.getByRole("listitem").textContent).toContain(label);
+    expect((await screen.findByRole("listitem")).textContent).toContain(label);
   });
 
   it("a failed create shows the reason; a thrown non-error shows a general message", async () => {
@@ -198,11 +199,12 @@ describe("connect page: creating and revoking", () => {
     });
     const u = user();
     await u.click(createButton());
-    expect(screen.getByRole("alert").textContent).toBe("Too many tokens");
+    expect((await screen.findByRole("alert")).textContent).toBe("Too many tokens");
     fail = "boom";
     await u.click(createButton());
+    await waitFor(() => expect(screen.getByRole("alert").textContent).not.toBe("Too many tokens"));
     const text = screen.getByRole("alert").textContent!;
-    expect(text.length).toBeGreaterThan(0);
+    expect(text).toBe(FALLBACK_ERRORS.createToken);
     expect(text).not.toContain("boom");
   });
 
@@ -214,9 +216,8 @@ describe("connect page: creating and revoking", () => {
     });
     const drop = tokenItems()[1]!;
     await user().click(within(drop).getByRole("button"));
-    await settle();
+    await waitFor(() => expect(tokenItems()).toHaveLength(1));
     expect(vi.mocked(api).mock.calls.some(([p, c]) => p === "/api/tokens/drop" && c?.method === "DELETE")).toBe(true);
-    expect(tokenItems()).toHaveLength(1);
     expect(document.body.textContent).toContain("Drop");
     expect(screen.getByRole("listitem").textContent).not.toContain("Drop");
   });
@@ -232,11 +233,10 @@ describe("connect page: creating and revoking", () => {
     const revoke = () => within(screen.getByRole("listitem")).getByRole("button");
     const u = user();
     await u.click(revoke());
-    expect(screen.getByRole("alert").textContent).toBe("Not allowed");
+    expect((await screen.findByRole("alert")).textContent).toBe("Not allowed");
     fail = 7;
     await u.click(revoke());
-    expect(screen.getByRole("alert").textContent!.length).toBeGreaterThan(0);
-    expect(screen.getByRole("alert").textContent).not.toBe("Not allowed");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(FALLBACK_ERRORS.revokeToken));
   });
 });
 
@@ -255,7 +255,7 @@ describe("connect page: copy buttons", () => {
     expect(copyStatuses()).toHaveLength(0);
     await act(async () => void fireEvent.click(copyButtons()[0]!));
     expect(writeText).toHaveBeenCalledWith(snippets()[0]);
-    expect(copyStatuses()).toHaveLength(1);
+    expect(copyStatuses()).toHaveLength(1); // the click ran inside act, which flushed the clipboard promise
     await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
     expect(copyStatuses()).toHaveLength(0);
   });
@@ -268,7 +268,7 @@ describe("connect page: copy buttons", () => {
     await u.click(copyButtons()[0]!);
     writeText.mockResolvedValue(undefined);
     await u.click(copyButtons()[1]!);
-    expect(new Set(copyStatuses()).size).toBe(2);
+    await waitFor(() => expect(new Set(copyStatuses()).size).toBe(2));
   });
 
   it("a fresh token can be copied on its own", async () => {
@@ -278,7 +278,7 @@ describe("connect page: copy buttons", () => {
     stubClipboard(u);
     writeText.mockResolvedValue(undefined);
     await u.click(createButton());
-    await u.click(screen.getByRole("button", { name: /copy token/i }));
-    expect(writeText).toHaveBeenCalledWith(created);
+    await u.click(await screen.findByRole("button", { name: /copy token/i }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(created));
   });
 });

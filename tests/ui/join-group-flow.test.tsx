@@ -72,7 +72,7 @@ describe("joining a group order", () => {
       return me();
     });
     await mountJoin();
-    expect(screen.getByRole("alert").textContent!.length).toBeGreaterThan(0);
+    expect((await screen.findByRole("alert")).textContent!.length).toBeGreaterThan(0);
     await userEvent.setup().click(screen.getByRole("button"));
     expect(screen.queryAllByRole("alert").map((a) => a.textContent).join("")).toBe("");
     expect(joinButton().disabled).toBe(false);
@@ -116,7 +116,7 @@ describe("joining a group order", () => {
     });
     await mountJoin();
     await userEvent.setup().click(joinButton());
-    const alert = screen.getByRole("alert");
+    const alert = (await screen.findByRole("alert"));
     expect(alert.textContent).toBe(joinProblem(failure));
     expect(document.activeElement).toBe(alert);
     expect(joinButton().disabled).toBe(false);

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render as mountTree, screen } from "@testing-library/react";
+import { act, cleanup, render as mountTree, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -80,7 +80,8 @@ describe("a late reply never beats a newer choice", () => {
     await pasteInto(search(), query);
     await user.click(button(copy.searchButton));
     await flush();
-    await user.click(screen.getByRole("option", { name: "Indiranagar" }));
+    await user.click(await screen.findByRole("option", { name: "Indiranagar" }));
+    await waitFor(() => expect(picks()).toHaveLength(1)); // the choice has landed before the late fix does
     await act(async () => fix({ coords: { latitude: 1, longitude: 2 } }));
     expect(picks().map((c) => c.pick)).toEqual([{ source: "search", lat: 12.9, lng: 77.6, label: "Indiranagar" }]);
     expect(screen.queryAllByRole("button", { name: copy.gpsAsking })).toHaveLength(0);
@@ -100,6 +101,7 @@ describe("a late reply never beats a newer choice", () => {
     await flush();
     first.resolve(answerWith("old"));
     await flush();
+    await screen.findAllByRole("option", { name: "new" });
     expect(screen.getAllByRole("option", { name: /new|old/ }).map((o) => o.textContent)).toEqual(["new"]);
     expect(listed()).not.toContain("old");
   });

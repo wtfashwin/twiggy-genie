@@ -300,7 +300,7 @@ describe("profile page: saving", () => {
     window.HTMLElement.prototype.scrollIntoView = scroll;
     window.location.hash = "#food";
     await open();
-    expect(scroll).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
   });
 
   it("does nothing special for another hash, and copes with a missing card", async () => {

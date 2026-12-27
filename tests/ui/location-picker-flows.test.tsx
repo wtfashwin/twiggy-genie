@@ -301,6 +301,7 @@ describe("location picker: search", () => {
     mount();
     await type(search(), "indira");
     await user.click(button(copy.searchButton));
+    await screen.findByRole("button", { name: copy.searchButton }); // the button says "Searching…" until the reply is in
     await flush();
   }
   const selected = () => options().findIndex((o) => o.getAttribute("aria-selected") === "true");

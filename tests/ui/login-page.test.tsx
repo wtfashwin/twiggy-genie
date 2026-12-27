@@ -120,7 +120,7 @@ describe("log in page", () => {
     render(<LoginPage />);
     await fill(user);
     await user.click(submit());
-    const alert = screen.getByRole("alert");
+    const alert = (await screen.findByRole("alert"));
     expect(alert.textContent).toBe(reason);
     expect(document.activeElement).toBe(alert);
     expect(nav.replace).not.toHaveBeenCalled();
@@ -136,7 +136,7 @@ describe("log in page", () => {
     render(<LoginPage />);
     await fill(user);
     await user.click(submit());
-    const text = screen.getByRole("alert").textContent!;
+    const text = (await screen.findByRole("alert")).textContent!;
     expect(text).toBe(FALLBACK_ERRORS.login);
     expect(text).not.toContain("boom");
   });

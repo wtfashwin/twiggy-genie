@@ -175,7 +175,7 @@ describe("sign up page", () => {
     render(<SignupPage />);
     await typeInto(u, "Email", good);
     await u.click(submitButton());
-    const alert = screen.getByRole("alert");
+    const alert = (await screen.findByRole("alert"));
     expect(document.activeElement).toBe(alert);
     const link = screen.getAllByRole("link").find((l) => l.getAttribute("href") === loginHref(good));
     expect(link!.textContent).toMatch(/log in/i);
@@ -190,7 +190,7 @@ describe("sign up page", () => {
     render(<SignupPage />);
     await typeInto(u, "Email", good);
     await u.click(submitButton());
-    expect(screen.getByRole("alert").textContent).toContain(EMAIL_HELP);
+    expect((await screen.findByRole("alert")).textContent).toContain(EMAIL_HELP);
     expect(screen.getAllByRole("link").some((l) => l.getAttribute("href") === loginHref(good))).toBe(false);
   });
 
@@ -202,7 +202,7 @@ describe("sign up page", () => {
     render(<SignupPage />);
     await typeInto(u, "Email", good);
     await u.click(submitButton());
-    const text = screen.getByRole("alert").textContent!;
+    const text = (await screen.findByRole("alert")).textContent!;
     expect(text).toBe("Sign-up did not work. Check your connection and try again."); // the page's own fallback, not exported
     expect(text).not.toContain("boom");
   });
