@@ -11,7 +11,10 @@ vi.mock("@/server/services/tokens", () => ({
 vi.mock("@/server/services/telemetry", () => ({ hitRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }) }));
 vi.mock("@/server/mcp/handler", () => ({
   // Stands in for the SDK transport: reads the whole body.
-  serveMcp: async (request: Request) => new Response(String((await request.arrayBuffer()).byteLength)),
+  serveMcp: async (request: Request) => {
+    if (request.headers.has("x-transport-fails")) throw new Error("transport crashed");
+    return new Response(String((await request.arrayBuffer()).byteLength));
+  },
 }));
 
 import { MAX_BODY_BYTES } from "@/server/http";
@@ -61,6 +64,11 @@ describe("/mcp route", () => {
     expect(res.headers.get("retry-after")).toBe("1");
     expect((await res.json()).error.code).toBe("SERVICE_UNAVAILABLE");
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
+  });
+
+  it("lets a failure that is not an oversize body reach the platform", async () => {
+    const failure = POST(new Request("http://x/mcp", { method: "POST", headers: { authorization: "Bearer tw_x", "x-transport-fails": "1" }, body: "{}" }));
+    await expect(failure).rejects.toThrow("transport crashed");
   });
 
   it("exposes retry-after to browsers", () => {
