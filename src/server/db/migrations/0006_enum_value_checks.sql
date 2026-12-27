@@ -1,4 +1,4 @@
--- NOT VALID: new and changed rows are checked now; rows already stored are not scanned, so an old odd row cannot stop the migration. Find them with the selects in docs/REFERENCE.md, fix them, then run ALTER TABLE ... VALIDATE CONSTRAINT <name>.
+-- NOT VALID: new and changed rows are checked now; rows already stored are not scanned, so an old odd row cannot stop the migration. Find them with the selects in docs/how-to/deploy-to-vercel-and-neon.md, fix them, then run ALTER TABLE ... VALIDATE CONSTRAINT <name>.
 ALTER TABLE "dishes" ADD CONSTRAINT "dishes_veg_type_chk" CHECK ("dishes"."veg_type" in ('veg', 'egg', 'nonveg')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "dishes" ADD CONSTRAINT "dishes_allergens_chk" CHECK ("dishes"."allergens" <@ array['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish']::text[]) NOT VALID;--> statement-breakpoint
 ALTER TABLE "profiles" ADD CONSTRAINT "profiles_city_chk" CHECK ("profiles"."city" in ('Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune')) NOT VALID;--> statement-breakpoint

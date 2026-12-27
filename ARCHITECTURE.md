@@ -1,6 +1,6 @@
 # How Twiggy Genie is built
 
-This page explains the whole app in plain words. Exact settings, limits, error codes and API routes are in [docs/REFERENCE.md](docs/REFERENCE.md).
+This page explains the whole app in plain words. Exact settings, limits, error codes and API routes are in the [reference](docs/reference/configuration.md). The docs home is [docs/README.md](docs/README.md).
 
 ## The big picture
 
