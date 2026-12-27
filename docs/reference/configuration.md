@@ -70,7 +70,7 @@ Each must be at least 16 characters.
 
 | Variable | Meaning |
 |---|---|
-| `EVAL_RUNNER_KEY` | Lets test users from `/api/eval/token` use Genie. The eval runner sends it as `x-eval-key`. Required in production. |
+| `EVAL_RUNNER_KEY` | Lets test users from `/api/eval/token` use Genie. The eval runner sends it as `x-eval-key`. The app starts without it, but then test users can use Genie only in local development. Docker Compose requires it. |
 | `CRON_SECRET` | Vercel Cron sends it to `/api/cron/cleanup`. |
 | `ADMIN_KEY` | Turns on `POST /api/admin/stock`. Sent as `x-admin-key`. Unset means that route is 404. |
 

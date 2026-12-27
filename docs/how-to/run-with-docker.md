@@ -51,7 +51,7 @@ Both ports bind to 127.0.0.1, so nothing outside your machine can reach them. Th
    export CRON_SECRET=$(openssl rand -hex 24)
    ```
 
-   Compose stops with a message if either is missing. Model keys (`GROQ_API_KEY` and the others) and `MODEL_ID` are optional and pass through the same way.
+   Compose stops with a message if either is missing. These optional settings also pass through from your shell: `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `MODEL_ID`, `GENIE_FALLBACK_MODELS`, `ADMIN_KEY` and `PUBLIC_URL`. For any other setting, add it to the `app` service's `environment` in `compose.yaml`.
 
 2. Start the app:
 
