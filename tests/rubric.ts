@@ -242,7 +242,7 @@ export const AREAS: readonly { area: string; points: string; items: readonly Rub
       { id: "engineering-1", claim: "Every tunable read once and validated at boot; .env.example stays in sync", tests: ["config"] },
       { id: "engineering-2", claim: "Retention job removes expired rows in batches", tests: ["retention cleanup"] },
       { id: "engineering-3", claim: "Dataset pinned by sha256; the facts the design relies on are checked", tests: ["dataset facts"] },
-      { id: "engineering-4", claim: "Deployment, README, ARCHITECTURE.md, CI", tests: [], manual: "README.md, docs/ARCHITECTURE.md, .github/workflows/ci.yml" },
+      { id: "engineering-4", claim: "Deployment, README, ARCHITECTURE.md, CI", tests: [], manual: "README.md, ARCHITECTURE.md, .github/workflows/ci.yml" },
     ],
   },
   {
