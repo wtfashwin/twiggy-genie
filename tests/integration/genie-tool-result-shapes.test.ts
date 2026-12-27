@@ -44,6 +44,22 @@ vi.mock("@/server/services/cart", async (importOriginal) => {
   };
 });
 
+const plainUserText = vi.hoisted(() => ({ on: false }));
+vi.mock("ai", async (importOriginal) => {
+  const original = await importOriginal<typeof import("ai")>();
+  return {
+    ...original,
+    convertToModelMessages: async (...args: Parameters<typeof original.convertToModelMessages>) => {
+      const converted = await original.convertToModelMessages(...args);
+      if (!plainUserText.on) return converted;
+      const at = converted.findLastIndex((m) => m.role === "user");
+      const newest = converted[at];
+      if (newest?.role === "user" && Array.isArray(newest.content)) converted[at] = { ...newest, content: newest.content.map((p) => (p.type === "text" ? p.text : "")).join("") };
+      return converted;
+    },
+  };
+});
+
 type StreamPart = Awaited<ReturnType<MockLanguageModelV4["doStream"]>>["stream"] extends ReadableStream<infer P> ? P : never;
 type CallOptions = Parameters<MockLanguageModelV4["doStream"]>[0];
 
@@ -145,6 +161,7 @@ beforeAll(async () => {
 afterEach(() => {
   faults.queue.clear();
   failSwap.next = undefined;
+  plainUserText.on = false;
   vi.restoreAllMocks();
 });
 
@@ -590,5 +607,40 @@ describe("more turn shapes", () => {
     const conversation = (calls[0]?.prompt ?? []).filter((m) => m.role !== "system");
     expect(conversation.length).toBeGreaterThan(0);
     expect(JSON.stringify(conversation)).not.toContain("twiggy_context");
+  });
+});
+
+describe("swap refusals and plain-text user messages", () => {
+  const tap = (dish_id: string): UIMessage => ({ ...user("Pick this instead"), metadata: { swap: { dish_id } } });
+
+  it("falls back to the same words as other message-less failures when a swap is refused with no message", async () => {
+    const { userId, history, dishes } = await previewedUser(1);
+    const cat = await getCatalogue();
+    const mate = [...(cat.dishesByRestaurant.get(dishes[0]!.restaurantId) ?? [])].find((d) => d.id !== dishes[0]!.id && d.vegType === "veg" && !d.allergens.includes("peanut"))!;
+    // The fallback as the summary-failure reply shows it, for a swap that went through.
+    fault("preview_order", bareError);
+    const reference = (await turn(userId, [...history, tap(mate.id)], scripted([]).model)).text;
+    const fallback = /summary: (.+?) Ask me/.exec(reference)![1]!;
+    const second = await previewedUser(1);
+    const nameless = Object.assign(new DomainError("INTERNAL", "ignored"), { toJSON: () => ({ code: "INTERNAL" }) });
+    failSwap.next = nameless;
+    const before = await expectOk(second.client, "view_cart");
+    const refused = await turn(second.userId, [...second.history, tap(second.dishes[0]!.id)], scripted([]).model);
+    expect(refused.text).toContain(fallback);
+    expect(refused.text).not.toContain(nameless.message);
+    expect(await expectOk(second.client, "view_cart")).toEqual(before);
+  });
+
+  it("puts the turn context before the text when the newest user message is plain text", async () => {
+    const { userId } = await newUser({ diet: "veg", city: "Bengaluru" });
+    plainUserText.on = true;
+    const typed = "paneer wrap please";
+    const { model, calls } = scripted([say("ok")]);
+    await turn(userId, [user(typed)], model);
+    const prompt = calls[0]!.prompt.filter((m) => m.role === "user").at(-1)!;
+    const texts = (prompt.content as Array<{ type: string; text: string }>).map((p) => p.text);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toMatch(/^<twiggy_context>/);
+    expect(texts[1]).toBe(typed);
   });
 });
