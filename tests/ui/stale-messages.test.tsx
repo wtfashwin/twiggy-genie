@@ -1,17 +1,9 @@
-import { type ReactElement } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// No DOM: a tiny hook runner. Effects run once per render when `runEffects` is on.
-const h = vi.hoisted(() => ({ slots: [] as unknown[], at: 0, effects: [] as (() => void)[], api: vi.fn(), me: { me: { account: { name: "A" } }, failed: false, reload: () => undefined } }));
-vi.mock("react", async (orig) => ({
-  ...(await orig<typeof import("react")>()),
-  useState: <T,>(init: T) => {
-    const k = h.at++;
-    if (!(k in h.slots)) h.slots[k] = init;
-    return [h.slots[k] as T, (v: T | ((p: T) => T)) => void (h.slots[k] = typeof v === "function" ? (v as (p: T) => T)(h.slots[k] as T) : v)];
-  },
-  useEffect: (fn: () => void) => void h.effects.push(fn),
-}));
+const h = vi.hoisted(() => ({ api: vi.fn(), me: { me: { account: { name: "A" } }, failed: false, reload: () => undefined } }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ replace: () => undefined }) }));
 vi.mock("@/components/api", () => ({ api: h.api }));
 vi.mock("@/components/use-me", () => ({ useMe: () => h.me }));
@@ -19,81 +11,77 @@ vi.mock("@/components/nav", () => ({ Nav: () => null }));
 
 import OrdersPage from "@/app/orders/page";
 import { CartPanel } from "@/components/chat/cart-panel";
+import { inr } from "@/components/ui";
+import type { CartView, OrderView } from "@/core/schemas";
 
-const render = <P,>(C: (p: P) => unknown, p: P) => {
-  h.at = 0;
-  h.effects = [];
-  return C(p) as ReactElement<Record<string, unknown>>;
-};
-const find = (n: unknown, pred: (p: Record<string, unknown>) => boolean): boolean => {
-  if (Array.isArray(n)) return n.some((c) => find(c, pred));
-  if (!n || typeof n !== "object" || !("props" in n)) return false;
-  const p = (n as ReactElement<Record<string, unknown>>).props;
-  return pred(p) || find(p.children, pred);
-};
-const flush = () => new Promise((r) => setTimeout(r, 0));
+import { order } from "./support/fixtures";
+
+const dish = { dish_id: "d1", name: "Masala dosa", qty: 1, price_inr: 90, line_total_inr: 90, veg_type: "veg", spice_level: 1, allergens: [], prep_minutes: 10 };
+const cart = { items: [dish], item_count: 1, total_inr: dish.line_total_inr, within_budget: true, high_value: false, reconfirmation_needed_for: [], notes: [], constraints: {}, version: 1 } as unknown as CartView;
+const failure = "Try again.";
+const typing = () => userEvent.setup({ delay: null });
+const more = () => screen.getByRole("button", { name: `One more ${dish.name}` });
 
 beforeEach(() => {
-  h.slots = [];
   h.api.mockReset();
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("stale messages go away", () => {
   it("orders: a failed load shows an alert, and a successful retry removes it", async () => {
+    const user = typing();
     h.api.mockRejectedValueOnce(new Error("x"));
-    render(OrdersPage, {});
-    h.effects.forEach((e) => e());
-    await flush();
-    expect(find(render(OrdersPage, {}), (p) => p.role === "alert")).toBe(true);
+    render(<OrdersPage />);
+    expect((await screen.findByRole("alert")).textContent).toContain("We could not load your orders");
     h.api.mockResolvedValueOnce({ orders: [] });
-    h.slots[h.slots.findIndex((s) => s === 0)] = 1; // attempt counter
-    render(OrdersPage, {});
-    h.effects.forEach((e) => e());
-    await flush();
-    expect(find(render(OrdersPage, {}), (p) => p.role === "alert")).toBe(false);
+    await user.click(screen.getByRole("button", { name: /try again/i }));
+    await screen.findByText(/no orders yet/i);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("cart: a failed change shows a problem, the next success clears it", async () => {
-    h.api.mockResolvedValue({ items: [], notes: [], constraints: {} });
-    const get = () => render(CartPanel, { refreshKey: "k" }).props as { problem?: string; onChange: (d: string, q: number) => Promise<void> };
-    h.api.mockRejectedValueOnce(new Error("Try again."));
-    await get().onChange("d1", 1);
-    expect(get().problem).toBe("Try again.");
-    await get().onChange("d1", 1);
-    expect(get().problem).toBeUndefined();
+    const user = typing();
+    h.api.mockResolvedValue(cart);
+    render(<CartPanel refreshKey="k" />);
+    await screen.findByText(dish.name);
+    h.api.mockRejectedValueOnce(new Error(failure));
+    await user.click(more());
+    expect((await screen.findByRole("alert")).textContent).toBe(failure);
+    await user.click(more());
+    await act(async () => undefined);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("cart: a successful poll clears an old problem, and a successful change tells the page the cart was edited", async () => {
-    h.api.mockResolvedValue({ items: [], notes: [], constraints: {} });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const edited = vi.fn();
-    const get = () => render(CartPanel, { refreshKey: "k", onEdited: edited } as never).props as { problem?: string; onChange: (d: string, q: number) => Promise<void> };
-    h.api.mockRejectedValueOnce(new Error("Try again."));
-    await get().onChange("d1", 1);
-    expect(get().problem).toBe("Try again.");
+    h.api.mockResolvedValue(cart);
+    render(<CartPanel refreshKey="k" onEdited={edited} />);
+    await act(async () => undefined);
+    h.api.mockRejectedValueOnce(new Error(failure));
+    await act(async () => more().click());
+    expect(screen.getByRole("alert").textContent).toBe(failure);
     expect(edited).not.toHaveBeenCalled();
-    const stop = h.effects[0]!() as unknown as () => void; // the poll
-    await flush();
-    stop();
-    expect(get().problem).toBeUndefined();
-    await get().onChange("d1", 1);
+    await act(async () => void (await vi.runOnlyPendingTimersAsync())); // the next poll
+    expect(screen.queryByRole("alert")).toBeNull();
+    await act(async () => more().click());
     expect(edited).toHaveBeenCalledTimes(1);
   });
 
   it("orders: the load error takes focus when it appears", async () => {
     h.api.mockRejectedValueOnce(new Error("x"));
-    render(OrdersPage, {});
-    h.effects.forEach((e) => e());
-    await flush();
-    const tree = render(OrdersPage, {});
-    expect(find(tree, (p) => p.role === "alert" && p.tabIndex === -1 && typeof p.ref === "function")).toBe(true);
+    render(<OrdersPage />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(alert);
   });
 
   it("orders: a cancelled card shows the refund", async () => {
-    const order = { order_id: "o1", status: "CANCELLED", refund_inr: 124, total_inr: 124, placed_at: "2026-12-23T10:00:00.000Z", restaurant: { name: "Dosa Hub" }, items: [] };
-    h.api.mockResolvedValueOnce({ orders: [order] });
-    render(OrdersPage, {});
-    h.effects.forEach((e) => e());
-    await flush();
-    expect(JSON.stringify(render(OrdersPage, {}))).toContain("Refund");
+    const cancelled: OrderView = order({ status: "CANCELLED", can_cancel: false, refund_inr: 124, total_inr: 124 });
+    h.api.mockResolvedValueOnce({ orders: [cancelled] });
+    render(<OrdersPage />);
+    expect((await screen.findByText(/^Refund/)).textContent).toContain(inr(cancelled.refund_inr ?? 0));
   });
 });

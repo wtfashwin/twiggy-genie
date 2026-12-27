@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { FALLBACK_ERRORS } from "@/components/form-errors";
 import { api } from "@/components/api";
 import { Nav } from "@/components/nav";
 import { Badge, Button, Card, ErrorNote, Field, Input } from "@/components/ui";
@@ -119,7 +120,7 @@ export default function ConnectPage() {
                 setFresh(created.token);
                 setVersion((v) => v + 1);
               } catch (err) {
-                setError(err instanceof Error ? err.message : "Could not create a token");
+                setError(err instanceof Error ? err.message : FALLBACK_ERRORS.createToken);
               }
             }}
           >
@@ -179,7 +180,7 @@ export default function ConnectPage() {
                         setNotice(`Token ${t.label} revoked.`);
                         setVersion((v) => v + 1);
                       } catch (err) {
-                        setError(err instanceof Error ? err.message : "Could not revoke the token");
+                        setError(err instanceof Error ? err.message : FALLBACK_ERRORS.revokeToken);
                       }
                     }}
                   >

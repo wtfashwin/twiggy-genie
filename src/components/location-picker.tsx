@@ -95,14 +95,14 @@ export function LocationPicker({ value, onChange, idleLine, onBlocked }: { value
     if (outOfArea) onChange({ pick: undefined });
   };
 
-  const choose = (next: Pick, nextCity?: City) => {
+  const choose = (next: Pick) => {
     gpsSeq.current.invalidate();
     searchSeq.current.invalidate(); // a search reply still on its way must not reopen its list
     setGps("idle");
     setCoordsError(undefined);
     setSearch(IDLE_SEARCH);
     setActive(-1);
-    onChange({ pick: next, ...(nextCity ? { city: nextCity } : {}) });
+    onChange({ pick: next });
   };
 
   const on: Handlers = {

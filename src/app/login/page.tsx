@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
+import { FALLBACK_ERRORS } from "@/components/form-errors";
 import { api } from "@/components/api";
 import { AuthShell } from "@/components/auth-shell";
 import { nextQuery, safeNextPath } from "@/components/group-join";
@@ -59,7 +60,7 @@ function LoginForm() {
               setPassword("");
               router.replace(next ?? "/chat");
             } catch (err) {
-              setError(err instanceof Error ? err.message : "Login failed");
+              setError(err instanceof Error ? err.message : FALLBACK_ERRORS.login);
               setBusy(false);
             }
           }}

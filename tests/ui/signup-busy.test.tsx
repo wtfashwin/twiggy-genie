@@ -1,81 +1,73 @@
-import { renderToStaticMarkup } from "react-dom/server";
+// @vitest-environment happy-dom
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// No DOM here, so a tiny hook runner stands in for React: slots in call order, effects never run.
-const hooks = vi.hoisted(() => ({ slots: [] as unknown[], at: 0 }));
-vi.mock("react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react")>()),
-  useState: <T,>(init: T) => {
-    const k = hooks.at++;
-    if (!(k in hooks.slots)) hooks.slots[k] = init;
-    return [hooks.slots[k] as T, (v: T) => void (hooks.slots[k] = v)];
-  },
-  useRef: <T,>(init: T) => ({ current: init }),
-  useEffect: () => undefined,
-}));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: () => undefined }) }));
-const apiMock = vi.hoisted(() => vi.fn());
-vi.mock("@/components/api", () => ({ api: apiMock, ApiError: class extends Error {} }));
+vi.mock("next/navigation", () => {
+  const router = { replace: () => undefined };
+  return { useRouter: () => router };
+});
+vi.mock("@/components/api", async (orig) => ({ ...(await orig<typeof import("@/components/api")>()), api: vi.fn() }));
 
 import SignupPage from "@/app/signup/page";
+import { api } from "@/components/api";
 
-const render = () => {
-  hooks.at = 0;
-  return renderToStaticMarkup(SignupPage() as never);
-};
+import { apiError, fakeApi } from "./support/fake-api";
+
+const email = "asha@example.com";
+const password = "long enough password";
+
+/** The server for a signed-out visitor; `signup` decides what creating the account does. */
+function serve(signup: () => unknown) {
+  vi.mocked(api).mockImplementation(
+    fakeApi({
+      "GET /api/me": () => {
+        throw apiError(401, "UNAUTHENTICATED", "Sign in");
+      },
+      "POST /api/auth/signup": signup,
+    }) as never,
+  );
+}
+const submitButton = () => screen.getByRole("button", { name: /^(Create account|Creating)/ }) as HTMLButtonElement;
+async function signUp() {
+  const user = userEvent.setup();
+  render(<SignupPage />);
+  await user.type(screen.getByLabelText("Email"), email);
+  await user.type(screen.getByLabelText(/^Password/), password);
+  await user.click(submitButton());
+}
+
 beforeEach(() => {
-  hooks.slots = [];
-  apiMock.mockReset();
+  vi.mocked(api).mockReset();
 });
 
 describe("sign-up while the profile page is opening", () => {
   it("says nothing before sign-up", () => {
-    expect(render()).not.toContain("Account created");
+    serve(() => ({}));
+    render(<SignupPage />);
+    expect(document.body.textContent).not.toContain("Account created");
   });
 
   it("after the account is made, keeps the button disabled and says what is happening", async () => {
-    apiMock.mockResolvedValue({});
-    render();
-    // submit is the form's onSubmit; reach it through the rendered element's props.
-    hooks.at = 0;
-    const form = findForm(SignupPage());
-    await form.props.onSubmit({ preventDefault: () => undefined });
-    const html = render();
-    expect(html).toContain("Account created. Opening your profile…");
-    expect(html).toContain('disabled=""');
-    expect(html).toMatch(/role="status"/);
+    serve(() => ({}));
+    await signUp();
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("Account created. Opening your profile");
+    expect(submitButton().disabled).toBe(true);
   });
 
   it("leaves the checks to the page's own messages, not the browser's bubble", () => {
-    expect(render()).toContain('noValidate=""');
+    serve(() => ({}));
+    render(<SignupPage />);
+    expect(document.querySelector("form")!.noValidate).toBe(true);
   });
 
   it("a failed sign-up shows no opening line and enables the button again", async () => {
-    apiMock.mockRejectedValue(new Error("x"));
-    hooks.at = 0;
-    await findForm(SignupPage()).props.onSubmit({ preventDefault: () => undefined });
-    const html = render();
-    expect(html).not.toContain("Account created");
-    expect(html).not.toContain('disabled=""');
+    serve(() => {
+      throw new Error("x");
+    });
+    await signUp();
+    expect(document.body.textContent).not.toContain("Account created");
+    expect(submitButton().disabled).toBe(false);
   });
 });
-
-type El = { type?: unknown; props?: { children?: unknown; onSubmit?: (e: unknown) => Promise<void> | void } };
-function findForm(node: unknown): { props: { onSubmit: (e: unknown) => Promise<void> } } {
-  const el = node as El;
-  if (el?.type === "form") return el as never;
-  const kids = el?.props?.children;
-  for (const k of Array.isArray(kids) ? kids : [kids]) {
-    if (k && typeof k === "object") {
-      const hit = (() => {
-        try {
-          return findForm(k);
-        } catch {
-          return undefined;
-        }
-      })();
-      if (hit) return hit;
-    }
-  }
-  throw new Error("no form");
-}

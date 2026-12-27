@@ -1,41 +1,38 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// No DOM here, so a tiny hook runner stands in for React: slots in call order, effects run at once.
-const hooks = vi.hoisted(() => ({ slots: [] as unknown[], at: 0 }));
-vi.mock("react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react")>()),
-  useState: <T,>(init: T) => {
-    const k = hooks.at++;
-    if (!(k in hooks.slots)) hooks.slots[k] = init;
-    return [hooks.slots[k] as T, (v: T) => void (hooks.slots[k] = v)];
-  },
-  useRef: <T,>(init: T) => {
-    const k = hooks.at++;
-    if (!(k in hooks.slots)) hooks.slots[k] = { current: init };
-    return hooks.slots[k];
-  },
-  useEffect: () => undefined,
-}));
-const request = vi.hoisted(() => vi.fn(async () => ({})));
-vi.mock("@/components/api", () => ({ api: request, ApiError: class extends Error {} }));
+const request = vi.hoisted(() => vi.fn());
+vi.mock("@/components/api", async (orig) => ({ ...(await orig<typeof import("@/components/api")>()), api: request }));
 
 import { OrderTracker } from "@/components/chat/order-tracker";
 
+import { order } from "./support/fixtures";
+import { FakeEventSource } from "./support/network";
+
 describe("focus after cancel", () => {
   beforeEach(() => {
-    hooks.slots = [];
-    hooks.at = 0;
+    FakeEventSource.all = [];
+    vi.stubGlobal("EventSource", FakeEventSource);
+    // The next frame comes at once, so the test needs no timer.
+    vi.stubGlobal("requestAnimationFrame", (fn: () => void) => fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    request.mockReset();
   });
 
   it("moves focus to the status line once the cancel finishes", async () => {
-    const focus = vi.fn();
-    vi.stubGlobal("requestAnimationFrame", (fn: () => void) => fn());
-    // Slots in call order: view, stream problem, cancelling, confirming, note, status ref.
-    hooks.slots[0] = { order_id: "o", status: "PLACED", timeline: [], items: [], restaurant: { restaurant_id: "r", name: "X" } };
-    hooks.slots[5] = { current: { focus } };
-    const card = OrderTracker({ orderId: "o" }) as unknown as { props: { onCancel: () => Promise<void> } };
-    await card.props.onCancel();
-    expect(focus).toHaveBeenCalledTimes(1);
-    vi.unstubAllGlobals();
+    const user = userEvent.setup();
+    const placed = order();
+    request.mockImplementation(async (path: string) => (path.endsWith("/cancel") ? {} : order({ status: "CANCELLED", can_cancel: false, refund_inr: placed.total_inr })));
+    render(<OrderTracker orderId={placed.order_id} />);
+    act(() => FakeEventSource.all[0]!.emit("status", new MessageEvent("status", { data: JSON.stringify(placed) })));
+    await user.click(screen.getByRole("button", { name: /^cancel/i }));
+    await user.click(screen.getByRole("button", { name: /yes, cancel/i }));
+    const status = document.querySelector<HTMLElement>("span[tabindex='-1']")!;
+    expect(status.textContent).toMatch(/cancelled/i);
+    expect(document.activeElement).toBe(status);
   });
 });

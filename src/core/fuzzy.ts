@@ -21,7 +21,8 @@ export function dice(a: string, b: string): number {
     total += n;
   }
   for (const n of gb.values()) total += n;
-  return total === 0 ? 0 : (2 * overlap) / total;
+  // The padding in bigrams() gives every string at least one bigram, so total is never 0.
+  return (2 * overlap) / total;
 }
 
 export interface NameCandidate<T> {

@@ -181,9 +181,9 @@ export async function updateProfile(userId: string, input: z.infer<typeof Profil
     if (!saved) throw new DomainError("PROFILE_MISSING", "This account has no profile yet.", { hint: "Sign out and sign in again. If this stays, contact support." });
     // A save that leaves budget out keeps the saved one; only an explicit null (or empty) clears it.
     const budget = input.budget === undefined ? saved.budgetInr : input.budget;
-    const next = normalizeProfile({ ...input, budget, city: input.city ?? saved.city, diet: input.diet ?? saved.diet ?? unsetProfile().diet });
+    const next = normalizeProfile({ ...input, budget, city: input.city ?? saved.city, diet: input.diet ?? saved.diet });
     // Allergies are replaced only when the save carries them, so a diet-only save keeps the saved ones.
-    const profile = input.allergens !== undefined ? next : { ...next, allergens: saved.allergens ?? [], untrackedAllergens: saved.untrackedAllergens ?? [] };
+    const profile = input.allergens !== undefined ? next : { ...next, allergens: saved.allergens, untrackedAllergens: saved.untrackedAllergens };
     if (input.allergens !== undefined) checkCustomAllergens(profile.untrackedAllergens);
     // Editing diet or budget must not move the saved point; a different city has no meaningful point, so it falls back to that city's centre.
     // An omitted address line always keeps the saved one.

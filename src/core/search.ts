@@ -125,7 +125,9 @@ export function dishCard(d: Dish, distanceKm: number, rules: Pick<Rules, "travel
   };
 }
 
-type Stage = { name: string; keep: (c: Candidate) => boolean };
+type StageName = "open" | "in_stock" | "profile" | "veg" | "max_price" | "max_price_band" | "max_eta_minutes" | "min_spice" | "max_spice" | "min_rating";
+type Stage = { name: StageName; keep: (c: Candidate) => boolean };
+type EmptiedAt = { stage: StageName; before: Candidate[] };
 
 /**
  * `reach` is the user's `cityReach`. `soldOut` holds the ids of dishes that ran out; they are never returned,
@@ -222,7 +224,7 @@ export function searchCatalogue(cat: Catalogue, user: SearchUser, input: SearchF
     (!cuisine || c.restaurant.cuisine === cuisine) && (food.length === 0 || (topRelevance > 0 && c.relevance === topRelevance));
   const anchor = all.filter(inAnchor);
   let survivors = anchor;
-  let emptiedAt: { stage: string; before: Candidate[] } | undefined;
+  let emptiedAt: EmptiedAt | undefined;
   for (const stage of filterStages) {
     const next = survivors.filter(stage.keep);
     if (next.length === 0 && survivors.length > 0 && !emptiedAt) emptiedAt = { stage: stage.name, before: survivors };
@@ -333,7 +335,7 @@ function groupHits(
 
 interface ExplainInput {
   anchor: Candidate[];
-  emptiedAt?: { stage: string; before: Candidate[] };
+  emptiedAt?: EmptiedAt;
   food: string[];
   cuisine?: Cuisine;
   user: SearchUser;
@@ -352,8 +354,8 @@ function explain(x: ExplainInput): string {
     }
     return `Nothing on Twiggy in ${x.user.city} matches ${what}.`;
   }
-  const stage = x.emptiedAt?.stage;
-  const before = x.emptiedAt?.before ?? [];
+  // Called only when nothing survived the filters and the anchor was not empty, so a stage emptied it.
+  const { stage, before } = x.emptiedAt!;
   const n = before.length;
   switch (stage) {
     case "open":
@@ -382,15 +384,13 @@ function explain(x: ExplainInput): string {
       return `Safe matches for ${what} exist, but none is spice level ${x.f.max_spice} or milder (mildest is ${Math.min(...before.map((c) => c.dish.spiceLevel))}).`;
     case "min_rating":
       return `Safe matches for ${what} exist, but no restaurant serving them is rated ${x.f.min_rating} or higher.`;
-    default:
-      return `Nothing matched ${what}.`;
   }
 }
 
 interface AlternativesInput {
   all: Candidate[];
   anchor: Candidate[];
-  emptiedAt?: { stage: string; before: Candidate[] };
+  emptiedAt?: EmptiedAt;
   passesAll: (c: Candidate, except?: string) => boolean;
   hits: (c: Candidate[], perRestaurant: number, max: number) => SearchHit[];
   cuisine?: Cuisine;

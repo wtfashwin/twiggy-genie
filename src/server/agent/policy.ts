@@ -119,7 +119,7 @@ The newest user message begins with a <${CONTEXT_TAG}> block written by the Twig
 }
 
 /** A chat request keeps only this many of the newest messages; the client resends the whole chat every turn. */
-export const MAX_CHAT_MESSAGES = 60;
+export { MAX_CHAT_MESSAGES } from "@/core/constants";
 /** The longest single user message, in characters. */
 export const MAX_USER_MESSAGE_CHARS = 4000;
 /** The longest single assistant message a client may send back, in characters; Genie's own replies are far shorter. */

@@ -3,6 +3,13 @@ import { suggestEmailFix } from "@/core/email";
 import type { City } from "@/core/constants";
 import { CITIES } from "@/core/constants";
 
+/** Shown when a form request fails without a message of its own. */
+export const FALLBACK_ERRORS = {
+  login: "Login failed",
+  createToken: "Could not create a token",
+  revokeToken: "Could not revoke the token",
+} as const;
+
 /** The server answers a duplicate sign-up with INVALID_INPUT and this text (src/server/services/auth.ts). */
 export function isEmailTaken(error: unknown): boolean {
   return error instanceof ApiError && error.code === "INVALID_INPUT" && error.message.startsWith("An account with this email already exists");

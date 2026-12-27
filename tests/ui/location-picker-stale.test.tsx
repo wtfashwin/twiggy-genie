@@ -1,149 +1,194 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { act, cleanup, render as mountTree, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// No DOM here, so a tiny hook runner stands in for React: slots in call order, effects never run.
-const hooks = vi.hoisted(() => ({ slots: [] as unknown[], at: 0 }));
-vi.mock("react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react")>()),
-  useState: <T,>(init: T | (() => T)) => {
-    const k = hooks.at++;
-    if (!(k in hooks.slots)) hooks.slots[k] = typeof init === "function" ? (init as () => T)() : init;
-    return [hooks.slots[k] as T, (v: T | ((p: T) => T)) => void (hooks.slots[k] = typeof v === "function" ? (v as (p: T) => T)(hooks.slots[k] as T) : v)];
-  },
-  useRef: <T,>(init: T) => {
-    const k = hooks.at++;
-    if (!(k in hooks.slots)) hooks.slots[k] = { current: init };
-    return hooks.slots[k];
-  },
-  useEffect: () => undefined,
-}));
-vi.mock("@/components/api", () => ({ api: vi.fn(), ApiError: class extends Error {} }));
-vi.mock("@/core/constants", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/core/constants")>()), SEARCH_QUERY_MIN: 1 }));
+vi.mock("@/components/api", async (orig) => ({ ...(await orig<typeof import("@/components/api")>()), api: vi.fn() }));
 
 import { api } from "@/components/api";
-import { LocationPicker } from "@/components/location-picker";
-import type { Pick } from "@/components/location-state";
-import type { Handlers, ViewState } from "@/components/location-view";
+import { LocationPicker, type LocationValue } from "@/components/location-picker";
+import { copy } from "@/components/location-view";
+import { coordsHelp, COORDS_HELP, pickLabel, reachLine, type Pick, type Reach } from "@/components/location-state";
+import { CITIES, SEARCH_QUERY_MIN } from "@/core/constants";
 
-const onChange = vi.fn();
-function render(pick?: Pick): { on: Handlers; state: ViewState } {
-  hooks.at = 0;
-  const el = LocationPicker({ value: { city: "Bengaluru", pick, addressLine: "" }, onChange }) as unknown as { props: { on: Handlers; state: ViewState } };
-  return el.props;
+import { deferred, fakeApi, type Handler } from "./support/fake-api";
+
+const [HOME, OTHER] = CITIES;
+const inArea: Reach = { serviceable: true, city: HOME, restaurants_in_reach: 3 };
+const outOfArea: Reach = { serviceable: false, nearest_city: OTHER, distance_km: 30, delivery_radius_km: 10 };
+const earlier: Pick = { source: "search", lat: 12.97, lng: 77.64, label: "Indiranagar" };
+const refused: Pick = { source: "pasted", lat: 28.98, lng: 77.71 };
+const query = "i".repeat(SEARCH_QUERY_MIN);
+const answerWith = (label: string) => ({ results: [{ label, lat: 12.9, lng: 77.6 }], attribution: "", provider_ok: true });
+
+const changes: Array<Partial<LocationValue>> = [];
+const picks = () => changes.filter((c) => "pick" in c);
+let user: ReturnType<typeof userEvent.setup>;
+
+function serve(routes: Record<string, Handler>) {
+  vi.mocked(api).mockImplementation(fakeApi(routes) as never);
 }
-const flush = () => new Promise((r) => setTimeout(r, 0));
-function deferred<T>() {
-  let resolve!: (v: T) => void;
-  const promise = new Promise<T>((r) => (resolve = r));
-  return { promise, resolve };
+function mount(pick?: Pick) {
+  const Host = () => {
+    const [value, setValue] = useState<LocationValue>({ city: HOME, pick, addressLine: "" });
+    return (
+      <LocationPicker
+        value={value}
+        onChange={(patch) => {
+          changes.push(patch);
+          setValue((v) => ({ ...v, ...patch }));
+        }}
+      />
+    );
+  };
+  return mountTree(<Host />);
 }
-const hit = (label: string) => ({ results: [{ label, lat: 12.9, lng: 77.6 }], attribution: "", provider_ok: true });
+const text = () => document.body.textContent ?? "";
+const flush = () => act(async () => undefined);
+const settleFirstCheck = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+const button = (name: string) => screen.getByRole("button", { name });
+const search = () => screen.getByLabelText(copy.searchLabel) as HTMLInputElement;
+const coords = () => screen.getByLabelText(copy.coordsLabel) as HTMLInputElement;
+const alerts = () => screen.queryAllByRole("alert").map((a) => a.textContent ?? "");
+const listed = () => screen.queryByRole("listbox")?.textContent ?? "";
+async function pasteInto(box: HTMLInputElement, value: string) {
+  await user.tripleClick(box);
+  await user.paste(value);
+}
 
 beforeEach(() => {
-  hooks.slots = [];
-  onChange.mockClear();
+  changes.length = 0;
   vi.mocked(api).mockReset();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  // Testing Library drains its queue with a timer; it advances a faked one only when it finds a `jest` global.
+  vi.stubGlobal("jest", { advanceTimersByTime: (ms: number) => vi.advanceTimersByTime(ms) });
+  user = userEvent.setup({ delay: null });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("a late reply never beats a newer choice", () => {
-  it("a GPS fix that arrives after a search result was picked is dropped", () => {
-    let fix!: PositionCallback;
-    vi.stubGlobal("navigator", { geolocation: { getCurrentPosition: (ok: PositionCallback) => (fix = ok) } });
-    render().on.onGps();
-    render().on.onResult({ label: "Indiranagar", lat: 12.97, lng: 77.64 });
-    fix({ coords: { latitude: 1, longitude: 2 } } as GeolocationPosition);
-    const picks = onChange.mock.calls.map(([patch]) => patch.pick).filter(Boolean);
-    expect(picks).toEqual([{ source: "search", lat: 12.97, lng: 77.64, label: "Indiranagar" }]);
-    expect(render().state.gps).toBe("idle");
+  it("a GPS fix that arrives after a search result was picked is dropped", async () => {
+    let fix!: (p: unknown) => void;
+    vi.stubGlobal("navigator", { ...navigator, geolocation: { getCurrentPosition: (ok: (p: unknown) => void) => (fix = ok) } });
+    serve({ "POST /api/location/search": () => answerWith("Indiranagar"), "POST /api/location/resolve": () => inArea });
+    mount();
+    await user.click(button(copy.gps));
+    await pasteInto(search(), query);
+    await user.click(button(copy.searchButton));
+    await flush();
+    await user.click(await screen.findByRole("option", { name: "Indiranagar" }));
+    await waitFor(() => expect(picks()).toHaveLength(1)); // the choice has landed before the late fix does
+    await act(async () => fix({ coords: { latitude: 1, longitude: 2 } }));
+    expect(picks().map((c) => c.pick)).toEqual([{ source: "search", lat: 12.9, lng: 77.6, label: "Indiranagar" }]);
+    expect(screen.queryAllByRole("button", { name: copy.gpsAsking })).toHaveLength(0);
   });
 
   it("an old search reply that arrives after a newer one is dropped", async () => {
-    const first = deferred<ReturnType<typeof hit>>();
-    const second = deferred<ReturnType<typeof hit>>();
-    vi.mocked(api).mockReturnValueOnce(first.promise as never).mockReturnValueOnce(second.promise as never);
-    render().on.onQ("indira");
-    void render().on.onSearch();
-    void render().on.onSearch();
-    second.resolve(hit("new"));
+    const first = deferred<ReturnType<typeof answerWith>>();
+    const second = deferred<ReturnType<typeof answerWith>>();
+    const replies = [first.promise, second.promise];
+    serve({ "POST /api/location/search": () => replies.shift() });
+    mount();
+    await pasteInto(search(), query);
+    await user.click(button(copy.searchButton));
+    await user.type(search(), "x");
+    await user.click(button(copy.searchButton));
+    second.resolve(answerWith("new"));
     await flush();
-    first.resolve(hit("old"));
+    first.resolve(answerWith("old"));
     await flush();
-    expect(render().state.search.results.map((r) => r.label)).toEqual(["new"]);
+    await screen.findAllByRole("option", { name: "new" });
+    expect(screen.getAllByRole("option", { name: /new|old/ }).map((o) => o.textContent)).toEqual(["new"]);
+    expect(listed()).not.toContain("old");
   });
 });
 
 describe("the city-centre default", () => {
   it("asks the server nothing: its reach state stays idle", () => {
-    expect(render().state.reach).toEqual({ kind: "idle" });
+    serve({});
+    mount();
+    expect(text()).toContain(copy.centreStatus(HOME));
+    expect(vi.mocked(api)).not.toHaveBeenCalled();
   });
 });
 
 describe("a failed paste of coordinates", () => {
-  const earlier: Pick = { source: "search", lat: 12.97, lng: 77.64, label: "Indiranagar" };
-
-  it("keeps the earlier pick and says so", () => {
-    render(earlier);
-    render(earlier).on.onCoords("hello");
-    render(earlier).on.onCoordsApply();
-    expect(onChange).not.toHaveBeenCalled();
-    expect(render(earlier).state.coordsError).toBe("Type latitude and longitude, like 12.9716, 77.5946. Your earlier choice, Indiranagar, is kept.");
+  it("keeps the earlier pick and says so", async () => {
+    serve({ "POST /api/location/resolve": () => inArea });
+    mount(earlier);
+    await settleFirstCheck();
+    await pasteInto(coords(), "hello");
+    await user.click(button(copy.coordsButton));
+    expect(changes).toEqual([]);
+    expect(alerts()).toEqual([coordsHelp(earlier.label)]);
   });
 
-  it("keeps saying so while the user edits, and says nothing about a kept choice when there was none", () => {
-    render(earlier).on.onCoords("hello");
-    render(earlier).on.onCoordsApply();
-    render(earlier).on.onCoords("hello 2");
-    expect(render(earlier).state.coordsError).toContain("is kept");
-    hooks.slots = [];
-    render().on.onCoords("hello");
-    render().on.onCoordsApply();
-    expect(render().state.coordsError).toBe("Type latitude and longitude, like 12.9716, 77.5946.");
+  it("keeps saying so while the user edits, and says nothing about a kept choice when there was none", async () => {
+    serve({ "POST /api/location/resolve": () => inArea });
+    mount(earlier);
+    await settleFirstCheck();
+    await pasteInto(coords(), "hello");
+    await user.click(button(copy.coordsButton));
+    await pasteInto(coords(), "hello 2");
+    expect(alerts().join(" ")).toContain(pickLabel(earlier, HOME));
+    expect(alerts().join(" ")).toContain("kept");
+    cleanup();
+    mount();
+    await pasteInto(coords(), "hello");
+    await user.click(button(copy.coordsButton));
+    expect(alerts()).toEqual([COORDS_HELP]);
   });
 });
 
 describe("a new location attempt after an out-of-area pick", () => {
-  const out: Pick = { source: "pasted", lat: 28.98, lng: 77.71 };
-  // Effects never run here, so seed the answer the resolve call would have stored: useState slot 1 is `settled`.
-  const seedOutOfArea = () => {
-    hooks.slots = [];
-    hooks.slots[1] = { key: `${out.lat},${out.lng}`, state: { kind: "ok", reach: { serviceable: false, nearest_city: "Delhi", distance_km: 30, delivery_radius_km: 10 } } };
-  };
-  beforeEach(seedOutOfArea);
+  beforeEach(async () => {
+    serve({ "POST /api/location/resolve": () => outOfArea, "POST /api/location/search": () => answerWith("x") });
+    mount(refused);
+    await settleFirstCheck();
+  });
 
   it("starts with the out-of-area alert on screen", () => {
-    expect(render(out).state.reach).toMatchObject({ kind: "ok" });
+    expect(alerts()).toContain(reachLine(outOfArea));
   });
 
-  it("a paste, even a failed one, drops the out-of-area pick so no old alert or 'kept' line stays", () => {
-    render(out).on.onCoords("hello");
-    render(out).on.onCoordsApply();
-    expect(onChange).toHaveBeenCalledWith({ pick: undefined });
+  it("a paste, even a failed one, drops the out-of-area pick so no old alert or 'kept' line stays", async () => {
+    await pasteInto(coords(), "hello");
+    await user.click(button(copy.coordsButton));
+    expect(changes).toContainEqual({ pick: undefined });
   });
 
-  it("the failed paste's message does not claim the dropped pick is kept", () => {
-    render(out).on.onCoords("hello");
-    render(out).on.onCoordsApply();
-    expect(render().state.coordsError).toBe("Type latitude and longitude, like 12.9716, 77.5946.");
+  it("the failed paste's message does not claim the dropped pick is kept", async () => {
+    await pasteInto(coords(), "hello");
+    await user.click(button(copy.coordsButton));
+    expect(alerts()).toContain(COORDS_HELP);
+    expect(alerts().join(" ")).not.toContain("kept");
   });
 
-  it("a GPS try drops it", () => {
-    vi.stubGlobal("navigator", { geolocation: { getCurrentPosition: () => undefined } });
-    render(out).on.onGps();
-    expect(onChange).toHaveBeenCalledWith({ pick: undefined });
+  it("a GPS try drops it", async () => {
+    vi.stubGlobal("navigator", { ...navigator, geolocation: { getCurrentPosition: () => undefined } });
+    await user.click(button(copy.gps));
+    expect(changes).toContainEqual({ pick: undefined });
   });
 
   it("a search drops it", async () => {
-    vi.mocked(api).mockResolvedValue(hit("x"));
-    render(out).on.onQ("indira");
-    await render(out).on.onSearch();
-    expect(onChange).toHaveBeenCalledWith({ pick: undefined });
+    await pasteInto(search(), query);
+    await user.click(button(copy.searchButton));
+    await flush();
+    expect(changes).toContainEqual({ pick: undefined });
   });
+});
 
-  it("a place in area is not dropped by a failed paste", () => {
-    hooks.slots = [];
-    const ok: Pick = { source: "search", lat: 12.97, lng: 77.64, label: "Indiranagar" };
-    hooks.slots[1] = { key: "12.97,77.64", state: { kind: "ok", reach: { serviceable: true, city: "Bengaluru", restaurants_in_reach: 3 } } };
-    render(ok).on.onCoords("hello");
-    render(ok).on.onCoordsApply();
-    expect(onChange).not.toHaveBeenCalled();
+describe("a place in area", () => {
+  it("is not dropped by a failed paste", async () => {
+    serve({ "POST /api/location/resolve": () => inArea });
+    mount(earlier);
+    await settleFirstCheck();
+    await pasteInto(coords(), "hello");
+    await user.click(button(copy.coordsButton));
+    expect(changes).toEqual([]);
   });
 });
