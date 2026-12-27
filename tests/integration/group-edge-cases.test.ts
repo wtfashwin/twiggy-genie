@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { CITIES } from "@/core/constants";
+import { getConfig } from "@/server/config";
 import { getDb, type Db } from "@/server/db/client";
 import { groupMembers, groupOrders, profiles } from "@/server/db/schema";
 import { updateProfile } from "@/server/services/auth";
@@ -25,6 +27,7 @@ import { createEvalUser, normalizeProfile } from "@/server/services/users";
 
 import { setupDb } from "./helpers";
 
+const [city] = CITIES;
 let db: Db;
 beforeAll(async () => {
   await setupDb();
@@ -32,7 +35,7 @@ beforeAll(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const newUser = async (profile: { diet?: string; allergens?: string[]; city?: string } = {}) => (await createEvalUser(normalizeProfile({ diet: "nonveg", city: "Pune", ...profile }))).userId;
+const newUser = async (profile: { diet?: string; allergens?: string[]; city?: string } = {}) => (await createEvalUser(normalizeProfile({ diet: "nonveg", city, ...profile }))).userId;
 
 async function menuIn(city: string) {
   const cat = await getCatalogue();
@@ -52,7 +55,7 @@ async function groupOfTwo() {
 
 describe("a group whose friend added the only dishes", () => {
   it("empties the host's cart, restaurant included, when the host closes the group", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(city);
     const { host, friend } = await groupOfTwo();
     await addToCart(friend, { dishId: dishes[0]!.id, quantity: 1 });
     expect((await viewCart(host)).items).toHaveLength(1);
@@ -63,7 +66,7 @@ describe("a group whose friend added the only dishes", () => {
   });
 
   it("clears the shared cart's restaurant when the friend removes their last dish", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(city);
     const { host, friend } = await groupOfTwo();
     await addToCart(friend, { dishId: dishes[0]!.id, quantity: 1 });
     await updateCartItem(friend, { dishId: dishes[0]!.id, quantity: 0 });
@@ -73,7 +76,7 @@ describe("a group whose friend added the only dishes", () => {
   });
 
   it("clears the shared cart's restaurant when the friend empties their share", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(city);
     const { host, friend } = await groupOfTwo();
     await addToCart(friend, { dishId: dishes[0]!.id, quantity: 1 });
     await clearCart(friend);
@@ -83,7 +86,7 @@ describe("a group whose friend added the only dishes", () => {
   });
 
   it("clears the shared cart's restaurant when the friend leaves the group", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(city);
     const { host, friend } = await groupOfTwo();
     await addToCart(friend, { dishId: dishes[0]!.id, quantity: 1 });
     await leaveGroup(friend);
@@ -93,12 +96,12 @@ describe("a group whose friend added the only dishes", () => {
   });
 
   it("keeps the restaurant while the host still has a dish of their own", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(city);
     const { host, friend } = await groupOfTwo();
     await addToCart(host, { dishId: dishes[0]!.id, quantity: 1 });
     await addToCart(friend, { dishId: dishes[1]!.id, quantity: 1 });
     await clearCart(friend);
-    expect((await viewCart(host)).restaurant).toBeDefined();
+    expect((await viewCart(host)).restaurant?.restaurant_id).toBe(dishes[0]!.restaurantId);
   });
 });
 
@@ -107,14 +110,14 @@ describe("what a friend may add to the host's order", () => {
     const cat = await getCatalogue();
     const { host, friend } = await groupOfTwo();
     expect(host).not.toBe(friend);
-    const faraway = [...cat.restaurants.values()].find((r) => r.city !== "Pune" && r.isOpen && (cat.dishesByRestaurant.get(r.id) ?? []).length > 0)!;
+    const faraway = [...cat.restaurants.values()].find((r) => r.city !== city && r.isOpen && (cat.dishesByRestaurant.get(r.id) ?? []).length > 0)!;
     const error = await addToCart(friend, { dishId: cat.dishesByRestaurant.get(faraway.id)![0]!.id, quantity: 1 }).catch((e: unknown) => e);
     expect(error).toMatchObject({ code: "OUT_OF_DELIVERY_AREA" });
     expect((error as Error).message).toMatch(/host/);
   });
 
   it("is refused without the host's numbers when it would break the host's time limit", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(city);
     const { host, friend } = await groupOfTwo();
     const limit = 1;
     await setCartConstraints(host, { maxEtaMinutes: limit });
@@ -125,7 +128,7 @@ describe("what a friend may add to the host's order", () => {
   });
 
   it("is flagged on the friend's own view when it stops suiting the friend after they added it", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(city);
     const withAllergen = dishes.find((d) => d.allergens.length > 0)!;
     const { friend } = await groupOfTwo();
     await addToCart(friend, { dishId: withAllergen.id, quantity: 1 });
@@ -142,7 +145,7 @@ describe("group state that no longer agrees with itself", () => {
   });
 
   it("calls a contributor who left 'Former member', gives a stranger the member role, and credits nothing to them in the adders", async () => {
-    const { dishes, cat } = await menuIn("Pune");
+    const { dishes, cat } = await menuIn(city);
     const { host, friend } = await groupOfTwo();
     await addToCart(friend, { dishId: dishes[0]!.id, quantity: 1 });
     const route = (await currentGroup(host))!;
@@ -155,7 +158,7 @@ describe("group state that no longer agrees with itself", () => {
   });
 
   it("refuses a read of the group for someone who is not in it, or after it ended", async () => {
-    const { cat } = await menuIn("Pune");
+    const { cat } = await menuIn(city);
     const { host, friend } = await groupOfTwo();
     const group = (await currentGroup(host))!;
     const stranger = await newUser();
@@ -219,7 +222,7 @@ describe("two requests that both start or join a group at once", () => {
 
 describe("swapping a dish while a group is open", () => {
   it("lets the host swap a dish only they added, and refuses once a friend added to the cart", async () => {
-    const { dishes } = await menuIn("Pune");
+    const { dishes } = await menuIn(city);
     const { host, friend } = await groupOfTwo();
     await addToCart(host, { dishId: dishes[0]!.id, quantity: 1 });
     const swapped = await swapCartDish(host, dishes[1]!.id);
@@ -242,7 +245,7 @@ describe("a group that ends while a request is looking at it", () => {
   it("leaves the already-closed group alone when an expired member's request finds it closed under the lock", async () => {
     const { host, friend } = await groupOfTwo();
     const group = (await currentGroup(host))!;
-    await db.update(groupOrders).set({ expiresAt: new Date(Date.now() - 1_000) }).where(eq(groupOrders.id, group.group_id));
+    await db.update(groupOrders).set({ expiresAt: new Date(Date.now() - getConfig().group.linkTtlMinutes * 60_000) }).where(eq(groupOrders.id, group.group_id));
     endedBeforeNextTransaction(() => db.update(groupOrders).set({ status: "closed", closedReason: "host_closed" }).where(eq(groupOrders.id, group.group_id)));
     expect(await currentGroup(friend)).toBeUndefined();
     const [row] = await db.select().from(groupOrders).where(eq(groupOrders.id, group.group_id));
@@ -252,7 +255,7 @@ describe("a group that ends while a request is looking at it", () => {
   it("does not close twice a group the daily cleanup finds already closed under the lock", async () => {
     const { host } = await groupOfTwo();
     const group = (await currentGroup(host))!;
-    const past = new Date(Date.now() - 1_000);
+    const past = new Date(Date.now() - getConfig().group.linkTtlMinutes * 60_000);
     await db.update(groupOrders).set({ expiresAt: past }).where(eq(groupOrders.id, group.group_id));
     endedBeforeNextTransaction(() => db.update(groupOrders).set({ status: "closed", closedReason: "host_closed" }).where(eq(groupOrders.id, group.group_id)));
     await closeExpiredGroups(new Date(), 100);

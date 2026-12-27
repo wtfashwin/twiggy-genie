@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { CITIES } from "@/core/constants";
 import { resetConfig } from "@/server/config";
 import { getDb, type Db } from "@/server/db/client";
 import { toolCalls } from "@/server/db/schema";
@@ -11,12 +12,14 @@ import { createEvalUser, normalizeProfile } from "@/server/services/users";
 
 import { setupDb } from "./helpers";
 
+const [homeCity] = CITIES;
+
 let db: Db;
 let userId: string;
 beforeAll(async () => {
   await setupDb();
   db = await getDb();
-  userId = (await createEvalUser(normalizeProfile({ diet: "veg", city: "Bengaluru" }))).userId;
+  userId = (await createEvalUser(normalizeProfile({ diet: "veg", city: homeCity }))).userId;
 });
 afterEach(() => {
   vi.restoreAllMocks();

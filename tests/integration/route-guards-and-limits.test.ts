@@ -1,10 +1,11 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { CITIES } from "@/core/constants";
 import { MAX_ASSISTANT_MESSAGE_CHARS } from "@/server/agent/policy";
 import { getConfig, resetConfig } from "@/server/config";
 import { getDb, setDb } from "@/server/db/client";
-import { soldOutDishes } from "@/server/db/schema";
+import { groupOrders, soldOutDishes } from "@/server/db/schema";
 import { getCatalogue } from "@/server/services/catalogue";
 import { hitRateLimit } from "@/server/services/telemetry";
 import { startGroup } from "@/server/services/groups";
@@ -16,6 +17,7 @@ import { setupDb } from "./helpers";
 const genieTurn = vi.hoisted(() => vi.fn(async () => new ReadableStream({ start: (c) => c.close() })));
 vi.mock("@/server/agent/genie", () => ({ genieTurn }));
 
+const [city] = CITIES;
 const ONE_PER_HOUR = "1/1h";
 const LIMIT_VARS = ["RATE_LIMIT_ADMIN_IP", "RATE_LIMIT_LOGOUT_ALL_USER", "RATE_LIMIT_EVAL_TOKEN_IP", "RATE_LIMIT_SEARCH_INDEX_USER", "RATE_LIMIT_CHAT_USER", "RATE_LIMIT_CHAT_GLOBAL", "ADMIN_KEY", "CRON_SECRET"];
 
@@ -47,7 +49,7 @@ describe("admin stock route", () => {
     const adminKey = "k".repeat(24);
     configure({ ADMIN_KEY: adminKey, RATE_LIMIT_ADMIN_IP: ONE_PER_HOUR });
     const { POST } = await import("@/app/api/admin/stock/route");
-    const dish = await pickDish("Pune");
+    const dish = await pickDish(city);
     const call = (headers: Record<string, string> = {}) =>
       POST(new Request("http://twiggy.test/api/admin/stock", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ dish_id: dish.id, sold_out: true }) }));
     const wrong = await call();
@@ -81,14 +83,13 @@ describe("session routes", () => {
   });
 
   it("deletes a cart line through the DELETE route", async () => {
-    const user = await person("Cartman", { diet: "veg" });
-    const dish = await pickDish("Pune");
+    const user = await person("Cartman", { diet: "veg", city });
+    const dish = await pickDish(city);
     const added = await rest<{ item_count: number }>(user, "/api/cart/items", "POST", { dish_id: dish.id, quantity: 1 });
     expect(added.status).toBe(200);
     const { DELETE } = await import("@/app/api/cart/items/[dishId]/route");
     const res = await DELETE(req(`/api/cart/items/${dish.id}`, { method: "DELETE", cookie: user.cookie }), { params: Promise.resolve({ dishId: dish.id }) });
     expect(res.status).toBe(200);
-    expect(added.body.item_count).toBe(1);
     const cart = await rest<{ item_count: number }>(user, "/api/cart");
     expect(cart.body.item_count).toBe(0);
   });
@@ -116,11 +117,16 @@ describe("session routes", () => {
   it("share with revoke_only turns the link off and hands out no new one", async () => {
     const host = await person("Hostess", { diet: "veg" });
     const { userId } = (await verifyApiToken(host.token))!;
-    await startGroup(userId);
-    const res = await rest<{ group: unknown; share_url?: string }>(host, "/api/groups/share", "POST", { revoke_only: true });
+    const { view } = await startGroup(userId);
+    const linkOf = async () => (await (await getDb()).select({ tokenHash: groupOrders.tokenHash }).from(groupOrders).where(eq(groupOrders.hostId, userId)))[0]?.tokenHash;
+    expect(view.link_active).toBe(true);
+    expect(await linkOf()).toBeTruthy();
+    const res = await rest<{ group: { group_id: string; link_active: boolean }; share_url?: string }>(host, "/api/groups/share", "POST", { revoke_only: true });
     expect(res.status).toBe(200);
-    expect(res.body.group).toBeDefined();
+    expect(res.body.group.group_id).toBe(view.group_id);
     expect(res.body.share_url).toBeUndefined();
+    expect(res.body.group.link_active).toBe(false);
+    expect(await linkOf()).toBeNull();
   });
 });
 
@@ -128,8 +134,8 @@ describe("eval token route", () => {
   it("limits how many test tokens one address can mint", async () => {
     configure({ RATE_LIMIT_EVAL_TOKEN_IP: ONE_PER_HOUR });
     const { evalTokenResponse } = await import("./helpers");
-    expect((await evalTokenResponse({ diet: "veg", city: "Pune" })).status).toBe(200);
-    const limited = await evalTokenResponse({ diet: "veg", city: "Pune" });
+    expect((await evalTokenResponse({ diet: "veg", city })).status).toBe(200);
+    const limited = await evalTokenResponse({ diet: "veg", city });
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
   });

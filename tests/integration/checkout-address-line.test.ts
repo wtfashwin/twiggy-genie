@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { CITIES } from "@/core/constants";
 import { updateProfile } from "@/server/services/auth";
 import { addToCart } from "@/server/services/cart";
 import { getCatalogue } from "@/server/services/catalogue";
@@ -9,15 +10,17 @@ import { trackOrder } from "@/server/services/orders";
 
 import { setupDb } from "./helpers";
 
+const [homeCity] = CITIES;
+
 beforeAll(async () => {
   await setupDb();
 });
 
 async function userWithDish(addressLine?: string) {
-  const { userId } = await createEvalUser(normalizeProfile({ diet: "nonveg", city: "Pune" }));
+  const { userId } = await createEvalUser(normalizeProfile({ diet: "nonveg", city: homeCity }));
   if (addressLine) await updateProfile(userId, { address_line: addressLine });
   const cat = await getCatalogue();
-  const dish = [...cat.dishes.values()].find((d) => cat.restaurants.get(d.restaurantId)!.city === "Pune" && cat.restaurants.get(d.restaurantId)!.isOpen)!;
+  const dish = [...cat.dishes.values()].find((d) => cat.restaurants.get(d.restaurantId)!.city === homeCity && cat.restaurants.get(d.restaurantId)!.isOpen)!;
   await addToCart(userId, { dishId: dish.id, quantity: 1 });
   return userId;
 }
