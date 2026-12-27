@@ -153,7 +153,6 @@ function memberProblems(
   ctx: UserContext,
   restaurant: Restaurant | undefined,
   items: readonly CartItemRow[],
-  soldOut: ReadonlySet<string>,
   scope: GroupScope,
   problems: readonly CartProblem[],
 ): CartProblem[] {
@@ -178,7 +177,7 @@ export function buildCartView(cat: Catalogue, ctx: UserContext, cart: CartRow | 
   const problems = cartProblems(cat, ctx, restaurant, items, soldOut, scope?.adders);
   // A member sees the notes about the restaurant and stock, and the dishes they added checked against themselves
   // only: a dish the host also added is checked against the host too, and that note would name the host's allergen or diet.
-  const visible = isMember ? memberProblems(cat, ctx, restaurant, items, soldOut, scope, problems) : problems;
+  const visible = isMember ? memberProblems(cat, ctx, restaurant, items, scope, problems) : problems;
   const notes = visible.map((p) => `${p.message} Fix this before preview_order.`);
   if (!isMember && reasons.length > 0) notes.push(`place_order will ask for a second confirmation: ${describeReconfirm(totalInr, budget, reasons, rules.highValueThresholdInr)}.`);
   const eta = restaurant ? computeEta(lines.map((l) => l.prep_minutes), restaurant, ctx.location, rules.travelMinutesPerKm) : undefined;
