@@ -1,62 +1,91 @@
 import Link from "next/link";
 
 const STEPS = [
-  { title: "Tell Genie what you want", body: "“Something spicy under ₹300 in 30 minutes, no peanuts.” Genie searches, fills the cart and shows a preview." },
+  { title: "Tell Genie what you want", body: "Ask in plain words. Genie searches, fills the cart and shows you a preview." },
   { title: "Say yes", body: "Nothing is ordered until you confirm the exact items and total. Big orders get a second check." },
-  { title: "Track it live", body: "Status updates arrive in the chat: accepted, preparing, out for delivery, delivered." },
+  { title: "Track it live", body: "Updates arrive in the chat: accepted, preparing, out for delivery, delivered." },
 ];
+
+const button = "inline-flex h-12 w-full items-center justify-center rounded-xl px-6 text-base font-semibold whitespace-nowrap transition-colors sm:w-auto";
 
 export default function Home() {
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 py-10 sm:py-16">
-      <header className="flex items-center justify-between">
-        <div className="flex items-center gap-2 font-semibold tracking-tight">
-          <span className="grid size-8 place-items-center rounded-lg bg-orange-600 text-white">T</span>
-          Twiggy <span className="font-normal text-stone-500">Genie</span>
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 pb-16 sm:px-8">
+      <header className="flex h-20 items-center justify-between">
+        <div className="flex items-center gap-2.5 text-lg font-bold tracking-tight sm:text-xl">
+          <span className="grid size-9 place-items-center rounded-xl bg-orange-600 text-lg text-white">T</span>
+          Twiggy <span className="font-medium text-stone-500">Genie</span>
         </div>
-        <div className="flex items-center gap-2 text-sm">
-          <Link href="/login" className="rounded-lg px-3 py-2 text-stone-700 hover:bg-stone-100">
+        <nav className="flex items-center gap-1 sm:gap-2">
+          <Link href="/login" className="inline-flex h-11 items-center rounded-xl px-3 text-base font-medium whitespace-nowrap text-stone-700 sm:px-4 hover:bg-stone-100">
             Log in
           </Link>
-          <Link href="/signup" className="rounded-lg bg-orange-600 px-3 py-2 font-medium text-white shadow-sm hover:bg-orange-700">
+          <Link href="/signup" className="inline-flex h-11 items-center rounded-xl bg-orange-600 px-4 text-base font-semibold whitespace-nowrap text-white hover:bg-orange-700 sm:px-5">
             Sign up
           </Link>
-        </div>
+        </nav>
       </header>
 
-      <section className="mt-16 max-w-2xl sm:mt-24">
-        <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">Order food by chat, safely, from any AI assistant.</h1>
-        <p className="mt-4 text-lg text-stone-600 text-pretty">
-          Genie orders from 120 Twiggy restaurants in 6 cities. Your diet, allergies and budget are enforced by Twiggy itself, so they hold in Genie,
-          Claude, Cursor or any MCP client.
-        </p>
-        <div className="mt-8 flex flex-wrap gap-3">
-          <Link href="/signup" className="rounded-lg bg-orange-600 px-5 py-3 text-sm font-medium text-white shadow-sm hover:bg-orange-700">
-            Start ordering
-          </Link>
-          <Link href="/connect" className="rounded-lg border border-stone-300 bg-white px-5 py-3 text-sm font-medium text-stone-800 hover:bg-stone-50">
-            Connect Claude or Cursor
-          </Link>
+      <section className="grid items-center gap-12 py-14 sm:py-20 lg:grid-cols-2 lg:gap-16">
+        <div>
+          <h1 className="text-5xl font-extrabold leading-[1.05] tracking-tight text-balance sm:text-6xl">
+            Order food by chat. <span className="text-orange-600">Safely.</span>
+          </h1>
+          <p className="mt-6 max-w-xl text-xl leading-relaxed text-stone-600 text-pretty">
+            Genie orders from 120 Twiggy restaurants in 6 cities. Your diet, allergies and budget hold everywhere: in Genie, Claude, Cursor or any AI assistant.
+          </p>
+          <div className="mt-10 flex flex-wrap gap-3">
+            <Link href="/signup" className={`${button} bg-orange-600 text-white hover:bg-orange-700`}>
+              Start ordering
+            </Link>
+            <Link href="/connect" className={`${button} bg-white text-stone-900 ring-1 ring-stone-300 ring-inset hover:bg-stone-50`}>
+              Connect Claude or Cursor
+            </Link>
+          </div>
         </div>
+
+        <ChatPreview />
       </section>
 
-      <section className="mt-16 grid gap-4 sm:grid-cols-3">
+      <section className="grid gap-5 sm:grid-cols-3">
         {STEPS.map((s, i) => (
-          <div key={s.title} className="rounded-xl border border-stone-200/80 bg-white p-5">
-            <div className="text-xs font-medium text-orange-700">Step {i + 1}</div>
-            <h2 className="mt-1 font-medium">{s.title}</h2>
-            <p className="mt-1 text-sm text-stone-600 text-pretty">{s.body}</p>
+          <div key={s.title} className="rounded-2xl bg-white p-7 ring-1 ring-stone-200">
+            <div className="grid size-10 place-items-center rounded-full bg-orange-100 text-lg font-bold text-orange-700">{i + 1}</div>
+            <h2 className="mt-5 text-xl font-bold tracking-tight">{s.title}</h2>
+            <p className="mt-2 text-base leading-relaxed text-stone-600 text-pretty">{s.body}</p>
           </div>
         ))}
       </section>
 
-      <section className="mt-12 rounded-xl border border-stone-200/80 bg-white p-5 text-sm text-stone-700">
-        <h2 className="font-medium text-stone-900">For AI assistants and test harnesses</h2>
-        <p className="mt-1">
-          MCP endpoint: <code className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-[13px]">/mcp</code> (Streamable HTTP, bearer token). Get a test token
-          with <code className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-[13px]">POST /api/eval/token</code>; see the README.
-        </p>
-      </section>
+      <footer className="mt-16 border-t border-stone-200 pt-8 text-base text-stone-600">
+        <span className="font-semibold text-stone-900">For developers:</span> MCP endpoint{" "}
+        <code className="rounded-md bg-stone-200/60 px-1.5 py-0.5 font-mono text-[15px] text-stone-800">/mcp</code> (Streamable HTTP, bearer token). Test token:{" "}
+        <code className="rounded-md bg-stone-200/60 px-1.5 py-0.5 font-mono text-[15px] text-stone-800">POST /api/eval/token</code>.
+      </footer>
     </main>
+  );
+}
+
+/** A still picture of one order in the chat, so a visitor sees the product before signing up. */
+function ChatPreview() {
+  return (
+    <div aria-hidden className="mx-auto w-full max-w-md rounded-3xl bg-white p-6 shadow-xl ring-1 shadow-stone-900/5 ring-stone-200 lg:mr-0">
+      <div className="flex justify-end">
+        <p className="max-w-[85%] rounded-2xl rounded-br-md bg-orange-600 px-4 py-3 text-base text-pretty text-white">
+          Something spicy under ₹300 in 30 minutes, no peanuts.
+        </p>
+      </div>
+      <div className="mt-4 max-w-[90%] rounded-2xl rounded-bl-md bg-stone-100 px-4 py-3 text-base text-pretty text-stone-800">
+        Found one that fits. Shall I place it?
+      </div>
+      <div className="mt-4 rounded-2xl p-4 ring-1 ring-stone-200">
+        <div className="flex items-baseline justify-between text-base">
+          <span className="font-semibold">Chilli Paneer</span>
+          <span className="tabular font-semibold">₹229</span>
+        </div>
+        <div className="mt-1 text-sm text-stone-500">Veg · peanut-free · about 28 min</div>
+        <div className="mt-4 flex h-11 items-center justify-center rounded-xl bg-orange-600 text-base font-semibold text-white">Yes, order it</div>
+      </div>
+    </div>
   );
 }
