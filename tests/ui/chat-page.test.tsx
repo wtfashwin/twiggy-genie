@@ -1,3 +1,6 @@
+// @vitest-environment happy-dom
+import { act, fireEvent, render, within, type RenderResult } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ChatPage from "@/app/chat/page";
@@ -7,15 +10,42 @@ import { buildTypeahead, insertText, replaceFragment } from "@/components/chat/t
 import type { IndexEntry } from "@/core/search-index";
 import type { Suggestions } from "@/core/suggest";
 import { istHour } from "@/core/suggest";
-import { asControl, choose, clickOn, fireOnDocument, setVisibility, descendants, flush, getByRole, pressKey, queryAllByRole, queryByRole, render, setChecked, textOfNode, typeInto, FakeElement, FakeEvent, type Screen } from "./support/browser";
 import { installServer, json, liveStream, reply, textReply, toolReply, type FakeServer, type Handler } from "./support/network";
+
+type Screen = RenderResult;
+type Control = HTMLInputElement | HTMLTextAreaElement;
+const asControl = (el: Element) => el as Control;
+const textOfNode = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+const roleQuery = (name?: string | RegExp) => (name === undefined ? {} : { name });
+const queryAllByRole = (scope: HTMLElement, role: string, name?: string | RegExp) => within(scope).queryAllByRole(role, roleQuery(name));
+const getByRole = (scope: HTMLElement, role: string, name?: string | RegExp) => within(scope).getByRole(role, roleQuery(name));
+const queryByRole = (scope: HTMLElement, role: string, name?: string | RegExp) => within(scope).queryByRole(role, roleQuery(name));
+const tagsIn = (scope: Element, tag: string) => [...scope.querySelectorAll<HTMLElement>(tag)];
+
+/** Runs work that updates React state, and lets resolved promises and effects settle. */
+const flush = (work?: () => unknown) => act(async () => void (await work?.()));
+const clickOn = (el: Element) => userEvent.setup().click(el);
+/** Replaces the field's text by typing it, as a person would. */
+const typeInto = async (el: Element, value: string) => {
+  const user = userEvent.setup();
+  await user.clear(el);
+  await user.type(el, value);
+};
+/** Presses a key; the result says whether the page claimed the key (preventDefault). */
+const pressKey = async (el: Element, key: string, init: KeyboardEventInit = {}) => {
+  let prevented = false;
+  await flush(() => void (prevented = !fireEvent.keyDown(el, { key, ...init })));
+  return { defaultPrevented: prevented };
+};
+const setChecked = async (el: Element, checked: boolean) => {
+  if ((el as HTMLInputElement).checked !== checked) await clickOn(el);
+};
+const choose = (select: Element, value: string) => userEvent.setup().selectOptions(select, value);
+const setVisibility = (state: "visible" | "hidden") => void Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+const fireOnDocument = (type: string) => flush(() => void fireEvent(document, new Event(type)));
 
 const router = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/chat", useRouter: () => router }));
-vi.mock("next/link", async () => {
-  const { createElement } = await import("react");
-  return { default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => createElement("a", { href, ...rest }, children) };
-});
 
 const profile = (over: Record<string, unknown> = {}) => ({
   food_set: true,
@@ -73,13 +103,13 @@ const settle = async () => {
   for (let i = 0; i < 4; i++) await flush();
 };
 const open = async (): Promise<Screen> => {
-  const screen = await render(<ChatPage />);
+  const screen = render(<ChatPage />);
   await settle();
   return screen;
 };
-const headline = (s: Screen) => descendants(s.container).find((e) => e.localName === "h1")!.textContent;
-const box = (s: Screen) => getByRole(s.container, "combobox", "Ask Genie");
-const sendButton = (s: Screen) => getByRole(s.container, "button", "Send");
+const headline = (s: Screen) => s.container.querySelector("h1")!.textContent;
+const box = (s: Screen) => getByRole(s.container, "combobox", /^Ask Genie/);
+const sendButton = (s: Screen) => getByRole(s.container, "button", "Send") as HTMLButtonElement;
 const say = async (s: Screen, text: string) => {
   await typeInto(box(s), text);
   await clickOn(sendButton(s));
@@ -90,7 +120,7 @@ describe("opening the chat page", () => {
   it("shows a loading line until the account arrives, then the chat for that user", async () => {
     let answer!: (r: Response) => void;
     server.route("GET /api/me", () => new Promise<Response>((r) => (answer = r)));
-    const screen = await render(<ChatPage />);
+    const screen = render(<ChatPage />);
     expect(textOfNode(screen.container)).toContain("Loading");
     await flush(() => answer(json(me())));
     await settle();
@@ -122,7 +152,7 @@ describe("starter suggestions", () => {
   it("offers the user's usual, today's ideas and two open requests, and a tap sends it", async () => {
     server.route("GET /api/me", () => json(me({ profile: { usuals: [{ dish_id: "u0", name: "Paneer Wrap", restaurant_id: "r9", restaurant_name: "Wrap Co", times_ordered: 1, can_order: false }, { dish_id: "u1", name: "Poha", restaurant_id: "r8", restaurant_name: "Early Bird", times_ordered: 3, can_order: true }] } })));
     const screen = await open();
-    const chips = queryAllByRole(descendants(screen.container).find((e) => e.localName === "section")!.children[0]!, "button");
+    const chips = queryAllByRole(screen.container.querySelector("section")!.children[0] as HTMLElement, "button");
     const labels = chips.map((c) => c.textContent!);
     expect(labels.some((l) => l.includes("Poha") && l.includes("Early Bird"))).toBe(true);
     expect(labels.some((l) => l.includes("Paneer Wrap"))).toBe(false); // an usual that cannot be ordered now is skipped
@@ -168,7 +198,7 @@ describe("refreshing ideas as time passes", () => {
   it("reloads when the India hour turns over or the tab comes back, and not otherwise", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     vi.setSystemTime(new Date("2026-12-23T04:10:00.000Z"));
-    await render(<ChatPage />);
+    render(<ChatPage />);
     await settle();
     const loads = () => server.callsTo("GET /api/suggestions").length;
     const first = loads();
@@ -191,9 +221,9 @@ describe("refreshing ideas as time passes", () => {
 
   it("stops the timers and listeners when the page is left", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    const screen = await render(<ChatPage />);
+    const screen = render(<ChatPage />);
     await settle();
-    await screen.unmount();
+    screen.unmount();
     const loads = server.callsTo("GET /api/suggestions").length;
     await flush(() => vi.advanceTimersByTimeAsync(3_600_000));
     await fireOnDocument("visibilitychange");
@@ -204,9 +234,9 @@ describe("refreshing ideas as time passes", () => {
 describe("sending a message", () => {
   it("Send is off for an empty box, a send posts the text trimmed, shows both sides and clears the box", async () => {
     const screen = await open();
-    expect(sendButton(screen).isDisabled).toBe(true);
+    expect(sendButton(screen).disabled).toBe(true);
     await typeInto(box(screen), "  one dosa please  ");
-    expect(sendButton(screen).isDisabled).toBe(false);
+    expect(sendButton(screen).disabled).toBe(false);
     await clickOn(sendButton(screen));
     await settle();
     expect(chatBodies()).toHaveLength(1);
@@ -237,8 +267,8 @@ describe("sending a message", () => {
     await pressKey(box(screen), "Enter");
     expect(chatBodies()).toHaveLength(0);
     await typeInto(box(screen), "hi");
-    const form = descendants(screen.container).find((e) => e.localName === "form")!;
-    await flush(() => form.dispatchEvent(new FakeEvent("submit")));
+    const form = screen.container.querySelector("form")!;
+    await flush(() => void fireEvent.submit(form));
     await settle();
     expect(chatBodies()).toHaveLength(1);
   });
@@ -246,7 +276,7 @@ describe("sending a message", () => {
   it("the transcript is kept per user and restored on the next visit, and a long chat keeps only the newest part", async () => {
     const first = await open();
     await say(first, "remember me");
-    await first.unmount();
+    first.unmount();
     const stored = JSON.parse(localStorage.getItem(`genie:v1:${me().account.id}`)!) as unknown[];
     expect(stored.length).toBe(2);
     const again = await open();
@@ -254,7 +284,7 @@ describe("sending a message", () => {
   });
 
   it("scrolls the newest message into view", async () => {
-    const spy = vi.spyOn(FakeElement.prototype, "scrollIntoView");
+    const spy = vi.spyOn(Element.prototype, "scrollIntoView");
     const screen = await open();
     spy.mockClear();
     await say(screen, "scroll");
@@ -302,10 +332,10 @@ describe("a reply in progress", () => {
     chatHandler = () => json({ error: { message } }, 429);
     const screen = await open();
     await say(screen, "will fail");
-    const note = descendants(screen.container).find((e) => e.localName === "p" && e.textContent.includes(message))!;
+    const note = tagsIn(screen.container, "p").find((e) => e.textContent!.includes(message))!;
     expect(note).toBeTruthy();
     chatHandler = () => reply(textReply("Back again"));
-    await clickOn(queryAllByRole(note.parentNode as FakeElement, "button")[0]!);
+    await clickOn(queryAllByRole(note.parentElement as HTMLElement, "button")[0]!);
     await settle();
     expect(chatBodies()).toHaveLength(2);
     expect(textOfNode(screen.container)).toContain("Back again");
@@ -319,7 +349,7 @@ describe("a reply in progress", () => {
     expect(textOfNode(screen.container)).toContain("gateway exploded");
     const body = JSON.stringify({ error: {} });
     chatHandler = () => new Response(body, { status: 500 });
-    await clickOn(queryAllByRole(descendants(screen.container).find((e) => e.textContent.includes("gateway exploded") && e.localName === "p")!.parentNode as FakeElement, "button")[0]!);
+    await clickOn(queryAllByRole(tagsIn(screen.container, "p").find((e) => e.textContent!.includes("gateway exploded"))!.parentElement as HTMLElement, "button")[0]!);
     await settle();
     expect(textOfNode(screen.container)).toContain(body);
   });
@@ -329,7 +359,7 @@ const typed = async (s: Screen, text: string) => {
   await typeInto(box(s), text);
   await settle();
 };
-const sidebarButtons = (s: Screen) => queryAllByRole(descendants(s.container).find((e) => e.localName === "aside")!, "button");
+const sidebarButtons = (s: Screen) => queryAllByRole(s.container.querySelector("aside")!, "button");
 const options = (s: Screen) => queryAllByRole(s.container, "option");
 const complete = buildTypeahead(index.entries as IndexEntry[]);
 
@@ -371,7 +401,7 @@ describe("typeahead while typing", () => {
     expect(asControl(box(screen)).value).toBe(replaceFragment("get masala", match.fragment, insertText(match.entries[0]!)));
     expect(options(screen)).toHaveLength(0);
     expect(chatBodies()).toHaveLength(0); // taking a suggestion does not send
-    expect((document as unknown as { activeElement: unknown }).activeElement).toBe(box(screen));
+    expect(document.activeElement).toBe(box(screen));
   });
 
   it("Tab takes the highlighted one, Tab with nothing highlighted is left alone, and Escape closes the list", async () => {
@@ -404,9 +434,9 @@ describe("typeahead while typing", () => {
     await typed(screen, "masala");
     const match = complete("masala")!;
     const target = options(screen)[1]!;
-    const down = new FakeEvent("mousedown");
-    await flush(() => target.dispatchEvent(down));
-    expect(down.defaultPrevented).toBe(true);
+    let kept = false;
+    await flush(() => void (kept = !fireEvent.mouseDown(target)));
+    expect(kept).toBe(true);
     await clickOn(target);
     expect(asControl(box(screen)).value).toBe(replaceFragment("masala", match.fragment, insertText(match.entries[1]!)));
   });
@@ -480,19 +510,19 @@ describe("speaking to Genie", () => {
     const { made } = speechStub();
     const screen = await open();
     const select = getByRole(screen.container, "combobox", /language/i);
-    const other = (select as unknown as { options: { value: string }[] }).options.map((o) => o.value).find((v) => v !== asControl(select).value)!;
+    const other = [...(select as HTMLSelectElement).options].map((o) => o.value).find((v) => v !== asControl(select).value)!;
     await choose(select, other);
     await clickOn(speakButton(screen));
     expect(made[0]!.lang).toBe(other);
     await flush(() => made[0]!.onerror!({ error: "network" }));
-    const alert = descendants(screen.container).find((e) => e.localName === "p" && e.getAttribute("class")?.includes("text-red-700") && e.textContent !== "")!;
+    const alert = tagsIn(screen.container, "p").find((e) => e.getAttribute("class")?.includes("text-red-700") && e.textContent !== "")!;
     expect(alert.textContent).toBeTruthy();
   });
 
   it("with no speech support there is no Speak button and no voice settings", async () => {
     const screen = await open();
     expect(queryAllByRole(screen.container, "button").some((b) => b.hasAttribute("aria-pressed"))).toBe(false);
-    expect(descendants(screen.container).some((e) => e.localName === "details")).toBe(false);
+    expect(screen.container.querySelector("details") !== null).toBe(false);
   });
 
   it("with speech output only, the settings offer read-aloud but no Speak button", async () => {
@@ -633,7 +663,7 @@ describe("swapping a dish from the reply", () => {
     const screen = await open();
     await say(screen, "show options");
     chatHandler = () => reply(textReply("Swapped"));
-    const choicesCard = descendants(screen.container).find((e) => e.localName === "li" && e.textContent.includes(pick.name))!;
+    const choicesCard = tagsIn(screen.container, "li").find((e) => e.textContent!.includes(pick.name))!;
     await clickOn(queryAllByRole(choicesCard, "button")[0]!);
     await settle();
     const last = chatBodies().at(-1)!.messages.at(-1)!;
@@ -648,11 +678,11 @@ describe("changing an order from its summary", () => {
     chatHandler = () => reply(toolReply("call-2", "preview_order", {}, { structuredContent: summary }));
     const screen = await open();
     await say(screen, "preview it");
-    const card = descendants(screen.container).find((e) => e.textContent.includes(summary.restaurant.name) && queryAllByRole(e, "button").length === 2)!;
+    const card = tagsIn(screen.container, "*").find((e) => e.textContent!.includes(summary.restaurant.name) && queryAllByRole(e, "button").length === 2)!;
     const [, change] = queryAllByRole(card, "button");
     await clickOn(change!);
     expect(asControl(box(screen)).value).not.toBe("");
-    expect((document as unknown as { activeElement: unknown }).activeElement).toBe(box(screen));
+    expect(document.activeElement).toBe(box(screen));
     expect(chatBodies()).toHaveLength(1);
   });
 });

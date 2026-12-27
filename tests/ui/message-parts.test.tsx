@@ -1,10 +1,12 @@
+// @vitest-environment happy-dom
+import { render, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { UIMessage } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Message, type MessageActions } from "@/components/chat/message";
 import { toolLabel } from "@/components/chat/parts";
 import type { Alternatives } from "@/core/alternatives";
-import { clickOn, descendants, queryAllByRole, queryByRole, render, textOfNode, type FakeElement } from "./support/browser";
 import { FakeEventSource, installServer } from "./support/network";
 
 const asMessage = (role: "user" | "assistant", parts: Record<string, unknown>[]): UIMessage => ({ id: "m1", role, parts }) as unknown as UIMessage;
@@ -36,12 +38,16 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+const user = () => userEvent.setup();
+const textOfNode = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+const traces = (c: Element) => c.querySelectorAll("details");
 const show = (message: UIMessage, props: { latest?: boolean; stale?: boolean } = {}) => render(<Message message={message} latest={props.latest ?? true} stale={props.stale} actions={actions} />);
-const buttons = (c: FakeElement) => queryAllByRole(c, "button");
+const buttons = (c: HTMLElement) => within(c).queryAllByRole("button") as HTMLButtonElement[];
+const clickOn = (el: Element) => user().click(el);
 
 describe("a user message", () => {
   it("shows the text parts and leaves other parts out", async () => {
-    const { container } = await show(asMessage("user", [{ type: "text", text: "first" }, { type: "file", url: "x" }, { type: "text", text: "second" }]));
+    const { container } = show(asMessage("user", [{ type: "text", text: "first" }, { type: "file", url: "x" }, { type: "text", text: "second" }]));
     expect(textOfNode(container)).toBe("firstsecond");
   });
 });
@@ -49,18 +55,18 @@ describe("a user message", () => {
 describe("an assistant message", () => {
   it("shows text as rich text, skips blank text and parts that are not tool calls, and traces tool calls", async () => {
     const message = asMessage("assistant", [{ type: "text", text: "Hello **you**" }, { type: "text", text: "   " }, { type: "step-start" }, toolPart("view_cart", ok({ total_inr: 5 }))]);
-    const { container } = await show(message);
+    const { container } = show(message);
     const text = textOfNode(container);
     expect(text).toContain("Hello you");
     expect(text).toContain(toolLabel("view_cart"));
-    expect(descendants(container).filter((e) => e.localName === "details")).toHaveLength(1);
+    expect([...traces(container)]).toHaveLength(1);
   });
 
   it("offers swap choices only on the newest message, and a pick sends the swap with the dish id", async () => {
     const message = asMessage("assistant", [{ type: "data-alternatives", data: alternatives }]);
-    const old = await show(message, { latest: false });
+    const old = show(message, { latest: false });
     expect(buttons(old.container)).toHaveLength(0);
-    const fresh = await show(message);
+    const fresh = show(message);
     await clickOn(buttons(fresh.container)[0]!);
     const pick = alternatives.options[0]!;
     expect(send).toHaveBeenCalledTimes(1);
@@ -75,20 +81,20 @@ describe("a question from Genie", () => {
 
   it("shows the question with one button per option, and a tap sends that option", async () => {
     const options = ["Mild", "Hot"];
-    const { container } = await show(ask({ question: "How spicy?", options }));
+    const { container } = show(ask({ question: "How spicy?", options }));
     expect(textOfNode(container)).toContain("How spicy?");
-    expect(descendants(container).filter((e) => e.localName === "details")).toHaveLength(0); // no trace chip for a question
+    expect([...traces(container)]).toHaveLength(0); // no trace chip for a question
     expect(buttons(container).map((b) => b.textContent)).toEqual(options);
     await clickOn(buttons(container)[1]!);
     expect(send).toHaveBeenCalledWith(options[1]);
   });
 
   it("options are off on an older message, and a question may have no options or no text", async () => {
-    const old = await show(ask({ question: "Q?", options: ["A"] }), { latest: false });
-    expect(buttons(old.container)[0]!.isDisabled).toBe(true);
-    const bare = await show(ask({}));
+    const old = show(ask({ question: "Q?", options: ["A"] }), { latest: false });
+    expect(buttons(old.container)[0]!.disabled).toBe(true);
+    const bare = show(ask({}));
     expect(buttons(bare.container)).toHaveLength(0);
-    const empty = await show(ask({ question: "Q?", options: [] }));
+    const empty = show(ask({ question: "Q?", options: [] }));
     expect(buttons(empty.container)).toHaveLength(0);
   });
 });
@@ -97,7 +103,7 @@ describe("an order summary in a message", () => {
   const withPreview = (...more: Record<string, unknown>[]) => asMessage("assistant", [toolPart("preview_order", ok(preview)), ...more]);
 
   it("shows the card, and its buttons confirm the order or ask to change it", async () => {
-    const { container } = await show(withPreview());
+    const { container } = show(withPreview());
     expect(textOfNode(container)).toContain(preview.restaurant.name);
     const [confirm, change] = buttons(container).slice(-2);
     await clickOn(confirm!);
@@ -107,45 +113,45 @@ describe("an order summary in a message", () => {
   });
 
   it("has no buttons once an order was placed after it in the same message, or when it is not the newest, or when stale", async () => {
-    const placed = await show(withPreview(toolPart("place_order", ok({ order_id: "o1" }))));
-    const live = await show(withPreview());
+    const placed = show(withPreview(toolPart("place_order", ok({ order_id: "o1" }))));
+    const live = show(withPreview());
     expect(buttons(live.container).length).toBeGreaterThan(buttons(placed.container).length);
-    const old = await show(withPreview(), { latest: false });
+    const old = show(withPreview(), { latest: false });
     expect(buttons(old.container)).toHaveLength(0);
-    const stale = await show(withPreview(), { stale: true });
+    const stale = show(withPreview(), { stale: true });
     expect(buttons(stale.container)).toHaveLength(0);
   });
 
   it("a failed order after it does not close the summary, and a failed or unfinished preview shows no card", async () => {
-    const afterFail = await show(withPreview(toolPart("place_order", failed("OUT_OF_STOCK"))));
+    const afterFail = show(withPreview(toolPart("place_order", failed("OUT_OF_STOCK"))));
     expect(buttons(afterFail.container).length).toBeGreaterThanOrEqual(2);
-    const bad = await show(asMessage("assistant", [toolPart("preview_order", failed("OUT_OF_STOCK"))]));
+    const bad = show(asMessage("assistant", [toolPart("preview_order", failed("OUT_OF_STOCK"))]));
     expect(textOfNode(bad.container)).not.toContain(preview.restaurant.name);
-    const running = await show(asMessage("assistant", [toolPart("preview_order", undefined, { state: "input-available" })]));
+    const running = show(asMessage("assistant", [toolPart("preview_order", undefined, { state: "input-available" })]));
     expect(textOfNode(running.container)).not.toContain(preview.restaurant.name);
-    const empty = await show(asMessage("assistant", [toolPart("preview_order", { structuredContent: undefined })]));
+    const empty = show(asMessage("assistant", [toolPart("preview_order", { structuredContent: undefined })]));
     expect(textOfNode(empty.container)).not.toContain(preview.restaurant.name);
   });
 });
 
 describe("a placed order in a message", () => {
   it("starts live tracking for the order id the server returned", async () => {
-    await show(asMessage("assistant", [toolPart("place_order", ok({ order_id: "ord_77" }))]));
+    show(asMessage("assistant", [toolPart("place_order", ok({ order_id: "ord_77" }))]));
     expect(FakeEventSource.all.at(-1)!.url).toContain("ord_77");
   });
 
   it("a refusal that needs a second yes offers yes and no on the newest message, and no tracking", async () => {
     const message = asMessage("assistant", [toolPart("place_order", failed("RECONFIRMATION_REQUIRED"))]);
-    const { container } = await show(message);
+    const { container } = show(message);
     expect(FakeEventSource.all).toHaveLength(0);
     const [yes, no] = buttons(container).slice(-2);
     await clickOn(yes!);
     expect(send).toHaveBeenCalledTimes(1);
     await clickOn(no!);
     expect(edit).toHaveBeenCalledTimes(1);
-    const old = await show(message, { latest: false });
+    const old = show(message, { latest: false });
     expect(buttons(old.container)).toHaveLength(0);
-    const other = await show(asMessage("assistant", [toolPart("place_order", failed("OUT_OF_STOCK"))]));
-    expect(queryByRole(other.container, "button")).toBeNull();
+    const other = show(asMessage("assistant", [toolPart("place_order", failed("OUT_OF_STOCK"))]));
+    expect(within(other.container).queryByRole("button")).toBeNull();
   });
 });

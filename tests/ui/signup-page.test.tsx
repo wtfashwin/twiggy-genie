@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("react", async (orig) => (await import("./support/mini-dom")).withHooks(await orig<typeof import("react")>()));
-vi.mock("next/link", async () => (await import("./support/mini-dom")).linkMock);
 const nav = vi.hoisted(() => {
   const replace = vi.fn();
   return { replace, router: { replace } };
@@ -16,7 +17,6 @@ import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/core/constants";
 import { suggestEmailFix } from "@/core/email";
 
 import { apiError, deferred, fakeApi, type Handler } from "./support/fake-api";
-import { by, field, mount, submitEvent, typed, type App } from "./support/mini-dom";
 import { routeExists } from "./support/routes";
 
 const typo = "asha@gmial.com";
@@ -35,158 +35,174 @@ function serve(signup: Handler) {
   );
 }
 const signupCalls = () => vi.mocked(api).mock.calls.filter(([p]) => p === "/api/auth/signup");
-const form = (app: App) => app.get(by.role("form"));
-const typeInto = (app: App, label: string | RegExp, value: string) => app.fire(field(app, label), "onChange", typed(value));
+const box = (label: string | RegExp) => screen.getByLabelText(label) as HTMLInputElement;
+const submitButton = () => screen.getByRole("button", { name: /^(Create account|Creating)/ }) as HTMLButtonElement;
+const fixButton = () => screen.getByRole("button", { name: new RegExp(fixed.replace(/\./g, "\\.")) });
+const typeInto = async (u: ReturnType<typeof userEvent.setup>, label: string | RegExp, value: string) => {
+  await u.clear(box(label));
+  await u.type(box(label), value);
+};
+const goTo = (search: string) => window.history.pushState({}, "", `/signup${search}`);
 
 beforeEach(() => {
   vi.mocked(api).mockReset();
   nav.replace.mockClear();
-  vi.stubGlobal("location", { search: "" });
-  vi.stubGlobal("window", { location: { search: "" } });
+  goTo("");
 });
+afterEach(() => vi.unstubAllGlobals());
 
 describe("sign up page", () => {
   it("states the password rule from the shared limits", () => {
     serve(() => ({}));
-    const app = mount(<SignupPage />);
-    const input = field(app, "Password");
-    expect(input.props.minLength).toBe(PASSWORD_MIN_LENGTH);
-    expect(input.props.maxLength).toBe(PASSWORD_MAX_LENGTH);
-    expect(app.text()).toContain(String(PASSWORD_MIN_LENGTH));
+    render(<SignupPage />);
+    const input = box(/^Password/);
+    expect(input.minLength).toBe(PASSWORD_MIN_LENGTH);
+    expect(input.maxLength).toBe(PASSWORD_MAX_LENGTH);
+    expect(document.body.textContent).toContain(String(PASSWORD_MIN_LENGTH));
   });
 
   it("links to log in", () => {
     serve(() => ({}));
-    const link = mount(<SignupPage />).all(by.type("a")).find((l) => String(l.props.href).startsWith("/login"))!;
-    expect(routeExists(link.props.href)).toBe(true);
+    render(<SignupPage />);
+    const link = screen.getAllByRole("link").find((l) => l.getAttribute("href")!.startsWith("/login"))!;
+    expect(routeExists(link.getAttribute("href")!)).toBe(true);
   });
 
   it("creates the account without a name when none is typed, then opens the profile page", async () => {
     serve(() => ({}));
-    const app = mount(<SignupPage />);
-    await typeInto(app, "Email", good);
-    await typeInto(app, "Password", password);
-    await app.fire(form(app), "onSubmit", submitEvent());
+    const u = userEvent.setup();
+    render(<SignupPage />);
+    await typeInto(u, "Email", good);
+    await typeInto(u, /^Password/, password);
+    await u.click(submitButton());
     expect(signupCalls()[0]![1]).toMatchObject({ method: "POST", body: { name: undefined, email: good, password } });
-    expect(field(app, "Password").props.value).toBe("");
-    expect(app.text(app.get(by.type("p", { role: "status" })))).not.toBe("");
+    expect(box(/^Password/).value).toBe("");
+    expect(screen.getByRole("status").textContent).not.toBe("");
     expect(routeExists(nav.replace.mock.calls[0]![0])).toBe(true);
   });
 
   it("sends the typed name", async () => {
     serve(() => ({}));
-    const app = mount(<SignupPage />);
+    const u = userEvent.setup();
+    render(<SignupPage />);
     const name = "Asha Rao";
-    await typeInto(app, /name/i, name);
-    await typeInto(app, "Email", good);
-    await typeInto(app, "Password", password);
-    await app.fire(form(app), "onSubmit", submitEvent());
+    await typeInto(u, /name/i, name);
+    await typeInto(u, "Email", good);
+    await typeInto(u, /^Password/, password);
+    await u.click(submitButton());
     expect(signupCalls()[0]![1]).toMatchObject({ body: { name } });
   });
 
   it("goes to the page named in ?next= when it is a path on this site", async () => {
     const next = "/group/abc";
-    vi.stubGlobal("location", { search: `?next=${encodeURIComponent(next)}` });
+    goTo(`?next=${encodeURIComponent(next)}`);
     serve(() => ({}));
-    const app = mount(<SignupPage />);
-    await typeInto(app, "Email", good);
-    await app.fire(form(app), "onSubmit", submitEvent());
+    const u = userEvent.setup();
+    render(<SignupPage />);
+    await typeInto(u, "Email", good);
+    await u.click(submitButton());
     expect(nav.replace).toHaveBeenCalledWith(next);
   });
 
   it("still signs up where the page has no location to read", async () => {
     vi.stubGlobal("location", undefined);
     serve(() => ({}));
-    const app = mount(<SignupPage />);
-    await typeInto(app, "Email", good);
-    await app.fire(form(app), "onSubmit", submitEvent());
+    const u = userEvent.setup();
+    render(<SignupPage />);
+    await typeInto(u, "Email", good);
+    await u.click(submitButton());
     expect(routeExists(nav.replace.mock.calls[0]![0])).toBe(true);
   });
 
   it("offers the likely email fix first, focuses it, and sends nothing yet", async () => {
     serve(() => ({}));
-    const app = mount(<SignupPage />);
-    await typeInto(app, "Email", typo);
-    await app.fire(form(app), "onSubmit", submitEvent());
+    const u = userEvent.setup();
+    render(<SignupPage />);
+    await typeInto(u, "Email", typo);
+    await u.click(submitButton());
     expect(signupCalls()).toHaveLength(0);
-    const useFix = app.get(by.role("button", new RegExp(fixed.replace(/\./g, "\\."))));
-    expect(app.text()).toContain(fixed);
-    expect(app.isFocused(useFix)).toBe(true);
+    const useFix = fixButton();
+    expect(document.body.textContent).toContain(fixed);
+    expect(document.activeElement).toBe(useFix);
   });
 
   it("tapping the fix puts it in the field and focuses the field", async () => {
     serve(() => ({}));
-    const app = mount(<SignupPage />);
-    await typeInto(app, "Email", typo);
-    await app.fire(form(app), "onSubmit", submitEvent());
-    await app.fire(app.get(by.role("button", new RegExp(fixed.replace(/\./g, "\\.")))), "onClick");
-    expect(field(app, "Email").props.value).toBe(fixed);
-    expect(app.isFocused(field(app, "Email"))).toBe(true);
-    expect(app.text()).not.toContain(`${fixed}?`);
+    const u = userEvent.setup();
+    render(<SignupPage />);
+    await typeInto(u, "Email", typo);
+    await u.click(submitButton());
+    await u.click(fixButton());
+    expect(box("Email").value).toBe(fixed);
+    expect(document.activeElement).toBe(box("Email"));
+    expect(document.body.textContent).not.toContain(`${fixed}?`);
   });
 
   it("editing the email withdraws the offer; submitting again with the offer showing goes through", async () => {
     serve(() => ({}));
-    const app = mount(<SignupPage />);
-    await typeInto(app, "Email", typo);
-    await app.fire(form(app), "onSubmit", submitEvent());
-    await typeInto(app, "Email", typo + "m");
-    expect(app.text()).not.toContain(fixed);
-    await typeInto(app, "Email", typo);
-    await app.fire(form(app), "onSubmit", submitEvent());
+    const u = userEvent.setup();
+    render(<SignupPage />);
+    await typeInto(u, "Email", typo);
+    await u.click(submitButton());
+    await u.type(box("Email"), "m");
+    expect(document.body.textContent).not.toContain(fixed);
+    await typeInto(u, "Email", typo);
+    await u.click(submitButton());
     expect(signupCalls()).toHaveLength(0);
-    await app.fire(form(app), "onSubmit", submitEvent());
+    await u.click(submitButton());
     expect(signupCalls()).toHaveLength(1);
   });
 
   it("while waiting the button is busy and says so", async () => {
     const wait = deferred();
     serve(() => wait.promise);
-    const app = mount(<SignupPage />);
-    await typeInto(app, "Email", good);
-    const sending = app.fire(form(app), "onSubmit", submitEvent());
-    await app.settle();
-    const button = app.get(by.type("button", { type: "submit" }));
-    expect(button.props.disabled).toBe(true);
-    expect(button.props["aria-busy"]).toBe(true);
-    wait.resolve();
-    await sending;
-    expect(app.get(by.type("button", { type: "submit" })).props.disabled).toBe(true);
+    const u = userEvent.setup();
+    render(<SignupPage />);
+    await typeInto(u, "Email", good);
+    await u.click(submitButton());
+    const button = submitButton();
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    await act(async () => wait.resolve());
+    expect(submitButton().disabled).toBe(true);
   });
 
   it("an email already in use shows the message and a link to log in with that email", async () => {
     serve(() => {
       throw apiError(400, "INVALID_INPUT", "An account with this email already exists. Log in instead.");
     });
-    const app = mount(<SignupPage />);
-    await typeInto(app, "Email", good);
-    await app.fire(form(app), "onSubmit", submitEvent());
-    const alert = app.get(by.role("alert"));
-    expect(app.isFocused(alert)).toBe(true);
-    const link = app.all(by.type("a")).find((l) => l.props.href === loginHref(good));
+    const u = userEvent.setup();
+    render(<SignupPage />);
+    await typeInto(u, "Email", good);
+    await u.click(submitButton());
+    const alert = screen.getByRole("alert");
+    expect(document.activeElement).toBe(alert);
+    const link = screen.getAllByRole("link").find((l) => l.getAttribute("href") === loginHref(good));
     expect(link).toBeDefined();
-    expect(app.get(by.type("button", { type: "submit" })).props.disabled).toBe(false);
+    expect(submitButton().disabled).toBe(false);
   });
 
   it("a rejected email is explained in plain words with no login link", async () => {
     serve(() => {
       throw apiError(400, "INVALID_INPUT", "email: Invalid email");
     });
-    const app = mount(<SignupPage />);
-    await typeInto(app, "Email", good);
-    await app.fire(form(app), "onSubmit", submitEvent());
-    expect(app.text(app.get(by.role("alert")))).toContain(EMAIL_HELP);
-    expect(app.all(by.type("a")).some((l) => l.props.href === loginHref(good))).toBe(false);
+    const u = userEvent.setup();
+    render(<SignupPage />);
+    await typeInto(u, "Email", good);
+    await u.click(submitButton());
+    expect(screen.getByRole("alert").textContent).toContain(EMAIL_HELP);
+    expect(screen.getAllByRole("link").some((l) => l.getAttribute("href") === loginHref(good))).toBe(false);
   });
 
   it("an unexpected failure falls back to a retry message", async () => {
     serve(() => {
       throw "boom";
     });
-    const app = mount(<SignupPage />);
-    await typeInto(app, "Email", good);
-    await app.fire(form(app), "onSubmit", submitEvent());
-    const text = app.text(app.get(by.role("alert")));
+    const u = userEvent.setup();
+    render(<SignupPage />);
+    await typeInto(u, "Email", good);
+    await u.click(submitButton());
+    const text = screen.getByRole("alert").textContent!;
     expect(text.length).toBeGreaterThan(0);
     expect(text).not.toContain("boom");
   });

@@ -1,7 +1,8 @@
+// @vitest-environment happy-dom
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("react", async (orig) => (await import("./support/mini-dom")).withHooks(await orig<typeof import("react")>()));
-vi.mock("next/link", async () => (await import("./support/mini-dom")).linkMock);
 const nav = vi.hoisted(() => {
   const replace = vi.fn();
   return { replace, router: { replace }, search: "" };
@@ -13,7 +14,6 @@ import LoginPage from "@/app/login/page";
 import { api } from "@/components/api";
 
 import { apiError, deferred, fakeApi } from "./support/fake-api";
-import { by, field, mount, submitEvent, typed } from "./support/mini-dom";
 import { routeExists } from "./support/routes";
 
 const signedOut = () => {
@@ -32,44 +32,54 @@ beforeEach(() => {
   vi.mocked(api).mockReset();
   nav.replace.mockClear();
   nav.search = "";
-  vi.stubGlobal("window", { location: { search: "" } });
 });
 
-async function fill(app: ReturnType<typeof mount>, e = email, p = password) {
-  await app.fire(field(app, "Email"), "onChange", typed(e));
-  await app.fire(field(app, "Password"), "onChange", typed(p));
+const emailBox = () => screen.getByLabelText("Email") as HTMLInputElement;
+const passwordBox = () => screen.getByLabelText("Password") as HTMLInputElement;
+const submit = () => screen.getByRole("button", { name: /^log/i }) as HTMLButtonElement;
+
+async function fill(user: ReturnType<typeof userEvent.setup>, e = email, p = password) {
+  await user.clear(emailBox());
+  await user.type(emailBox(), e);
+  await user.type(passwordBox(), p);
 }
 
 describe("log in page", () => {
-  it("starts with the email from the link, or empty", async () => {
+  it("starts with the email from the link, or empty", () => {
     serve(() => ({}));
     nav.search = `?email=${encodeURIComponent(email)}`;
-    const filled = mount(<LoginPage />);
-    expect(field(filled, "Email").props.value).toBe(email);
+    const filled = render(<LoginPage />);
+    expect(emailBox().value).toBe(email);
+    filled.unmount();
     nav.search = "";
-    expect(field(mount(<LoginPage />), "Email").props.value).toBe("");
+    render(<LoginPage />);
+    expect(emailBox().value).toBe("");
   });
 
   it("offers sign-up, and keeps the page the visitor came for", () => {
     serve(() => ({}));
-    const plain = mount(<LoginPage />).get(by.text(/Create an account/));
-    expect(routeExists(plain.props.href)).toBe(true);
-    expect(plain.props.href).not.toContain("next=");
+    const plain = render(<LoginPage />);
+    const link = screen.getByRole("link", { name: /Create an account/ });
+    expect(routeExists(link.getAttribute("href")!)).toBe(true);
+    expect(link.getAttribute("href")).not.toContain("next=");
+    plain.unmount();
     const next = "/group/abc";
     nav.search = `?next=${encodeURIComponent(next)}`;
-    const kept = mount(<LoginPage />).get(by.text(/Create an account/));
-    expect(kept.props.href).toContain(`next=${encodeURIComponent(next)}`);
-    expect(routeExists(kept.props.href)).toBe(true);
+    render(<LoginPage />);
+    const kept = screen.getByRole("link", { name: /Create an account/ });
+    expect(kept.getAttribute("href")).toContain(`next=${encodeURIComponent(next)}`);
+    expect(routeExists(kept.getAttribute("href")!)).toBe(true);
   });
 
   it("sends the typed email and password, clears the password and moves on", async () => {
     serve(() => ({}));
-    const app = mount(<LoginPage />);
-    await fill(app);
-    await app.fire(app.get(by.role("form")), "onSubmit", submitEvent());
+    const user = userEvent.setup();
+    render(<LoginPage />);
+    await fill(user);
+    await user.click(submit());
     expect(loginCalls()).toHaveLength(1);
     expect(loginCalls()[0]![1]).toMatchObject({ method: "POST", body: { email, password } });
-    expect(field(app, "Password").props.value).toBe("");
+    expect(passwordBox().value).toBe("");
     expect(nav.replace).toHaveBeenCalledTimes(1);
     expect(routeExists(nav.replace.mock.calls[0]![0])).toBe(true);
   });
@@ -78,24 +88,26 @@ describe("log in page", () => {
     const next = "/group/abc";
     nav.search = `?next=${encodeURIComponent(next)}`;
     serve(() => ({}));
-    const app = mount(<LoginPage />);
-    await fill(app);
-    await app.fire(app.get(by.role("form")), "onSubmit", submitEvent());
+    const user = userEvent.setup();
+    render(<LoginPage />);
+    await fill(user);
+    await user.click(submit());
     expect(nav.replace).toHaveBeenCalledWith(next);
   });
 
   it("while waiting, the button is busy and disabled, and the form is not sent twice", async () => {
     const wait = deferred();
     serve(() => wait.promise);
-    const app = mount(<LoginPage />);
-    await fill(app);
-    const sending = app.fire(app.get(by.role("form")), "onSubmit", submitEvent());
-    await app.settle();
-    const button = app.get(by.type("button", { type: "submit" }));
-    expect(button.props.disabled).toBe(true);
-    expect(button.props["aria-busy"]).toBe(true);
-    wait.resolve();
-    await sending;
+    const user = userEvent.setup();
+    render(<LoginPage />);
+    await fill(user);
+    await user.click(submit());
+    const button = submit();
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    await user.click(button);
+    expect(loginCalls()).toHaveLength(1);
+    await act(async () => wait.resolve());
   });
 
   it("shows the server's message in an alert that takes focus, and lets the visitor retry", async () => {
@@ -103,27 +115,29 @@ describe("log in page", () => {
     serve(() => {
       throw apiError(401, "INVALID_CREDENTIALS", reason);
     });
-    const app = mount(<LoginPage />);
-    await fill(app);
-    await app.fire(app.get(by.role("form")), "onSubmit", submitEvent());
-    const alert = app.get(by.role("alert"));
-    expect(app.text(alert)).toBe(reason);
-    expect(app.isFocused(alert)).toBe(true);
+    const user = userEvent.setup();
+    render(<LoginPage />);
+    await fill(user);
+    await user.click(submit());
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe(reason);
+    expect(document.activeElement).toBe(alert);
     expect(nav.replace).not.toHaveBeenCalled();
-    const button = app.get(by.type("button", { type: "submit" }));
-    expect(button.props.disabled).toBe(false);
-    expect(field(app, "Password").props.value).toBe(password);
+    expect(submit().disabled).toBe(false);
+    expect(passwordBox().value).toBe(password);
   });
 
   it("says something useful when the failure has no message of its own", async () => {
     serve(() => {
       throw "boom";
     });
-    const app = mount(<LoginPage />);
-    await fill(app);
-    await app.fire(app.get(by.role("form")), "onSubmit", submitEvent());
-    expect(app.text(app.get(by.role("alert"))).length).toBeGreaterThan(0);
-    expect(app.text(app.get(by.role("alert")))).not.toContain("boom");
+    const user = userEvent.setup();
+    render(<LoginPage />);
+    await fill(user);
+    await user.click(submit());
+    const text = screen.getByRole("alert").textContent!;
+    expect(text.length).toBeGreaterThan(0);
+    expect(text).not.toContain("boom");
   });
 
   it("clears an old error when the next attempt starts", async () => {
@@ -131,12 +145,13 @@ describe("log in page", () => {
     serve(() => {
       if (fail) throw apiError(401, "INVALID_CREDENTIALS", "Nope");
     });
-    const app = mount(<LoginPage />);
-    await fill(app);
-    await app.fire(app.get(by.role("form")), "onSubmit", submitEvent());
-    expect(app.query(by.role("alert"))).toBeDefined();
+    const user = userEvent.setup();
+    render(<LoginPage />);
+    await fill(user);
+    await user.click(submit());
+    expect(screen.queryByRole("alert")).not.toBeNull();
     fail = false;
-    await app.fire(app.get(by.role("form")), "onSubmit", submitEvent());
-    expect(app.query(by.role("alert"))).toBeUndefined();
+    await user.click(submit());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

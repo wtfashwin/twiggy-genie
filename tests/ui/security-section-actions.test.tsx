@@ -1,7 +1,8 @@
+// @vitest-environment happy-dom
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("react", async (orig) => (await import("./support/mini-dom")).withHooks(await orig<typeof import("react")>()));
-vi.mock("next/link", async () => (await import("./support/mini-dom")).linkMock);
 const nav = vi.hoisted(() => {
   const replace = vi.fn();
   return { replace, router: { replace } };
@@ -13,7 +14,6 @@ import { api } from "@/components/api";
 import { afterPasswordEdit, PasswordChangeView, SecuritySection, type PasswordState } from "@/components/security-section";
 
 import { apiError, deferred, fakeApi, type Handler } from "./support/fake-api";
-import { by, field, mount, submitEvent, typed, type App } from "./support/mini-dom";
 import { routeExists } from "./support/routes";
 
 const oldPass = "old password 1";
@@ -22,19 +22,25 @@ const newPass = "new password 2";
 function serve(routes: Record<string, Handler>) {
   vi.mocked(api).mockImplementation(fakeApi(routes) as never);
 }
+let user: ReturnType<typeof userEvent.setup>;
 beforeEach(() => {
+  user = userEvent.setup();
   vi.mocked(api).mockReset();
   nav.replace.mockClear();
 });
 
-const changeForm = (app: App) => app.all(by.role("form"))[0]!;
-async function typePasswords(app: App) {
-  await app.fire(field(app, /current/i), "onChange", typed(oldPass));
-  await app.fire(field(app, /new/i), "onChange", typed(newPass));
+const currentBox = () => screen.getByLabelText(/current/i) as HTMLInputElement;
+const newBox = () => screen.getByLabelText(/new/i) as HTMLInputElement;
+const changeSubmit = () => document.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
+const liveNotes = () => Array.from(document.querySelectorAll('p[aria-live="polite"]')).map((p) => p.textContent ?? "");
+const firstAlert = () => screen.getAllByRole("alert")[0]!;
+async function typePasswords() {
+  await user.type(currentBox(), oldPass);
+  await user.type(newBox(), newPass);
 }
-async function submitChange(app: App) {
-  await typePasswords(app);
-  await app.fire(changeForm(app), "onSubmit", submitEvent());
+async function submitChange() {
+  await typePasswords();
+  await user.click(changeSubmit());
 }
 
 describe("what typing does to a password result", () => {
@@ -47,22 +53,21 @@ describe("what typing does to a password result", () => {
 describe("password change", () => {
   it("sends both passwords, then confirms and empties the fields", async () => {
     serve({ "POST /api/auth/password": () => ({}) });
-    const app = mount(<SecuritySection />);
-    await submitChange(app);
+    render(<SecuritySection />);
+    await submitChange();
+    await waitFor(() => expect(liveNotes().some((t) => t.length > 0)).toBe(true));
     expect(vi.mocked(api).mock.calls[0]![1]).toMatchObject({ method: "POST", body: { current_password: oldPass, new_password: newPass } });
-    expect(field(app, /current/i).props.value).toBe("");
-    expect(field(app, /new/i).props.value).toBe("");
-    const live = app.all((n) => n.type === "p" && n.props["aria-live"] === "polite").map((p) => app.text(p));
-    expect(live.some((t) => t.length > 0)).toBe(true);
+    expect(currentBox().value).toBe("");
+    expect(newBox().value).toBe("");
   });
 
   it("typing again removes the confirmation", async () => {
     serve({ "POST /api/auth/password": () => ({}) });
-    const app = mount(<SecuritySection />);
-    await submitChange(app);
-    await app.fire(field(app, /new/i), "onChange", typed("x"));
-    const live = app.all((n) => n.type === "p" && n.props["aria-live"] === "polite").map((p) => app.text(p));
-    expect(live.every((t) => t === "")).toBe(true);
+    render(<SecuritySection />);
+    await submitChange();
+    await waitFor(() => expect(liveNotes().some((t) => t.length > 0)).toBe(true));
+    await user.type(newBox(), "x");
+    expect(liveNotes().every((t) => t === "")).toBe(true);
   });
 
   it("a wrong current password is reported and focus goes to that field, keeping what was typed", async () => {
@@ -71,11 +76,11 @@ describe("password change", () => {
         throw apiError(403, "WRONG_PASSWORD", "Current password is wrong");
       },
     });
-    const app = mount(<SecuritySection />);
-    await submitChange(app);
-    expect(app.text(app.all(by.role("alert"))[0]!)).toBe("Current password is wrong");
-    expect(app.isFocused(field(app, /current/i))).toBe(true);
-    expect(field(app, /new/i).props.value).toBe(newPass);
+    render(<SecuritySection />);
+    await submitChange();
+    await waitFor(() => expect(firstAlert().textContent).toBe("Current password is wrong"));
+    expect(document.activeElement).toBe(currentBox());
+    expect(newBox().value).toBe(newPass);
   });
 
   it("any other refusal sends focus to the new password field", async () => {
@@ -84,9 +89,9 @@ describe("password change", () => {
         throw apiError(400, "INVALID_INPUT", "Too short");
       },
     });
-    const app = mount(<SecuritySection />);
-    await submitChange(app);
-    expect(app.isFocused(field(app, /new/i))).toBe(true);
+    render(<SecuritySection />);
+    await submitChange();
+    await waitFor(() => expect(document.activeElement).toBe(newBox()));
   });
 
   it("a failure with no message of its own still says what happened", async () => {
@@ -95,60 +100,55 @@ describe("password change", () => {
         throw "boom";
       },
     });
-    const app = mount(<SecuritySection />);
-    await submitChange(app);
-    const text = app.text(app.all(by.role("alert"))[0]!);
-    expect(text.length).toBeGreaterThan(0);
-    expect(text).not.toContain("boom");
+    render(<SecuritySection />);
+    await submitChange();
+    await waitFor(() => expect((firstAlert().textContent ?? "").length).toBeGreaterThan(0));
+    expect(firstAlert().textContent).not.toContain("boom");
   });
 
   it("the button is busy while the change is sent", async () => {
     const wait = deferred();
     serve({ "POST /api/auth/password": () => wait.promise });
-    const app = mount(<SecuritySection />);
-    await typePasswords(app);
-    const sending = app.fire(changeForm(app), "onSubmit", submitEvent());
-    await app.settle();
-    const submit = app.all(by.type("button", { type: "submit" }))[0]!;
-    expect(submit.props.disabled).toBe(true);
-    expect(submit.props["aria-busy"]).toBe(true);
-    wait.resolve();
-    await sending;
+    render(<SecuritySection />);
+    await submitChange();
+    await waitFor(() => expect(changeSubmit().disabled).toBe(true));
+    expect(changeSubmit().getAttribute("aria-busy")).toBe("true");
+    await act(async () => wait.resolve());
   });
 
   it("works without an edit callback and a submit that returns nothing", async () => {
     const onSubmit = vi.fn();
-    const app = mount(<PasswordChangeView state={{ kind: "idle" }} onSubmit={onSubmit} />);
-    await app.fire(field(app, /current/i), "onChange", typed(oldPass));
-    await app.fire(field(app, /new/i), "onChange", typed(newPass));
-    await app.fire(app.get(by.role("form")), "onSubmit", submitEvent());
+    render(<PasswordChangeView state={{ kind: "idle" }} onSubmit={onSubmit} />);
+    await typePasswords();
+    await user.click(changeSubmit());
     expect(onSubmit).toHaveBeenCalledWith(oldPass, newPass);
-    expect(field(app, /current/i).props.value).toBe(oldPass);
+    expect(currentBox().value).toBe(oldPass);
   });
 });
 
 describe("log out everywhere", () => {
-  const ask = (app: App) => app.get(by.role("button", /log out of all/i));
+  const ask = () => screen.getByRole("button", { name: /log out of all/i });
+  const confirmGroup = () => screen.getByRole("group");
 
   it("asks first, moving focus to the question, and cancel puts focus back on the opener", async () => {
-    const app = mount(<SecuritySection />);
-    await app.fire(ask(app), "onClick");
-    const group = app.get(by.role("group"));
-    expect(app.isFocused(group)).toBe(true);
-    const link = app.within(group, by.type("a"))[0]!;
-    expect(routeExists(link.props.href)).toBe(true);
-    const buttons = app.within(group, by.type("button"));
-    await app.fire(buttons[1]!, "onClick");
-    expect(app.query(by.role("group"))).toBeUndefined();
-    expect(app.isFocused(ask(app))).toBe(true);
+    render(<SecuritySection />);
+    await user.click(ask());
+    const group = confirmGroup();
+    expect(document.activeElement).toBe(group);
+    expect(routeExists(within(group).getByRole("link").getAttribute("href")!)).toBe(true);
+    const buttons = within(group).getAllByRole("button");
+    await user.click(buttons[1]!);
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(document.activeElement).toBe(ask());
     expect(vi.mocked(api)).not.toHaveBeenCalled();
   });
 
   it("confirming logs out on the server and goes to the login page", async () => {
     serve({ "POST /api/auth/logout-all": () => ({}) });
-    const app = mount(<SecuritySection />);
-    await app.fire(ask(app), "onClick");
-    await app.fire(app.within(app.get(by.role("group")), by.type("button"))[0]!, "onClick");
+    render(<SecuritySection />);
+    await user.click(ask());
+    await user.click(within(confirmGroup()).getAllByRole("button")[0]!);
+    await waitFor(() => expect(nav.replace).toHaveBeenCalled());
     expect(vi.mocked(api).mock.calls[0]![1]).toMatchObject({ method: "POST" });
     expect(routeExists(nav.replace.mock.calls[0]![0])).toBe(true);
   });
@@ -156,13 +156,12 @@ describe("log out everywhere", () => {
   it("while it runs both buttons are locked", async () => {
     const wait = deferred();
     serve({ "POST /api/auth/logout-all": () => wait.promise });
-    const app = mount(<SecuritySection />);
-    await app.fire(ask(app), "onClick");
-    const pending = app.fire(app.within(app.get(by.role("group")), by.type("button"))[0]!, "onClick");
-    await app.settle();
-    for (const b of app.within(app.get(by.role("group")), by.type("button"))) expect(b.props.disabled).toBe(true);
-    wait.resolve();
-    await pending;
+    render(<SecuritySection />);
+    await user.click(ask());
+    await user.click(within(confirmGroup()).getAllByRole("button")[0]!);
+    await waitFor(() => expect(within(confirmGroup()).getAllByRole("button")[0]!.hasAttribute("disabled")).toBe(true));
+    for (const b of within(confirmGroup()).getAllByRole("button")) expect((b as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => wait.resolve());
   });
 
   it("a failure shows the reason and frees the buttons; a bare failure shows a general message", async () => {
@@ -172,16 +171,16 @@ describe("log out everywhere", () => {
         throw fail;
       },
     });
-    const app = mount(<SecuritySection />);
-    await app.fire(ask(app), "onClick");
-    const confirm = () => app.within(app.get(by.role("group")), by.type("button"))[0]!;
-    await app.fire(confirm(), "onClick");
-    expect(app.text()).toContain("Server down");
-    expect(confirm().props.disabled).toBe(false);
+    render(<SecuritySection />);
+    await user.click(ask());
+    const confirm = () => within(confirmGroup()).getAllByRole("button")[0] as HTMLButtonElement;
+    await user.click(confirm());
+    await waitFor(() => expect(document.body.textContent).toContain("Server down"));
+    expect(confirm().disabled).toBe(false);
     expect(nav.replace).not.toHaveBeenCalled();
     fail = "boom";
-    await app.fire(confirm(), "onClick");
-    expect(app.text()).not.toContain("Server down");
-    expect(app.text()).not.toContain("boom");
+    await user.click(confirm());
+    await waitFor(() => expect(document.body.textContent).not.toContain("Server down"));
+    expect(document.body.textContent).not.toContain("boom");
   });
 });

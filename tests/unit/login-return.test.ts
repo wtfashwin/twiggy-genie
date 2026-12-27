@@ -1,9 +1,11 @@
+// @vitest-environment happy-dom
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// No DOM here: effects run at once, and the router records where it was sent.
-vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof import("react")>()), useEffect: (fn: () => void) => void fn() }));
-const replace = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+// The router records where the visitor was sent.
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
+const replace = router.replace;
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock("@/components/api", () => ({ api: apiMock, ApiError: class extends Error {} }));
 
@@ -25,10 +27,10 @@ describe("login page for a signed-out visitor", () => {
 });
 
 describe("login and sign-up pages for someone already signed in", () => {
-  const visit = (search: string) => vi.stubGlobal("window", { location: { search } });
-  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const visit = (search: string) => window.history.replaceState({}, "", `/login${search}`);
+  const settle = () => act(async () => undefined);
   afterEach(() => {
-    vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/");
     replace.mockReset();
     apiMock.mockReset();
   });
@@ -36,7 +38,7 @@ describe("login and sign-up pages for someone already signed in", () => {
   it("goes straight on to the page in ?next=", async () => {
     visit("?next=%2Fconnect");
     apiMock.mockResolvedValue({});
-    useLeaveIfSignedIn();
+    renderHook(useLeaveIfSignedIn);
     await settle();
     expect(replace).toHaveBeenCalledWith("/connect");
   });
@@ -44,9 +46,9 @@ describe("login and sign-up pages for someone already signed in", () => {
   it("goes to Genie when there is no ?next=, or when it points off the site", async () => {
     apiMock.mockResolvedValue({});
     visit("");
-    useLeaveIfSignedIn();
+    renderHook(useLeaveIfSignedIn);
     visit("?next=%2F%2Fevil.example");
-    useLeaveIfSignedIn();
+    renderHook(useLeaveIfSignedIn);
     await settle();
     expect(replace.mock.calls).toEqual([["/chat"], ["/chat"]]);
   });
@@ -54,7 +56,7 @@ describe("login and sign-up pages for someone already signed in", () => {
   it("keeps the form for a signed-out visitor or when the check fails", async () => {
     visit("?next=%2Fconnect");
     apiMock.mockRejectedValue(new Error("Sign in first."));
-    useLeaveIfSignedIn();
+    renderHook(useLeaveIfSignedIn);
     await settle();
     expect(replace).not.toHaveBeenCalled();
   });
