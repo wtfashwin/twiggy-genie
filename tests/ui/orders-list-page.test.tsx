@@ -1,14 +1,14 @@
+// @vitest-environment happy-dom
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("react", async (orig) => (await import("./support/mini-dom")).withHooks(await orig<typeof import("react")>()));
-vi.mock("next/link", async () => (await import("./support/mini-dom")).linkMock);
-const nav = vi.hoisted(() => {
-  const replace = vi.fn();
-  return { replace, router: { replace } };
+vi.mock("next/navigation", () => {
+  const router = { replace: () => undefined };
+  return { useRouter: () => router, usePathname: () => "/orders" };
 });
-vi.mock("next/navigation", () => ({ useRouter: () => nav.router, usePathname: () => "/orders" }));
 vi.mock("@/components/api", async (orig) => ({ ...(await orig<typeof import("@/components/api")>()), api: vi.fn() }));
-vi.mock("@/components/chat/order-tracker", () => ({ OrderTracker: (p: { orderId: string }) => ({ type: "section", props: { "data-tracker": p.orderId } }) }));
+vi.mock("@/components/chat/order-tracker", () => ({ OrderTracker: (p: { orderId: string }) => <section data-tracker={p.orderId} /> }));
 
 import OrdersPage from "@/app/orders/page";
 import { api } from "@/components/api";
@@ -17,7 +17,6 @@ import { LIFECYCLE } from "@/core/simulator";
 
 import { fakeApi, type Handler } from "./support/fake-api";
 import { me, order } from "./support/fixtures";
-import { by, mount } from "./support/mini-dom";
 
 const DONE = LIFECYCLE[LIFECYCLE.length - 1]!;
 const ACTIVE = LIFECYCLE.slice(0, -1);
@@ -27,55 +26,57 @@ function serve(orders: Handler, account: Handler = () => me()) {
 }
 beforeEach(() => {
   vi.mocked(api).mockReset();
-  vi.stubGlobal("window", { location: { pathname: "/orders", search: "", hash: "" } });
 });
+
+const settle = () => act(async () => {});
+const mountPage = async () => {
+  const view = render(<OrdersPage />);
+  await settle();
+  return view;
+};
+const trackers = () => Array.from(document.querySelectorAll("[data-tracker]")).map((n) => n.getAttribute("data-tracker"));
+const retry = () => screen.getByRole("button", { name: /try again/i });
 
 describe("orders page", () => {
   it("says it is loading until the list arrives", async () => {
     serve(() => new Promise(() => undefined));
-    const app = mount(<OrdersPage />);
-    await app.settle();
-    expect(app.text(app.get(by.role("status"))).length).toBeGreaterThan(0);
+    await mountPage();
+    expect(screen.getByRole("status").textContent!.length).toBeGreaterThan(0);
   });
 
   it("with no orders tells the person how one appears", async () => {
     serve(() => ({ orders: [] }));
-    const app = mount(<OrdersPage />);
-    await app.settle();
-    expect(app.query(by.role("status"))).toBeUndefined();
-    expect(app.all(by.type("p")).some((p) => app.text(p).length > 0)).toBe(true);
+    await mountPage();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(Array.from(document.querySelectorAll("p")).some((p) => (p.textContent ?? "").length > 0)).toBe(true);
   });
 
   it("shows a live tracker for every order that is still moving", async () => {
     const orders = ACTIVE.map((status, i) => order({ status, order_id: `ord_live${i}` }));
     serve(() => ({ orders }));
-    const app = mount(<OrdersPage />);
-    await app.settle();
-    const trackers = app.all((n) => "data-tracker" in n.props).map((n) => n.props["data-tracker"]);
-    expect(trackers).toEqual(orders.map((o) => o.order_id));
+    await mountPage();
+    expect(trackers()).toEqual(orders.map((o) => o.order_id));
   });
 
   it("shows a delivered order as a finished card with its total", async () => {
     const delivered = order({ status: DONE, total_inr: 12345 });
     serve(() => ({ orders: [delivered] }));
-    const app = mount(<OrdersPage />);
-    await app.settle();
-    const text = app.text();
+    await mountPage();
+    const text = document.body.textContent!;
     expect(text).toContain(delivered.restaurant.name);
     expect(text).toContain(inr(delivered.total_inr));
     for (const i of delivered.items) expect(text).toContain(`${i.qty}× ${i.name}`);
     expect(text).toContain(new Date(delivered.placed_at).toLocaleString("en-IN"));
     expect(text).not.toMatch(/refund/i);
-    expect(app.all((n) => "data-tracker" in n.props)).toHaveLength(0);
+    expect(trackers()).toHaveLength(0);
   });
 
   it("shows a cancelled order with its refund, and zero when none is recorded", async () => {
     const refunded = order({ status: "CANCELLED", refund_inr: 321, order_id: "ord_c1" });
     const none = order({ status: "CANCELLED", refund_inr: undefined, order_id: "ord_c2" });
     serve(() => ({ orders: [refunded, none] }));
-    const app = mount(<OrdersPage />);
-    await app.settle();
-    const text = app.text();
+    await mountPage();
+    const text = document.body.textContent!;
     expect(text).toContain(inr(321));
     expect(text).toContain(inr(0));
     expect(text.match(/Refund/g)).toHaveLength(2);
@@ -83,12 +84,11 @@ describe("orders page", () => {
 
   it("tells a delivered order apart from a cancelled one by its badge", async () => {
     serve(() => ({ orders: [order({ status: DONE, order_id: "a" }), order({ status: "CANCELLED", order_id: "b" })] }));
-    const app = mount(<OrdersPage />);
-    await app.settle();
-    const badges = app.all((n) => n.type === "span" && String(n.props.className).includes("ring-1"));
+    await mountPage();
+    const badges = Array.from(document.querySelectorAll("span")).filter((n) => n.className.includes("ring-1"));
     expect(badges).toHaveLength(2);
-    expect(app.text(badges[0]!)).not.toBe(app.text(badges[1]!));
-    expect(badges[0]!.props.className).not.toBe(badges[1]!.props.className);
+    expect(badges[0]!.textContent).not.toBe(badges[1]!.textContent);
+    expect(badges[0]!.className).not.toBe(badges[1]!.className);
   });
 
   it("when the list fails, shows an alert that takes focus; trying again loads it", async () => {
@@ -98,13 +98,12 @@ describe("orders page", () => {
       if (calls++ === 0) throw new Error("offline");
       return { orders };
     });
-    const app = mount(<OrdersPage />);
-    await app.settle();
-    const alert = app.get(by.role("alert"));
-    expect(app.isFocused(alert)).toBe(true);
-    await app.fire(app.get(by.type("button", { type: "button" })), "onClick");
-    expect(app.query(by.role("alert"))).toBeUndefined();
-    expect(app.text()).toContain(orders[0]!.restaurant.name);
+    await mountPage();
+    const alert = screen.getByRole("alert");
+    expect(document.activeElement).toBe(alert);
+    await userEvent.setup().click(retry());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.body.textContent).toContain(orders[0]!.restaurant.name);
   });
 
   it("when the account cannot be loaded, offers to retry that instead", async () => {
@@ -113,33 +112,32 @@ describe("orders page", () => {
       if (calls++ === 0) throw new Error("offline");
       return me();
     });
-    const app = mount(<OrdersPage />);
-    await app.settle();
-    await app.fire(app.get(by.type("button", { type: "button" })), "onClick");
+    await mountPage();
+    await userEvent.setup().click(retry());
     expect(calls).toBe(2);
   });
 
   it("an answer that arrives after leaving the page is ignored", async () => {
     let finish!: (v: unknown) => void;
     serve(() => new Promise((res) => (finish = res)));
-    const app = mount(<OrdersPage />);
-    await app.settle();
-    app.unmount();
-    const before = app.renders;
-    finish({ orders: [order()] });
-    await app.settle();
-    expect(app.renders).toBe(before);
+    const view = await mountPage();
+    view.unmount();
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await act(async () => finish({ orders: [order()] }));
+    expect(error).not.toHaveBeenCalled();
+    expect(document.body.textContent).toBe("");
+    error.mockRestore();
   });
 
   it("a failure that arrives after leaving the page is ignored too", async () => {
     let fail!: (e: unknown) => void;
     serve(() => new Promise((_, rej) => (fail = rej)));
-    const app = mount(<OrdersPage />);
-    await app.settle();
-    app.unmount();
-    const before = app.renders;
-    fail(new Error("late"));
-    await app.settle();
-    expect(app.renders).toBe(before);
+    const view = await mountPage();
+    view.unmount();
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await act(async () => fail(new Error("late")));
+    expect(error).not.toHaveBeenCalled();
+    expect(document.body.textContent).toBe("");
+    error.mockRestore();
   });
 });

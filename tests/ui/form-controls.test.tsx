@@ -1,88 +1,115 @@
+// @vitest-environment happy-dom
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
-
-vi.mock("react", async (orig) => (await import("./support/mini-dom")).withHooks(await orig<typeof import("react")>()));
 
 import { PasswordField } from "@/components/password-input";
 import { Button, Card, ErrorNote, Fence, Field, Group, inr, MeFailed, Select } from "@/components/ui";
 
-import { by, field, mount, typed } from "./support/mini-dom";
-
 describe("password field", () => {
-  const render = (extra: Record<string, unknown> = {}) => mount(<PasswordField label="Secret word" {...extra} />);
+  const label = "Secret word";
+  const draw = (extra: Partial<ComponentProps<typeof PasswordField>> = {}) => render(<PasswordField label={label} {...extra} />);
+  const box = () => screen.getByLabelText(label) as HTMLInputElement;
+  const toggle = () => screen.getByRole("button") as HTMLButtonElement;
 
   it("starts hidden, and the toggle reveals and hides it again without submitting", async () => {
-    const app = render();
-    expect(field(app, "Secret word").props.type).toBe("password");
-    const toggle = app.get(by.type("button"));
-    expect(toggle.props.type).toBe("button");
-    expect(toggle.props["aria-pressed"]).toBe(false);
-    await app.fire(toggle, "onClick");
-    expect(field(app, "Secret word").props.type).toBe("text");
-    expect(app.get(by.type("button")).props["aria-pressed"]).toBe(true);
-    await app.fire(app.get(by.type("button")), "onClick");
-    expect(field(app, "Secret word").props.type).toBe("password");
+    const user = userEvent.setup();
+    const submitted = vi.fn((e: Event) => e.preventDefault());
+    render(
+      <form onSubmit={(e) => submitted(e.nativeEvent)}>
+        <PasswordField label={label} />
+      </form>,
+    );
+    expect(box().type).toBe("password");
+    expect(toggle().type).toBe("button");
+    expect(toggle().getAttribute("aria-pressed")).toBe("false");
+    await user.click(toggle());
+    expect(box().type).toBe("text");
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    await user.click(toggle());
+    expect(box().type).toBe("password");
+    expect(submitted).not.toHaveBeenCalled();
   });
 
   it("keeps the toggle name fixed while its state changes", async () => {
-    const app = render();
-    const before = app.get(by.type("button")).props["aria-label"];
-    await app.fire(app.get(by.type("button")), "onClick");
-    expect(app.get(by.type("button")).props["aria-label"]).toBe(before);
+    const user = userEvent.setup();
+    draw();
+    const before = toggle().getAttribute("aria-label");
+    await user.click(toggle());
+    expect(toggle().getAttribute("aria-label")).toBe(before);
   });
 
   it("ties the hint to the input only when a hint is given", () => {
     const hint = "Eight characters or more.";
-    const withHint = render({ hint });
-    const input = field(withHint, "Secret word");
-    const hintNode = withHint.get(by.text(hint));
-    expect(input.props["aria-describedby"]).toBe(hintNode.props.id);
-    expect(field(render(), "Secret word").props["aria-describedby"]).toBeUndefined();
+    const withHint = draw({ hint });
+    expect(box().getAttribute("aria-describedby")).toBe(screen.getByText(hint).id);
+    withHint.unmount();
+    draw();
+    expect(box().hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("passes typing through to the caller", async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
-    const app = render({ onChange });
+    draw({ onChange });
     const value = "abc123";
-    await app.fire(field(app, "Secret word"), "onChange", typed(value));
-    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ target: { value } }));
+    await user.type(box(), value);
+    expect(onChange).toHaveBeenCalledTimes(value.length);
+    expect(onChange.mock.lastCall![0].target.value).toBe(value);
   });
 });
 
 describe("shared form pieces", () => {
   it("button size changes padding and variant changes colour, and extra classes are kept", () => {
-    const cls = (p: Record<string, unknown>) => String(mount(<Button {...p} />).get(by.type("button")).props.className);
+    const cls = (p: ComponentProps<typeof Button>) => {
+      const drawn = render(<Button {...p} />);
+      const name = screen.getByRole("button").className;
+      drawn.unmount();
+      return name;
+    };
     const sizes = (["sm", "md", "lg"] as const).map((size) => cls({ size }));
-    expect(new Set(sizes).size).toBe(3);
+    expect(new Set(sizes).size).toBe(sizes.length);
     const variants = (["primary", "secondary", "ghost", "danger"] as const).map((variant) => cls({ variant }));
-    expect(new Set(variants).size).toBe(4);
+    expect(new Set(variants).size).toBe(variants.length);
     expect(cls({ className: "extra-one" })).toContain("extra-one");
   });
 
   it("a card keeps its extra classes", () => {
-    expect(String(mount(<Card className="mine" />).get(by.type("div")).props.className)).toContain("mine");
+    const { container } = render(<Card className="mine" />);
+    expect((container.firstElementChild as HTMLElement).className).toContain("mine");
   });
 
   it("a field shows its hint only when it has one", () => {
     const hint = "Say it plainly.";
-    expect(mount(<Field label="Name" hint={hint}><input /></Field>).text()).toContain(hint);
-    expect(mount(<Field label="Name"><input /></Field>).all(by.type("span"))).toHaveLength(1);
+    const withHint = render(<Field label="Name" hint={hint}><input /></Field>);
+    expect(withHint.container.textContent).toContain(hint);
+    withHint.unmount();
+    const plain = render(<Field label="Name"><input /></Field>);
+    expect(plain.container.querySelectorAll("span")).toHaveLength(1);
   });
 
   it("a group has a legend and shows its hint only when it has one", () => {
     const hint = "Choose one.";
-    const withHint = mount(<Group label="Pick" hint={hint}><i /></Group>);
-    expect(withHint.text(withHint.get(by.type("legend")))).toBe("Pick");
-    expect(withHint.text()).toContain(hint);
-    expect(mount(<Group label="Pick"><i /></Group>).all(by.type("span"))).toHaveLength(0);
+    const withHint = render(<Group label="Pick" hint={hint}><i /></Group>);
+    expect(withHint.container.querySelector("legend")!.textContent).toBe("Pick");
+    expect(withHint.container.textContent).toContain(hint);
+    withHint.unmount();
+    const plain = render(<Group label="Pick"><i /></Group>);
+    expect(plain.container.querySelectorAll("span")).toHaveLength(0);
   });
 
   it("a fence disables everything inside while busy", () => {
-    expect(mount(<Fence busy><i /></Fence>).get(by.type("fieldset")).props.disabled).toBe(true);
-    expect(mount(<Fence busy={false}><i /></Fence>).get(by.type("fieldset")).props.disabled).toBe(false);
+    const busy = render(<Fence busy><input /></Fence>);
+    expect(busy.container.querySelector("fieldset")!.disabled).toBe(true);
+    busy.unmount();
+    const idle = render(<Fence busy={false}><input /></Fence>);
+    expect(idle.container.querySelector("fieldset")!.disabled).toBe(false);
   });
 
   it("a select takes extra classes", () => {
-    expect(String(mount(<Select className="wide" />).get(by.type("select")).props.className)).toContain("wide");
+    render(<Select className="wide" />);
+    expect(screen.getByRole("combobox").className).toContain("wide");
   });
 
   it("formats rupees with Indian digit grouping", () => {
@@ -92,11 +119,15 @@ describe("shared form pieces", () => {
   });
 
   it("shows an error note and a retry that calls back", async () => {
+    const user = userEvent.setup();
     const retry = vi.fn();
-    const app = mount(<MeFailed onRetry={retry} />);
-    expect(app.get(by.role("alert"))).toBeDefined();
-    await app.fire(app.get(by.type("button")), "onClick");
+    const failed = render(<MeFailed onRetry={retry} />);
+    expect(screen.getByRole("alert")).toBeDefined();
+    await user.click(screen.getByRole("button"));
     expect(retry).toHaveBeenCalledTimes(1);
-    expect(mount(<ErrorNote>oops</ErrorNote>).text()).toBe("oops");
+    failed.unmount();
+    const note = "oops";
+    const { container } = render(<ErrorNote>{note}</ErrorNote>);
+    expect(container.textContent).toBe(note);
   });
 });

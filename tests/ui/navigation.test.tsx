@@ -1,15 +1,18 @@
+// @vitest-environment happy-dom
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("react", async (orig) => (await import("./support/mini-dom")).withHooks(await orig<typeof import("react")>()));
-vi.mock("next/link", async () => (await import("./support/mini-dom")).linkMock);
 const nav = vi.hoisted(() => ({ path: "", replace: vi.fn() }));
-vi.mock("next/navigation", () => ({ usePathname: () => nav.path, useRouter: () => ({ replace: nav.replace }) }));
+vi.mock("next/navigation", () => {
+  const router = { replace: nav.replace };
+  return { usePathname: () => nav.path, useRouter: () => router };
+});
 vi.mock("@/components/api", async (orig) => ({ ...(await orig<typeof import("@/components/api")>()), api: vi.fn(async () => undefined) }));
 
 import { api } from "@/components/api";
 import { Nav } from "@/components/nav";
 
-import { by, mount } from "./support/mini-dom";
 import { routeExists } from "./support/routes";
 
 beforeEach(() => {
@@ -18,23 +21,26 @@ beforeEach(() => {
   nav.path = "";
 });
 
-const menu = (app: ReturnType<typeof mount>) => app.get(by.type("nav"));
+const menu = () => screen.getByRole("navigation");
+const menuLinks = () => within(menu()).getAllByRole("link");
+const logOut = () => screen.getByRole("button");
 
 describe("top navigation", () => {
   it("links only to pages that exist", () => {
-    const app = mount(<Nav />);
-    const links = app.all(by.type("a"));
+    render(<Nav />);
+    const links = screen.getAllByRole("link");
     expect(links.length).toBeGreaterThan(1);
-    for (const l of links) expect(routeExists(String(l.props.href))).toBe(true);
+    for (const l of links) expect(routeExists(l.getAttribute("href")!)).toBe(true);
   });
 
   it("marks only the link for the current page", () => {
-    const first = mount(<Nav />);
-    const hrefs = first.all((n) => n.type === "a" && menu(first).children.includes(n)).map((l) => String(l.props.href));
+    const first = render(<Nav />);
+    const hrefs = menuLinks().map((l) => l.getAttribute("href")!);
     const target = hrefs[hrefs.length - 1]!;
+    first.unmount();
     nav.path = target;
-    const app = mount(<Nav />);
-    const classes = new Map(app.all((n) => n.type === "a" && menu(app).children.includes(n)).map((l) => [String(l.props.href), String(l.props.className)]));
+    render(<Nav />);
+    const classes = new Map(menuLinks().map((l) => [l.getAttribute("href")!, l.className]));
     const current = classes.get(target)!;
     for (const [href, cls] of classes) if (href !== target) expect(cls).not.toBe(current);
     expect(classes.size).toBe(hrefs.length);
@@ -42,14 +48,19 @@ describe("top navigation", () => {
 
   it("shows the person's name when there is one, and nothing when there is not", () => {
     const name = "Asha Rao";
-    expect(mount(<Nav name={name} />).text()).toContain(name);
-    expect(mount(<Nav name={null} />).text()).not.toContain(name);
-    expect(mount(<Nav />).all(by.type("span")).filter((s) => s.props.className?.includes("hidden")).length).toBe(0);
+    const named = render(<Nav name={name} />);
+    expect(document.body.textContent).toContain(name);
+    named.unmount();
+    const none = render(<Nav name={null} />);
+    expect(document.body.textContent).not.toContain(name);
+    none.unmount();
+    render(<Nav />);
+    expect(Array.from(document.querySelectorAll("span")).filter((s) => s.className.includes("hidden")).length).toBe(0);
   });
 
   it("log out ends the session on the server, then goes to the login page", async () => {
-    const app = mount(<Nav />);
-    await app.fire(app.get(by.role("button")), "onClick");
+    render(<Nav />);
+    await userEvent.setup().click(logOut());
     expect(api).toHaveBeenCalledTimes(1);
     const [path, init] = vi.mocked(api).mock.calls[0]!;
     expect(String(path)).toMatch(/^\/api\/auth\/logout/);
@@ -61,8 +72,11 @@ describe("top navigation", () => {
 
   it("stays on the page when the server cannot end the session", async () => {
     vi.mocked(api).mockRejectedValueOnce(new Error("offline"));
-    const app = mount(<Nav />);
-    await expect(app.fire(app.get(by.role("button")), "onClick")).rejects.toThrow("offline");
+    render(<Nav />);
+    // The click handler rethrows the failure; the page must not move on.
+    const unhandled = new Promise<unknown>((resolve) => process.once("unhandledRejection", resolve));
+    await userEvent.setup().click(logOut());
+    await expect(unhandled).resolves.toMatchObject({ message: "offline" });
     expect(nav.replace).not.toHaveBeenCalled();
   });
 });

@@ -1,9 +1,10 @@
+// @vitest-environment happy-dom
+import { act, render } from "@testing-library/react";
 import { useEffect } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { speak, useVoice, type VoiceLang } from "@/components/chat/use-voice";
-import { flush, render } from "./support/browser";
 
 class FakeRecognizer {
   static made: FakeRecognizer[] = [];
@@ -61,7 +62,7 @@ const withSpeech = () => {
   vi.stubGlobal("SpeechRecognition", FakeRecognizer);
   vi.stubGlobal("speechSynthesis", synth);
 };
-const heard = (r: FakeRecognizer, transcript: string | undefined) => flush(() => r.onresult!({ results: transcript === undefined ? [] : [[{ transcript }]] }));
+const heard = (r: FakeRecognizer, transcript: string | undefined) => act(() => r.onresult!({ results: transcript === undefined ? [] : [[{ transcript }]] }));
 
 describe("reading a reply aloud", () => {
   it("strips markup, cancels earlier speech and speaks, in an Indian English voice", () => {
@@ -85,12 +86,12 @@ describe("reading a reply aloud", () => {
 });
 
 describe("voice input", () => {
-  it("reports what the browser supports, with the standard or the prefixed recognizer", async () => {
-    await render(<Probe lang="en-IN" />);
+  it("reports what the browser supports, with the standard or the prefixed recognizer", () => {
+    render(<Probe lang="en-IN" />);
     expect([probe.voice.canListen, probe.voice.canSpeak]).toEqual([false, false]);
     vi.stubGlobal("webkitSpeechRecognition", FakeRecognizer);
     vi.stubGlobal("speechSynthesis", synth);
-    await render(<Probe lang="en-IN" />);
+    render(<Probe lang="en-IN" />);
     expect([probe.voice.canListen, probe.voice.canSpeak]).toEqual([true, true]);
   });
 
@@ -103,18 +104,18 @@ describe("voice input", () => {
     expect(renderToStaticMarkup(<Flags />)).toContain("false|false");
   });
 
-  it("does nothing when asked to listen without browser support", async () => {
-    await render(<Probe lang="en-IN" />);
-    await flush(() => probe.voice.listen(() => undefined));
+  it("does nothing when asked to listen without browser support", () => {
+    render(<Probe lang="en-IN" />);
+    act(() => probe.voice.listen(() => undefined));
     expect(probe.voice.listening).toBe(false);
     expect(FakeRecognizer.made).toHaveLength(0);
   });
 
-  it("starts in the chosen language, stops the reader first, and hands over the trimmed transcript", async () => {
+  it("starts in the chosen language, stops the reader first, and hands over the trimmed transcript", () => {
     withSpeech();
     const onText = vi.fn();
-    await render(<Probe lang="hi-IN" />);
-    await flush(() => probe.voice.listen(onText));
+    render(<Probe lang="hi-IN" />);
+    act(() => probe.voice.listen(onText));
     const r = FakeRecognizer.made[0]!;
     expect(r.started).toBe(true);
     expect(r.lang).toBe("hi-IN");
@@ -122,74 +123,74 @@ describe("voice input", () => {
     expect(r.maxAlternatives).toBe(1);
     expect(synth.cancel).toHaveBeenCalled();
     expect(probe.voice.listening).toBe(true);
-    await heard(r, "  order dosa  ");
+    heard(r, "  order dosa  ");
     expect(onText).toHaveBeenCalledExactlyOnceWith("order dosa");
-    await heard(r, "   ");
-    await heard(r, undefined);
+    heard(r, "   ");
+    heard(r, undefined);
     expect(onText).toHaveBeenCalledTimes(1);
   });
 
-  it("a second tap while listening stops the recognizer, and its end resets the state", async () => {
+  it("a second tap while listening stops the recognizer, and its end resets the state", () => {
     withSpeech();
-    await render(<Probe lang="en-IN" />);
-    await flush(() => probe.voice.listen(() => undefined));
-    await flush(() => probe.voice.listen(() => undefined));
+    render(<Probe lang="en-IN" />);
+    act(() => probe.voice.listen(() => undefined));
+    act(() => probe.voice.listen(() => undefined));
     const r = FakeRecognizer.made[0]!;
     expect(FakeRecognizer.made).toHaveLength(1);
     expect(r.stop).toHaveBeenCalledTimes(1);
-    await flush(() => r.onend!());
+    act(() => r.onend!());
     expect(probe.voice.listening).toBe(false);
-    await flush(() => probe.voice.listen(() => undefined));
+    act(() => probe.voice.listen(() => undefined));
     expect(FakeRecognizer.made).toHaveLength(2);
   });
 
-  it("explains each kind of failure, and clears the message on the next start", async () => {
+  it("explains each kind of failure, and clears the message on the next start", () => {
     withSpeech();
-    await render(<Probe lang="en-IN" />);
-    await flush(() => probe.voice.listen(() => undefined));
+    render(<Probe lang="en-IN" />);
+    act(() => probe.voice.listen(() => undefined));
     const r = FakeRecognizer.made[0]!;
     const messages = new Map<string, string>();
     for (const code of ["not-allowed", "service-not-allowed", "no-speech", "audio-capture", "network", "weird-code"]) {
-      await flush(() => r.onerror!({ error: code }));
+      act(() => r.onerror!({ error: code }));
       messages.set(code, probe.voice.error!);
     }
     expect(messages.get("not-allowed")).toBe(messages.get("service-not-allowed"));
     expect(new Set(messages.values()).size).toBe(5);
     expect(messages.get("weird-code")).toContain("weird-code");
-    await flush(() => r.onend!());
-    await flush(() => probe.voice.listen(() => undefined));
+    act(() => r.onend!());
+    act(() => probe.voice.listen(() => undefined));
     expect(probe.voice.error).toBeUndefined();
   });
 
-  it("says so when the recognizer cannot start, and stays idle", async () => {
+  it("says so when the recognizer cannot start, and stays idle", () => {
     withSpeech();
     FakeRecognizer.failToStart = true;
-    await render(<Probe lang="en-IN" />);
-    await flush(() => probe.voice.listen(() => undefined));
+    render(<Probe lang="en-IN" />);
+    act(() => probe.voice.listen(() => undefined));
     expect(probe.voice.error).toBeTruthy();
     expect(probe.voice.listening).toBe(false);
     FakeRecognizer.failToStart = false;
-    await flush(() => probe.voice.listen(() => undefined));
+    act(() => probe.voice.listen(() => undefined));
     expect(probe.voice.listening).toBe(true); // nothing was left half-started
   });
 
-  it("leaving the page aborts the microphone, drops its result handler and stops speech", async () => {
+  it("leaving the page aborts the microphone, drops its result handler and stops speech", () => {
     withSpeech();
-    const screen = await render(<Probe lang="en-IN" />);
-    await flush(() => probe.voice.listen(() => undefined));
+    const view = render(<Probe lang="en-IN" />);
+    act(() => probe.voice.listen(() => undefined));
     const r = FakeRecognizer.made[0]!;
     synth.cancel.mockClear();
-    await screen.unmount();
+    view.unmount();
     expect(r.abort).toHaveBeenCalledTimes(1);
     expect(r.onresult).toBeNull();
     expect(synth.cancel).toHaveBeenCalled();
-    const idle = await render(<Probe lang="en-IN" />);
-    await idle.unmount(); // no recognizer active: nothing to abort
+    const idle = render(<Probe lang="en-IN" />);
+    idle.unmount(); // no recognizer active: nothing to abort
     expect(r.abort).toHaveBeenCalledTimes(1);
   });
 
-  it("leaving the page without speech support does not fail", async () => {
-    const screen = await render(<Probe lang="en-IN" />);
-    await expect(screen.unmount()).resolves.toBeUndefined();
+  it("leaving the page without speech support does not fail", () => {
+    const view = render(<Probe lang="en-IN" />);
+    expect(() => view.unmount()).not.toThrow();
   });
 });
