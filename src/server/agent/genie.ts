@@ -528,6 +528,8 @@ export async function genieTurn(opts: GenieTurnOptions): Promise<ReadableStream<
             // message and status but not the rest of an APICallError, whose requestBodyValues hold the user's prompt.
             const { name, message, statusCode } = (error ?? {}) as { name?: string; message?: string; statusCode?: number };
             console.error("genie model error", { name, message, statusCode });
+            // The SDK reports a deadline abort as an abort, not an error; this keeps the reply right if that changes.
+            /* v8 ignore next -- safety net: depends on how the AI SDK reports an aborted stream */
             return deadline.aborted ? TOO_SLOW : "Genie hit a model error. Please try again.";
           },
         }).getReader();

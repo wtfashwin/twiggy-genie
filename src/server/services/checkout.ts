@@ -242,6 +242,8 @@ export async function placeOrder(userId: string, input: { confirmationId: string
     }
     // The catalogue may be cached on a warm instance; the open flag is read live so a late closing is refused.
     const [live] = await tx.select({ isOpen: restaurants.isOpen }).from(restaurants).where(eq(restaurants.id, conf.snapshot.restaurantId));
+    // The cart's foreign key keeps the row; if it were ever gone, the restaurant counts as closed.
+    /* v8 ignore next -- safety net: a missing restaurant row is treated as closed */
     const restaurant = { ...cat.restaurants.get(conf.snapshot.restaurantId)!, isOpen: live?.isOpen ?? false };
     const problems = cartProblems(cat, ctx, restaurant, items, await soldOutAmong(tx, items.map((i) => i.dishId)), group && addersByDish(group, ctx.safety));
     // Closed is always the first problem, and it is refused before the sold-out branch voids the confirmation.
@@ -268,11 +270,14 @@ export async function placeOrder(userId: string, input: { confirmationId: string
       .set({ usedAt: now, orderId })
       .where(and(eq(confirmations.id, conf.id), eq(confirmations.userId, userId), isNull(confirmations.usedAt), gt(confirmations.expiresAt, now)))
       .returning({ id: confirmations.id });
+    // The row lock above already makes this impossible; the guarded update is a second line of defence.
+    /* v8 ignore start -- safety net: only reachable if the row lock were bypassed */
     if (consumed.length === 0) {
       throw new DomainError("CONFIRMATION_USED", "This confirmation was just used by another request.", {
         hint: "Use track_order to see the order that was placed.",
       });
     }
+    /* v8 ignore stop */
     const snap = conf.snapshot;
     const schedule = buildSchedule(now, snap.eta.prepMinutes, snap.eta.travelMinutes, simSecondsPerMinute);
     await tx.insert(orders).values({

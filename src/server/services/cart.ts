@@ -226,7 +226,7 @@ function namesRestaurant(cat: Catalogue, restaurantId: string, given: string): b
 }
 
 function safeAlternatives(cat: Catalogue, ctx: UserContext, dish: Dish): { dish_id: string; name: string; price_inr: number; restaurant_id: string }[] {
-  const sameRestaurant = cat.dishesByRestaurant.get(dish.restaurantId) ?? [];
+  const sameRestaurant = cat.dishesByRestaurant.get(dish.restaurantId)!; // every dish is listed under its restaurant
   return sameRestaurant
     .filter((d) => d.id !== dish.id && checkDishSafety(ctx.safety, d).safe)
     .sort((a, b) => b.rating - a.rating || a.priceInr - b.priceInr)
