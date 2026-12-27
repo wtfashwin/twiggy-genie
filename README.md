@@ -72,7 +72,7 @@ The server checks these rules in code. A clever prompt cannot turn them off.
 3. Run `pnpm db:setup`. It creates a local database (PGlite, which runs inside the app) and loads the restaurants.
 4. Run `pnpm dev` and open http://localhost:3000.
 
-Genie needs one AI model key in `.env.local`, for example `GROQ_API_KEY`. A local model through Ollama (`OLLAMA_BASE_URL`) also works. [`.env.example`](.env.example) lists every setting with its default. Docker setup is in [docs/REFERENCE.md](docs/REFERENCE.md#docker).
+Genie needs one AI model key in `.env.local`, for example `GROQ_API_KEY`. A local model through Ollama (`OLLAMA_BASE_URL`) also works. [`.env.example`](.env.example) lists every setting with its default. Docker setup is in [Run with Docker](docs/how-to/run-with-docker.md).
 
 ## Run the tests
 
@@ -244,8 +244,9 @@ How AI was used to build Twiggy, and inside it.
 
 ## Where to read more
 
+- [docs/README.md](docs/README.md): the docs home, with quickstarts, tutorials, concepts, how-to guides and reference.
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the app is built, the data model and the trade-offs, in plain words.
-- [docs/REFERENCE.md](docs/REFERENCE.md): every setting, limit, error code, API route, security and privacy detail.
+- [MCP tools](docs/reference/mcp-tools.md), [REST API](docs/reference/rest-api.md), [configuration](docs/reference/configuration.md), [limits and errors](docs/reference/limits-and-errors.md) and [security and privacy](docs/reference/security-and-privacy.md): every setting, limit, error code, route and tool.
 - [docs/RUBRIC.md](docs/RUBRIC.md): which test proves each scored item.
 - [docs/EVAL_LOG.md](docs/EVAL_LOG.md): eval runs, failures and fixes, and speed measurements.
 
