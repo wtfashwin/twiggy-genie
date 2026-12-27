@@ -162,7 +162,7 @@ describe("connect page: snippets and address", () => {
   it("every snippet carries the same placeholder token until one is made", async () => {
     await loaded(noTokens);
     const [first, ...rest] = snippets().map((s) => s.match(/twg_[A-Z_]+/)?.[0]);
-    expect(first).toBeDefined();
+    expect(first).toMatch(/^twg_[A-Z_]+$/);
     expect(rest.every((t) => t === first)).toBe(true);
   });
 });

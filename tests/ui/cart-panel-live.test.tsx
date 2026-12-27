@@ -76,12 +76,16 @@ const click = async (el: HTMLElement) => {
   await flush();
 };
 
+// What the panel says when a request fails with something that is not an Error.
+const unreachable = "That did not go through. Check your connection and try again.";
+
 describe("cart panel loading and polling", () => {
   it("says it is loading, then shows the cart the server returned", async () => {
     let answer!: (r: Response) => void;
     server.route("GET /api/cart", () => new Promise<Response>((r) => (answer = r)));
     await mount();
-    expect(screen.getByRole("status").textContent).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Loading your cart…");
+    expect(screen.queryByText(current.items[0]!.name)).toBeNull();
     await flush(() => answer(json(current)));
     const text = textOf();
     for (const fact of [current.restaurant!.name, current.items[0]!.name, inr(current.total_inr), String(current.eta!.total_minutes)]) expect(text).toContain(fact);
@@ -185,7 +189,7 @@ describe("changing the cart", () => {
     failFetchWhen((_url, init) => init?.method === "DELETE", "offline");
     await click(button("Clear"));
     const text = alertText()!;
-    expect(text).toBeTruthy();
+    expect(text).toBe(unreachable);
     expect(text).not.toBe("offline");
   });
 });
@@ -284,7 +288,7 @@ describe("group cart", () => {
     await mount();
     await click(button(/link/i));
     const text = alertText()!;
-    expect(text).toBeTruthy();
+    expect(text).toBe(unreachable);
     expect(text).not.toBe("denied");
   });
 

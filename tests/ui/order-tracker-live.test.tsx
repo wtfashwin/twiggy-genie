@@ -169,7 +169,7 @@ describe("cancelled card and failure wording", () => {
   it("a cancel that fails with something that is not an Error still gives a readable message", async () => {
     const show = vi.fn();
     const failure = await cancelAndRefresh(ORDER, show, (() => Promise.reject("offline")) as never);
-    expect(failure).toBeTruthy();
+    expect(failure).toBe("Could not cancel");
     expect(failure).not.toBe("offline");
     expect(show).not.toHaveBeenCalled();
   });

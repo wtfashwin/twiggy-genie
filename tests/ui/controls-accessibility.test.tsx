@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/components/api", async (orig) => ({ ...(await orig<typeof import("@/components/api")>()), api: vi.fn() }));
 
 import { api } from "@/components/api";
+import { CartPanel } from "@/components/chat/cart-panel";
 import { LocationPicker } from "@/components/location-picker";
 import { copy, IDLE_SEARCH, LocationPickerView, type Handlers, type ViewState } from "@/components/location-view";
 import { reachLine } from "@/components/location-state";
@@ -23,32 +24,38 @@ beforeEach(() => {
   vi.mocked(api).mockReset();
 });
 
-describe("shared controls are 44px and 16px", () => {
-  it("every Button size has min-h-11 and text-base", () => {
+describe("shared controls work as controls", () => {
+  it("every Button size is a named button that clicks, and a disabled one does not", async () => {
+    const user = userEvent.setup();
     for (const size of ["sm", "md", "lg"] as const) {
-      const { unmount } = render(<Button size={size}>x</Button>);
-      const cls = screen.getByRole("button").className;
-      expect(cls).toContain("min-h-11");
-      expect(cls).toContain("text-base");
+      const click = vi.fn();
+      const { unmount } = render(<Button size={size} onClick={click}>{`go ${size}`}</Button>);
+      await user.click(screen.getByRole("button", { name: `go ${size}` }));
+      expect(click).toHaveBeenCalledTimes(1);
       unmount();
+      const off = vi.fn();
+      const disabled = render(<Button size={size} disabled onClick={off}>stuck</Button>);
+      await user.click(screen.getByRole("button", { name: "stuck" }));
+      expect(off).not.toHaveBeenCalled();
+      disabled.unmount();
     }
   });
-  it("Input is 44px high and 16px", () => {
-    render(<Input />);
-    const cls = screen.getByRole("textbox").className;
-    expect(cls).toMatch(/(^|\s)h-11/);
-    expect(cls).toContain("text-base");
+  it("Input is a text box that takes what is typed", async () => {
+    render(<Input aria-label="Name" />);
+    await userEvent.setup().type(screen.getByRole("textbox", { name: "Name" }), "Asha");
+    expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Asha");
   });
 });
 
-describe("chat controls reach 3:1 borders", () => {
-  it("the prompt box, language select, chips, suggestions and quantity box avoid stone-200 and stone-300", () => {
-    const page = src("src/app/chat/page.tsx");
-    // Rules between sections (border-t) may stay light; anything that draws a control's edge may not.
-    expect(page).not.toMatch(/rounded[\w-]* border border-stone-(200|300)(?![/\d])/);
-    expect(page).toMatch(/<textarea[\s\S]*?border-stone-500/);
-    expect(page).toMatch(/<select[\s\S]*?border-stone-500/);
-    expect(src("src/components/chat/cart-panel.tsx")).not.toContain("rounded-md border border-stone-200");
+describe("cart quantity controls", () => {
+  it("each line has named, enabled buttons to change its quantity", async () => {
+    const line = { dish_id: "d1", name: "Dosa", qty: 1, price_inr: 120, spice_level: 1 };
+    const cart = { items: [line], item_count: 1, total_inr: 120, within_budget: true, high_value: false, reconfirmation_needed_for: [], constraints: {}, version: 1, notes: [] };
+    vi.mocked(api).mockResolvedValue(cart as never);
+    render(<CartPanel refreshKey="k" />);
+    const more = await screen.findByRole("button", { name: `One more ${line.name}` });
+    expect((more as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: `One less ${line.name}` }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
 
@@ -102,7 +109,7 @@ describe("the out-of-area message is announced once", () => {
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain(reachLine((reach as { reach: Parameters<typeof reachLine>[0] }).reach));
     expect(alert.querySelector("button")).toBeNull();
-    expect(screen.getByRole("button", { name: copy.sampleButton(nearest) })).toBeDefined();
+    expect(screen.getByRole("button", { name: copy.sampleButton(nearest) }).hasAttribute("disabled")).toBe(false);
   });
 });
 

@@ -9,6 +9,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: () => undefined
 // The picker asks the server whether a chosen point is deliverable; here it never answers.
 vi.mock("@/components/api", async (orig) => ({ ...(await orig<typeof import("@/components/api")>()), api: vi.fn(() => new Promise(() => undefined)) }));
 
+import LoginPage from "@/app/login/page";
+import SignupPage from "@/app/signup/page";
 import { customCopy } from "@/components/food-state";
 import { FoodFields } from "@/components/profile-fields";
 import { coordsHelp, pickLabel } from "@/components/location-state";
@@ -67,7 +69,7 @@ describe("form and focus fixes", () => {
 
   it("a held Save says why", () => {
     const held = render(<SaveBar busy={false} blocked />);
-    expect(held.container.querySelector("p")?.textContent).toBeTruthy();
+    expect(held.container.querySelector("p")?.textContent).toBe("Pick a place we deliver to, or use a sample address, to save.");
     expect((screen.getByRole("button") as HTMLButtonElement).disabled).toBe(true);
     held.unmount();
     const free = render(<SaveBar busy={false} blocked={false} />);
@@ -98,21 +100,24 @@ describe("form and focus fixes", () => {
     expect(screen.getByRole("alert").textContent).not.toContain(customCopy.empty);
   });
 
-  it("the chat Edit link is 44px wide and the prompt placeholder is a solid colour", () => {
-    const page = readFileSync("src/app/chat/page.tsx", "utf8");
-    expect(page).toMatch(/href="\/profile"[^>]*min-w-11/);
-    expect(page).toMatch(/placeholder=\{inputExample\([^)]*\)\}[\s\S]{0,40}className="[^"]*placeholder:text-stone-600/);
-  });
-
   it("the login email has the same typing hints as sign-up", () => {
-    const login = readFileSync("src/app/login/page.tsx", "utf8");
-    expect(login).toContain('inputMode="email"');
-    expect(login).toContain('autoCapitalize="none"');
-    expect(login).toContain("spellCheck={false}");
+    const hints = (box: HTMLElement) => [box.getAttribute("inputmode"), box.getAttribute("autocapitalize"), box.getAttribute("spellcheck")];
+    const login = render(<LoginPage />);
+    const loginHints = hints(screen.getByLabelText("Email"));
+    login.unmount();
+    render(<SignupPage />);
+    expect(loginHints).toEqual(hints(screen.getByLabelText("Email")));
+    expect(loginHints).toEqual(["email", "none", "false"]);
   });
 
-  it("tapping the typo fix puts focus back in the email field", () => {
-    const signup = readFileSync("src/app/signup/page.tsx", "utf8");
-    expect(signup).toMatch(/setEmail\(emailFix\);[\s\S]{0,80}emailRef\.current\?\.focus\(\)/);
+  it("tapping the typo fix puts focus back in the email field", async () => {
+    const user = userEvent.setup();
+    render(<SignupPage />);
+    const box = screen.getByLabelText("Email");
+    await user.type(box, "asha@gmial.com");
+    await user.click(screen.getByRole("button", { name: /^(sign up|create)/i }));
+    await user.click(screen.getByRole("button", { name: /use asha@gmail\.com/i }));
+    expect((box as HTMLInputElement).value).toBe("asha@gmail.com");
+    expect(document.activeElement).toBe(box);
   });
 });

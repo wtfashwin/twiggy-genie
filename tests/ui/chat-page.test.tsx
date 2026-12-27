@@ -10,6 +10,7 @@ import { buildTypeahead, insertText, replaceFragment } from "@/components/chat/t
 import type { IndexEntry } from "@/core/search-index";
 import type { Suggestions } from "@/core/suggest";
 import { istHour } from "@/core/suggest";
+import { MAX_CHAT_MESSAGES } from "@/core/constants";
 import { installServer, json, liveStream, reply, textReply, toolReply, type FakeServer, type Handler } from "./support/network";
 
 type Screen = RenderResult;
@@ -31,7 +32,7 @@ const typeInto = async (el: Element, value: string) => {
   await user.clear(el);
   await user.type(el, value);
 };
-/** Presses a key; the result says whether the page claimed the key (preventDefault). */
+/** Presses a key; the result says whether the page claimed the key (preventDefault). fireEvent, because user-event does not report preventDefault. */
 const pressKey = async (el: Element, key: string, init: KeyboardEventInit = {}) => {
   let prevented = false;
   await flush(() => void (prevented = !fireEvent.keyDown(el, { key, ...init })));
@@ -77,12 +78,13 @@ const cart = { items: [], item_count: 0, total_inr: 0, within_budget: true, high
 
 let server: FakeServer;
 let chatHandler: Handler;
+const sure = "Sure thing";
 const chatBodies = () => server.callsTo("POST /api/chat") as { messages: { role: string; parts: { type: string; text?: string }[]; metadata?: unknown }[] }[];
 
 beforeEach(() => {
   router.replace.mockClear();
   localStorage.clear();
-  chatHandler = () => reply(textReply("Sure thing"));
+  chatHandler = () => reply(textReply(sure));
   server = installServer({
     "GET /api/me": () => json(me()),
     "GET /api/suggestions": () => json(ideas()),
@@ -124,8 +126,8 @@ describe("opening the chat page", () => {
     expect(textOfNode(screen.container)).toContain("Loading");
     await flush(() => answer(json(me())));
     await settle();
-    expect(box(screen)).toBeTruthy();
-    expect(headline(screen)).toContain("Asha");
+    expect(textOfNode(screen.container)).not.toContain("Loading");
+    expect(headline(screen)).toContain(me().account.name as string);
   });
 
   it("a signed-out visitor is sent to log in, and a failed account call offers a retry that works", async () => {
@@ -138,7 +140,9 @@ describe("opening the chat page", () => {
     server.route("GET /api/me", () => json(me()));
     await clickOn(queryAllByRole(retry, "button")[0]!);
     await settle();
-    expect(box(screen)).toBeTruthy();
+    expect(queryByRole(screen.container, "alert")).toBeNull();
+    expect(server.callsTo("GET /api/me")).toHaveLength(3);
+    expect(headline(screen)).toContain(me().account.name as string);
   });
 
   it("greets a user without a name by the question alone", async () => {
@@ -150,12 +154,14 @@ describe("opening the chat page", () => {
 
 describe("starter suggestions", () => {
   it("offers the user's usual, today's ideas and two open requests, and a tap sends it", async () => {
-    server.route("GET /api/me", () => json(me({ profile: { usuals: [{ dish_id: "u0", name: "Paneer Wrap", restaurant_id: "r9", restaurant_name: "Wrap Co", times_ordered: 1, can_order: false }, { dish_id: "u1", name: "Poha", restaurant_id: "r8", restaurant_name: "Early Bird", times_ordered: 3, can_order: true }] } })));
+    const blocked = { dish_id: "u0", name: "Paneer Wrap", restaurant_id: "r9", restaurant_name: "Wrap Co", times_ordered: 1, can_order: false };
+    const usable = { dish_id: "u1", name: "Poha", restaurant_id: "r8", restaurant_name: "Early Bird", times_ordered: 3, can_order: true };
+    server.route("GET /api/me", () => json(me({ profile: { usuals: [blocked, usable] } })));
     const screen = await open();
     const chips = queryAllByRole(screen.container.querySelector("section")!.children[0] as HTMLElement, "button");
     const labels = chips.map((c) => c.textContent!);
-    expect(labels.some((l) => l.includes("Poha") && l.includes("Early Bird"))).toBe(true);
-    expect(labels.some((l) => l.includes("Paneer Wrap"))).toBe(false); // an usual that cannot be ordered now is skipped
+    expect(labels.some((l) => l.includes(usable.name) && l.includes(usable.restaurant_name))).toBe(true);
+    expect(labels.some((l) => l.includes(blocked.name))).toBe(false); // an usual that cannot be ordered now is skipped
     const dish = ideas().dishes[0]!;
     const idea = labels.find((l) => l.includes(dish.restaurant_name))!;
     expect(idea).toContain(inr(dish.price_inr));
@@ -189,8 +195,10 @@ describe("starter suggestions", () => {
   it("the message box hints a dish from this user's city without its size note", async () => {
     const screen = await open();
     const hint = box(screen).getAttribute("placeholder")!;
-    expect(hint).toContain("Masala Dosa");
-    expect(hint).not.toContain("Large");
+    const sized = ideas().dishes[0]!.name;
+    const size = /\s*\(.*\)$/.exec(sized)![0];
+    expect(hint).toContain(sized.replace(size, ""));
+    expect(hint).not.toContain(size.trim());
   });
 });
 
@@ -198,6 +206,7 @@ describe("refreshing ideas as time passes", () => {
   it("reloads when the India hour turns over or the tab comes back, and not otherwise", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     vi.setSystemTime(new Date("2026-12-23T04:10:00.000Z"));
+    const startHour = istHour(new Date());
     render(<ChatPage />);
     await settle();
     const loads = () => server.callsTo("GET /api/suggestions").length;
@@ -205,6 +214,7 @@ describe("refreshing ideas as time passes", () => {
     await flush(() => vi.advanceTimersByTimeAsync(60_000));
     expect(loads()).toBe(first); // same hour
     vi.setSystemTime(new Date(Date.now() + 3_600_000));
+    expect(istHour(new Date())).toBe((startHour + 1) % 24);
     await flush(() => vi.advanceTimersByTimeAsync(60_000));
     expect(loads()).toBe(first + 1);
     setVisibility("hidden");
@@ -216,7 +226,7 @@ describe("refreshing ideas as time passes", () => {
     setVisibility("visible");
     await fireOnDocument("visibilitychange");
     expect(loads()).toBe(first + 2);
-    expect(istHour(new Date())).toBeGreaterThanOrEqual(0);
+    expect(istHour(new Date())).toBe((startHour + 2) % 24);
   });
 
   it("stops the timers and listeners when the page is left", async () => {
@@ -244,7 +254,7 @@ describe("sending a message", () => {
     expect(asControl(box(screen)).value).toBe("");
     const text = textOfNode(screen.container);
     expect(text).toContain("one dosa please");
-    expect(text).toContain("Sure thing");
+    expect(text).toContain(sure);
   });
 
   it("Enter sends, Shift+Enter and an open IME composition do not", async () => {
@@ -267,10 +277,10 @@ describe("sending a message", () => {
     await pressKey(box(screen), "Enter");
     expect(chatBodies()).toHaveLength(0);
     await typeInto(box(screen), "hi");
-    const form = screen.container.querySelector("form")!;
-    await flush(() => void fireEvent.submit(form));
+    await clickOn(sendButton(screen));
     await settle();
     expect(chatBodies()).toHaveLength(1);
+    expect(chatBodies()[0]!.messages.at(-1)!.parts[0]!.text).toBe("hi");
   });
 
   it("the transcript is kept per user and restored on the next visit, and a long chat keeps only the newest part", async () => {
@@ -295,26 +305,31 @@ describe("sending a message", () => {
 describe("a reply in progress", () => {
   it("shows thinking until output, a wait notice while the model waits, then the reply; Stop ends it", async () => {
     const live = liveStream();
-    chatHandler = () => live.response;
+    let signal: AbortSignal | null | undefined;
+    chatHandler = (req) => ((signal = req.signal), live.response);
     const screen = await open();
     await typeInto(box(screen), "slow one");
     await clickOn(sendButton(screen));
     await settle();
     const stop = getByRole(screen.container, "button", "Stop");
     expect(textOfNode(screen.container)).toMatch(/thinking/i);
-    expect(box(screen)).toBeTruthy();
+    expect(chatBodies()).toHaveLength(1);
     await flush(() => live.send({ type: "start" }));
-    await flush(() => live.send({ type: "data-wait", data: { seconds: 12 }, transient: true }));
+    const waitSeconds = 12;
+    await flush(() => live.send({ type: "data-wait", data: { seconds: waitSeconds }, transient: true }));
     await settle();
-    expect(textOfNode(screen.container)).toContain("12");
+    expect(textOfNode(screen.container)).toContain(String(waitSeconds));
     await flush(() => live.send({ type: "text-start", id: "a" }));
     await flush(() => live.send({ type: "text-delta", id: "a", delta: "partial" }));
     await settle();
-    expect(textOfNode(screen.container)).not.toContain("12 s"); // output moved on: the wait line is gone
+    expect(textOfNode(screen.container)).not.toContain(`${waitSeconds} s`); // output moved on: the wait line is gone
+    expect(signal?.aborted).toBe(false);
     await clickOn(stop);
     await settle();
+    expect(signal?.aborted).toBe(true);
     expect(queryByRole(screen.container, "button", "Stop")).toBeNull();
-    expect(sendButton(screen)).toBeTruthy();
+    expect(sendButton(screen).disabled).toBe(true); // the box is empty again, so Send is off
+    expect(textOfNode(screen.container)).not.toMatch(/thinking/i);
   });
 
   it("a second message is ignored while a reply is running", async () => {
@@ -333,7 +348,7 @@ describe("a reply in progress", () => {
     const screen = await open();
     await say(screen, "will fail");
     const note = tagsIn(screen.container, "p").find((e) => e.textContent!.includes(message))!;
-    expect(note).toBeTruthy();
+    expect(note.textContent!.endsWith(message)).toBe(true);
     chatHandler = () => reply(textReply("Back again"));
     await clickOn(queryAllByRole(note.parentElement as HTMLElement, "button")[0]!);
     await settle();
@@ -515,8 +530,7 @@ describe("speaking to Genie", () => {
     await clickOn(speakButton(screen));
     expect(made[0]!.lang).toBe(other);
     await flush(() => made[0]!.onerror!({ error: "network" }));
-    const alert = tagsIn(screen.container, "p").find((e) => e.getAttribute("class")?.includes("text-red-700") && e.textContent !== "")!;
-    expect(alert.textContent).toBeTruthy();
+    expect(textOfNode(screen.container)).toContain("Speech recognition needs a network connection.");
   });
 
   it("with no speech support there is no Speak button and no voice settings", async () => {
@@ -588,17 +602,17 @@ describe("the sidebar and the saved chat", () => {
     expect(queryAllByRole(screen.container, "link").some((l) => (l.getAttribute("href") ?? "").includes("/profile#food"))).toBe(true);
   });
 
-  it("restores a saved chat, keeps only the newest sixty when saving, and Start a new chat clears it", async () => {
+  it("restores a saved chat, keeps only the newest part when saving, and Start a new chat clears it", async () => {
     const key = `genie:v1:${me().account.id}`;
-    const saved = Array.from({ length: 70 }, (_, i) => ({ id: `s${i}`, role: i % 2 ? "assistant" : "user", parts: [{ type: "text", text: `line ${i}` }] }));
+    const saved = Array.from({ length: MAX_CHAT_MESSAGES + 10 }, (_, i) => ({ id: `s${i}`, role: i % 2 ? "assistant" : "user", parts: [{ type: "text", text: `line ${i}` }] }));
     localStorage.setItem(key, JSON.stringify(saved));
     const screen = await open();
-    expect(textOfNode(screen.container)).toContain("line 69");
+    expect(textOfNode(screen.container)).toContain(`line ${MAX_CHAT_MESSAGES + 9}`);
     await say(screen, "one more");
-    expect((JSON.parse(localStorage.getItem(key)!) as unknown[]).length).toBe(60);
+    expect((JSON.parse(localStorage.getItem(key)!) as unknown[]).length).toBe(MAX_CHAT_MESSAGES);
     await clickOn(sidebarButtons(screen).at(-1)!);
     expect(localStorage.getItem(key)).toBeNull();
-    expect(textOfNode(screen.container)).not.toContain("line 69");
+    expect(textOfNode(screen.container)).not.toContain(`line ${MAX_CHAT_MESSAGES + 9}`);
     expect(textOfNode(screen.container)).toContain(me().account.name as string); // back to the greeting
   });
 
@@ -607,6 +621,13 @@ describe("the sidebar and the saved chat", () => {
     const emptyCount = sidebarButtons(empty).length;
     await say(empty, "now there is a chat");
     expect(sidebarButtons(empty).length).toBe(emptyCount + 1);
+  });
+});
+
+describe("the profile card", () => {
+  it("links to the profile with an Edit link", async () => {
+    const screen = await open();
+    expect(getByRole(screen.container, "link", "Edit").getAttribute("href")).toBe("/profile");
   });
 });
 
@@ -629,9 +650,9 @@ describe("a summary that the cart has outgrown", () => {
     chatHandler = () => reply(toolReply("call-1", "preview_order", {}, { structuredContent: preview }));
     const screen = await open();
     await say(screen, "show me the order");
-    const confirmButtons = () => queryAllByRole(screen.container, "button").filter((b) => (b.textContent ?? "").length > 0 && b.getAttribute("class")?.includes("bg-orange-700") && !b.hasAttribute("aria-pressed") && b.getAttribute("type") !== "submit");
-    expect(confirmButtons()).toHaveLength(1);
-    await clickOn(getByRole(screen.container, "button", "One more Dosa"));
+    const confirmButtons = () => queryAllByRole(screen.container, "button", /^(Yes, place order|Change something)$/);
+    expect(confirmButtons()).toHaveLength(2);
+    await clickOn(getByRole(screen.container, "button", `One more ${line.name}`));
     await settle();
     expect(confirmButtons()).toHaveLength(0);
   });

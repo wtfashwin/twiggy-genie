@@ -167,7 +167,7 @@ describe("voice input", () => {
     FakeRecognizer.failToStart = true;
     render(<Probe lang="en-IN" />);
     act(() => probe.voice.listen(() => undefined));
-    expect(probe.voice.error).toBeTruthy();
+    expect(probe.voice.error).toBe("Voice input could not start. Try again.");
     expect(probe.voice.listening).toBe(false);
     FakeRecognizer.failToStart = false;
     act(() => probe.voice.listen(() => undefined));

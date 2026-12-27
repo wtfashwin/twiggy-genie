@@ -178,7 +178,7 @@ describe("sign up page", () => {
     const alert = screen.getByRole("alert");
     expect(document.activeElement).toBe(alert);
     const link = screen.getAllByRole("link").find((l) => l.getAttribute("href") === loginHref(good));
-    expect(link).toBeDefined();
+    expect(link!.textContent).toMatch(/log in/i);
     expect(submitButton().disabled).toBe(false);
   });
 
@@ -203,7 +203,7 @@ describe("sign up page", () => {
     await typeInto(u, "Email", good);
     await u.click(submitButton());
     const text = screen.getByRole("alert").textContent!;
-    expect(text.length).toBeGreaterThan(0);
+    expect(text).toBe("Sign-up did not work. Check your connection and try again."); // the page's own fallback, not exported
     expect(text).not.toContain("boom");
   });
 });

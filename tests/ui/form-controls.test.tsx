@@ -122,7 +122,7 @@ describe("shared form pieces", () => {
     const user = userEvent.setup();
     const retry = vi.fn();
     const failed = render(<MeFailed onRetry={retry} />);
-    expect(screen.getByRole("alert")).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toContain("We could not load your account");
     await user.click(screen.getByRole("button"));
     expect(retry).toHaveBeenCalledTimes(1);
     failed.unmount();

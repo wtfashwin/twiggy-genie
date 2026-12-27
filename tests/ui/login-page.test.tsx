@@ -12,6 +12,7 @@ vi.mock("@/components/api", async (orig) => ({ ...(await orig<typeof import("@/c
 
 import LoginPage from "@/app/login/page";
 import { api } from "@/components/api";
+import { FALLBACK_ERRORS } from "@/components/form-errors";
 
 import { apiError, deferred, fakeApi } from "./support/fake-api";
 import { routeExists } from "./support/routes";
@@ -136,7 +137,7 @@ describe("log in page", () => {
     await fill(user);
     await user.click(submit());
     const text = screen.getByRole("alert").textContent!;
-    expect(text.length).toBeGreaterThan(0);
+    expect(text).toBe(FALLBACK_ERRORS.login);
     expect(text).not.toContain("boom");
   });
 

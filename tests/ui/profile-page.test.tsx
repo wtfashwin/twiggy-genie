@@ -286,8 +286,8 @@ describe("profile page: saving", () => {
     await user.click(saveButton()!);
     const region = await waitFor(() => {
       const found = alerts().find((a) => within(a).queryByRole("button"));
-      expect(found).toBeDefined();
-      return found!;
+      if (!found) throw new Error("no alert with a button yet");
+      return found;
     });
     await user.click(within(region).getByRole("button"));
     await waitFor(() => expect(saved().length).toBeGreaterThan(0));
@@ -310,7 +310,8 @@ describe("profile page: saving", () => {
     expect(scroll).not.toHaveBeenCalled();
     window.location.hash = "#food";
     vi.spyOn(document, "getElementById").mockReturnValue(null);
-    await expect(open()).resolves.toBeDefined();
+    await open();
+    await waitFor(() => expect(document.getElementById).toHaveBeenCalledWith("food"));
     expect(scroll).not.toHaveBeenCalled();
   });
 });

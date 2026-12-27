@@ -34,7 +34,7 @@ describe("stale messages go away", () => {
     const user = typing();
     h.api.mockRejectedValueOnce(new Error("x"));
     render(<OrdersPage />);
-    expect(await screen.findByRole("alert")).toBeDefined();
+    expect((await screen.findByRole("alert")).textContent).toContain("We could not load your orders");
     h.api.mockResolvedValueOnce({ orders: [] });
     await user.click(screen.getByRole("button", { name: /try again/i }));
     await screen.findByText(/no orders yet/i);

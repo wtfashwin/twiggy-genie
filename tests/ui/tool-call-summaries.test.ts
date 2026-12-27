@@ -113,7 +113,7 @@ describe("the error inside a tool result", () => {
   it("has a generic message when the failure carries no text", () => {
     const e = toolError(failed(undefined))!;
     expect(e.code).toBe("ERROR");
-    expect(e.message).toBeTruthy();
+    expect(e.message).toBe("Tool failed");
   });
 
   it("lists guardrail refusals as a set of codes", () => {

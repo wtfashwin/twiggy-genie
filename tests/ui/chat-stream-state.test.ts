@@ -26,13 +26,13 @@ describe("tracking stream problems", () => {
     const text = "order feed broke";
     expect(trackingProblem(new MessageEvent("error", { data: JSON.stringify({ message: text }) }), false)).toBe(text);
     const generic = trackingProblem(new MessageEvent("error", { data: "{}" }), false)!;
-    expect(generic).toBeTruthy();
+    expect(generic).toBe("Live tracking failed; reconnecting.");
     expect(generic).not.toBe(text);
   });
 
   it("a dropped connection is silent while the browser retries, and a message once it is closed for good", () => {
     expect(trackingProblem(new Event("error"), false)).toBeUndefined();
-    expect(trackingProblem(new Event("error"), true)).toBeTruthy();
+    expect(trackingProblem(new Event("error"), true)).toBe("Live tracking unavailable.");
   });
 });
 
