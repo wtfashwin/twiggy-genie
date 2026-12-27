@@ -1,4 +1,4 @@
--- NOT VALID: new and changed rows are checked now; rows already stored are not scanned, so an old odd row cannot stop the migration. Find them with the selects in docs/how-to/deploy-to-vercel-and-neon.md, fix them, then run ALTER TABLE ... VALIDATE CONSTRAINT <name>.
+-- NOT VALID: new and changed rows are checked now; rows already stored are not scanned, so an old odd row cannot stop the migration. Find them with the selects in docs/REFERENCE.md, fix them, then run ALTER TABLE ... VALIDATE CONSTRAINT <name>.
 ALTER TABLE "cart_items" ADD CONSTRAINT "cart_items_qty_chk" CHECK ("cart_items"."qty" > 0) NOT VALID;--> statement-breakpoint
 ALTER TABLE "confirmations" ADD CONSTRAINT "confirmations_total_chk" CHECK ("confirmations"."total_inr" >= 0) NOT VALID;--> statement-breakpoint
 ALTER TABLE "dishes" ADD CONSTRAINT "dishes_price_chk" CHECK ("dishes"."price_inr" >= 0) NOT VALID;--> statement-breakpoint

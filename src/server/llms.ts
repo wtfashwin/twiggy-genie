@@ -18,7 +18,7 @@ Cities: ${CITIES.join(", ")}. The menu has ${cat.restaurants.size} restaurants a
 
 - MCP endpoint: ${origin}/mcp
 - Transport: Streamable HTTP. Send \`POST ${origin}/mcp\` with \`Authorization: Bearer <token>\`.
-- Send the headers \`Accept: application/json, text/event-stream\` and \`Content-Type: application/json\`. Without that Accept header the server answers 406. Replies come as server-sent events: read the \`data:\` lines.
+- Send the headers \`Accept: application/json, text/event-stream\` and \`Content-Type: application/json\`. Replies then come as server-sent events: read the \`data:\` lines. A client that sends only \`Accept: application/json\`, or no Accept header, gets one plain JSON reply instead.
 - First call, JSON-RPC: \`{"jsonrpc":"2.0","id":1,"method":"tools/list"}\`
 - Without a valid token the server answers 401.
 
