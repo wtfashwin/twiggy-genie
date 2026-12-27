@@ -72,3 +72,6 @@ export const GEOLOCATION_TIMEOUT_MS = 10_000;
 export const GEOLOCATION_WATCHDOG_MARGIN_MS = 2_000;
 /** A repeated pick waits this long, so quick taps send one check. */
 export const RESOLVE_DEBOUNCE_MS = 300;
+
+/** A chat keeps only this many of the newest messages: the browser stores no more, and the server reads no more. */
+export const MAX_CHAT_MESSAGES = 60;

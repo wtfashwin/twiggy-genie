@@ -18,6 +18,7 @@ import { inputExample, isStale, pendingPreviewIndex } from "@/components/chat/pa
 import { Nav } from "@/components/nav";
 import { Badge, Button, Card, ErrorNote, inr, MeFailed } from "@/components/ui";
 import { useMe, type Me } from "@/components/use-me";
+import { MAX_CHAT_MESSAGES } from "@/core/constants";
 import type { SearchIndex } from "@/core/search-index";
 import { istHour, type Suggestions } from "@/core/suggest";
 
@@ -130,7 +131,7 @@ function Chat({ me }: { me: Me }) {
     if (saved) setMessages(JSON.parse(saved) as ChatMessage[]);
   }, [storageKey, setMessages]);
   useEffect(() => {
-    if (status === "ready" && messages.length > 0) localStorage.setItem(storageKey, JSON.stringify(messages.slice(-60)));
+    if (status === "ready" && messages.length > 0) localStorage.setItem(storageKey, JSON.stringify(messages.slice(-MAX_CHAT_MESSAGES)));
   }, [status, messages, storageKey]);
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
