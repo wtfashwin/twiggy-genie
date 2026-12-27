@@ -90,10 +90,12 @@ export function argSummary(view: ToolView): string {
 
 export function toolError(result: McpResult | undefined): ToolError | undefined {
   if (!result?.isError) return undefined;
+  const text = result.content?.[0]?.text;
+  if (text === undefined) return { code: "ERROR", message: "Tool failed" };
   try {
-    return (JSON.parse(result.content?.[0]?.text ?? "{}") as { error?: ToolError }).error ?? { code: "ERROR", message: result.content?.[0]?.text ?? "Tool failed" };
+    return (JSON.parse(text) as { error?: ToolError }).error ?? { code: "ERROR", message: text };
   } catch {
-    return { code: "ERROR", message: result.content?.[0]?.text ?? "Tool failed" };
+    return { code: "ERROR", message: text };
   }
 }
 
