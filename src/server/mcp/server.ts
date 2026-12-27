@@ -352,8 +352,8 @@ export function buildMcpServer(caller: McpCaller): McpServer {
     async () => getProfileView(caller.userId),
   );
 
-  const hostLine = (link: string | undefined) =>
-    `${link ? `Send this link to your friends: ${link}. ` : ""}Anyone who joins can add dishes to the same cart. Only you can preview and place the order, and the delivery address is yours.`;
+  const hostLine = (link: string) =>
+    `Send this link to your friends: ${link}. Anyone who joins can add dishes to the same cart. Only you can preview and place the order, and the delivery address is yours.`;
   const origin = () => {
     if (!caller.origin) throw new DomainError("INTERNAL", "The site address is unknown, so no link can be made.");
     return caller.origin;

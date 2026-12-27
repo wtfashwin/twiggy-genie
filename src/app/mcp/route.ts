@@ -53,8 +53,8 @@ async function admit(request: Request): Promise<McpPrincipal | Response> {
 const SDK_ACCEPT = "application/json, text/event-stream";
 
 /** True when the Accept header names server-sent events (text/event-stream or the text wildcard). A bare any-type wildcard does not count. */
-function allowsSse(accept: string | null): boolean {
-  return /(^|,)\s*text\/(event-stream|\*)\s*(;|,|$)/i.test(accept ?? "");
+function allowsSse(accept: string): boolean {
+  return /(^|,)\s*text\/(event-stream|\*)\s*(;|,|$)/i.test(accept);
 }
 
 /**
@@ -62,8 +62,8 @@ function allowsSse(accept: string | null): boolean {
  * SSE still gets served: the SDK sees both types, and its one SSE reply becomes one plain JSON body.
  */
 async function serveForAccept(request: Request, principal: McpPrincipal): Promise<Response> {
-  const accept = request.headers.get("accept");
-  if (request.method !== "POST" || (allowsSse(accept) && /application\/json/i.test(accept ?? ""))) return serveMcp(request, principal);
+  const accept = request.headers.get("accept") ?? "";
+  if (request.method !== "POST" || (allowsSse(accept) && /application\/json/i.test(accept))) return serveMcp(request, principal);
   const headers = new Headers(request.headers);
   headers.set("accept", SDK_ACCEPT);
   const parsed = request.clone().json().catch(() => undefined);
